@@ -18,7 +18,7 @@ before writing engine code."*
 | 20-min sustained test, light load (2 threads, decode only) | done | `2026-12-14_sustained_qwen1.5b_t2_20min.md` |
 | 20-min sustained test, heavy load (4 threads, 512-token prompts), llama.cpp | done | `2026-12-15_sustained_qwen1.5b_t4_p512_20min.md` |
 | 20-min heavy sustained test, MNN | done | `2026-12-15_sustained_mnn_t4_p512_20min.md` |
-| Repeat of the llama.cpp heavy test | SECTION_LLAMA_REPEAT | |
+| Repeat of the llama.cpp heavy test | done (no stall; prompt -9%, clock to 1.85 GHz) | `2026-12-15_sustained_llama_t4_p512_20min_repeat.md` |
 | Memory bandwidth (STREAM-style) on A78 / A55 cores | done | `2026-12-15_bandwidth.md` |
 | Unplugged sustained run | **not done** (see §4) | |
 | Background-app kill test, Llama-3.2-1B QAT | **not done** (needs an Android app; moved to Phase 2/3) | |
@@ -37,9 +37,9 @@ before writing engine code."*
 
 | Claim | Verdict on the G54 | Evidence |
 |---|---|---|
-| Phones throttle under sustained LLM load | **Confirmed, under heavy load, for both engines tested.** Light decode-only load held flat for 20 min. Under heavy load (4 threads, 512-token prompts) llama.cpp lost 13% prompt speed (clock 2.05 to 1.65 GHz) and MNN lost 20% writing speed (clock 2.05 to 1.85 GHz). | sustained reports |
-| Android does not tell the app | **Confirmed, in all three 20-min runs.** Thermal status stayed 0 ("none") the whole time the clock was being cut. The throttling follows skin and battery temperature, not CPU temperature (CPU stayed under 67 C against an 85 C limit). | sustained reports |
-| Engines stall unpredictably | **Seen once.** One 117-second stall in the heavy llama.cpp run (writing fell to 1.9 tok/s). SECTION_STALL_REPEAT | heavy sustained report |
+| Phones throttle under sustained LLM load | **Confirmed, under heavy load, for both engines tested.** Light decode-only load held flat for 20 min. Under heavy load (4 threads, 512-token prompts) llama.cpp lost 13% prompt speed (clock 2.05 to 1.65 GHz; 9% and 1.85 GHz in a repeat that started cooler) and MNN lost 20% writing speed (clock 2.05 to 1.85 GHz). | sustained reports |
+| Android does not tell the app | **Confirmed, in all four 20-min runs.** Thermal status stayed 0 ("none") the whole time the clock was being cut. The throttling follows skin and battery temperature, not CPU temperature (CPU stayed under 68 C against an 85 C limit). | sustained reports |
+| Engines stall unpredictably | **Seen once, not reproduced.** One 117-second stall in the first heavy llama.cpp run (writing fell to 1.9 tok/s). The repeat (30 runs) and the MNN run had none. Likely a one-off; we guard against it (per-token watchdog) but do not claim it is common. | heavy sustained report |
 | Engines use too much private memory and get killed | **Partly.** llama.cpp holds about 1 GB private for a 0.94 GB model. MNN (mmap) and LiteRT-LM already keep weights file-backed. Kill behaviour could not be measured from `adb shell` (oom_score_adj -1000). | memory report |
 | Vendor GPU paths are unreliable on mid-range GPUs | **Confirmed for LiteRT-LM.** Its GPU backend hung with no error on the PowerVR GPU. An app cannot catch a hang that raises nothing. | comparison report |
 | Using more cores makes things faster | **Refuted, and explained.** Every engine writes fastest on the 2 big cores; adding A55 cores cut writing speed by up to 60%. The two A78 cores alone saturate DRAM (13.7 GB/s read), so extra cores only add overhead. | thread sweeps, bandwidth |
@@ -59,7 +59,7 @@ before writing engine code."*
 **GO: proceed to Phase 1, with the positioning narrowed.**
 
 The gate's stop condition was "llama.cpp/MNN already hold steady and never get killed on the G54". They do not hold
-steady: under sustained heavy load both lose 13-20% in one phase or the other, with occasional multi-second stalls, and
+steady: under sustained heavy load both lose 9-20% in one phase or the other, with one long stall seen in four runs, and
 Android reports nothing. LiteRT-LM's GPU path fails silently. So the reliability problem is real on a 12 GB mid-range phone.
 
 What changes:
