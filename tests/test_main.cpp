@@ -127,6 +127,56 @@ static void test_quant_roundtrip() {
   CHECK(!ref::dequantize_row(DType::Q2_K, q4.data(), z.data(), n));  // unsupported: reports failure
 }
 
+// Hand-built K-quant super-blocks with known values (layouts as in ggml-common.h).
+static void test_kquants() {
+  const uint16_t one = 0x3C00;  // fp16 1.0
+  std::vector<float> y(256);
+  {  // Q4_K: d=1, dmin=1, scale 1 and min 2 for every sub-block, nibbles lo=3 hi=5 -> 1*3-2=1, 1*5-2=3
+    uint8_t b[144] = {};
+    std::memcpy(b, &one, 2);
+    std::memcpy(b + 2, &one, 2);
+    uint8_t* sc = b + 4;
+    for (int j = 0; j < 4; ++j) { sc[j] = 1; sc[j + 4] = 2; }
+    for (int j = 8; j < 12; ++j) sc[j] = 0x21;  // sub-blocks 4..7: scale low nibble 1, min high nibble 2
+    for (int i = 0; i < 128; ++i) b[16 + i] = 0x53;
+    CHECK(ref::dequantize_row(DType::Q4_K, b, y.data(), 256));
+    bool ok = true;
+    for (int j = 0; j < 256; j += 64)
+      for (int l = 0; l < 32; ++l) ok = ok && y[j + l] == 1.0f && y[j + 32 + l] == 3.0f;
+    CHECK(ok);
+  }
+  {  // Q5_K: same, plus the high bit set for the first 32 values only -> 1*(3+16)-2 = 17
+    uint8_t b[176] = {};
+    std::memcpy(b, &one, 2);
+    std::memcpy(b + 2, &one, 2);
+    uint8_t* sc = b + 4;
+    for (int j = 0; j < 4; ++j) { sc[j] = 1; sc[j + 4] = 2; }
+    for (int j = 8; j < 12; ++j) sc[j] = 0x21;
+    for (int i = 0; i < 32; ++i) b[16 + i] = 0x01;  // qh bit 0 -> first sub-block of 32
+    for (int i = 0; i < 128; ++i) b[48 + i] = 0x53;
+    CHECK(ref::dequantize_row(DType::Q5_K, b, y.data(), 256));
+    CHECK(y[0] == 17.0f && y[31] == 17.0f && y[32] == 3.0f && y[64] == 1.0f && y[255] == 3.0f);
+  }
+  {  // Q6_K: d=1, scales 2, all quants 0 -> (0 - 32) * 2 = -64; then low nibble 5 -> (5 - 32) * 2 = -54
+    uint8_t b[210] = {};
+    for (int i = 0; i < 16; ++i) b[192 + i] = 2;
+    std::memcpy(b + 208, &one, 2);
+    CHECK(ref::dequantize_row(DType::Q6_K, b, y.data(), 256));
+    CHECK(y[0] == -64.0f && y[255] == -64.0f);
+    b[0] = 0x05;  // ql[0] low nibble -> element 0
+    CHECK(ref::dequantize_row(DType::Q6_K, b, y.data(), 256));
+    CHECK(y[0] == -54.0f && y[1] == -64.0f);
+  }
+  {  // Q4_1: d=1, m=1 (fp16), nibbles lo=2 hi=7 -> 3 and 8
+    uint8_t b[20] = {};
+    std::memcpy(b, &one, 2);
+    std::memcpy(b + 2, &one, 2);
+    for (int i = 0; i < 16; ++i) b[4 + i] = 0x72;
+    CHECK(ref::dequantize_row(DType::Q4_1, b, y.data(), 32));
+    CHECK(y[0] == 3.0f && y[15] == 3.0f && y[16] == 8.0f && y[31] == 8.0f);
+  }
+}
+
 static void test_matmul() {
   // [2x3] * [3] for 2 tokens, checked by hand.
   const float W[6] = {1, 2, 3, 4, 5, 6};
@@ -427,7 +477,7 @@ int main(int argc, char** argv) {
     void (*fn)();
   } tests[] = {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
-      {"quant_roundtrip", test_quant_roundtrip}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
+      {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
       {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
   };
   for (auto& t : tests) {
