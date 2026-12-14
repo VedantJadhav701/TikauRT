@@ -1,0 +1,39 @@
+# Device report 2026-12-14T06:06:34Z
+model:            moto g54 5G
+manufacturer:     motorola
+soc:              Mediatek MT6855V/AZA
+board/platform:   mt6855
+android:          15 (API 35)
+abi:              arm64-v8a
+page size:        4096
+
+## CPU cores (max/min kHz, capacity)
+cpu0  max=2000000  min=500000   cap=299
+cpu1  max=2000000  min=500000   cap=299
+cpu2  max=2000000  min=500000   cap=299
+cpu3  max=2000000  min=500000   cap=299
+cpu4  max=2000000  min=500000   cap=299
+cpu5  max=2000000  min=500000   cap=299
+cpu6  max=2200000  min=550000   cap=1024
+cpu7  max=2200000  min=550000   cap=1024
+
+## CPU part numbers (0xd41=A78, 0xd05=A55, 0xd47=A710, 0xd46=A510)
+      6 CPU part	: 0xd05
+      2 CPU part	: 0xd41
+
+## ISA features (look for asimddp=dotprod, i8mm, sve, sme)
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
+
+## Memory
+MemTotal:       11903228 kB
+MemAvailable:    5590976 kB
+SwapTotal:       8927416 kB
+SwapFree:        5559968 kB
+
+## GPU / Vulkan
+gles:             GLES: Imagination Technologies, PowerVR B-Series BXM-8-256, OpenGL ES 3.2 build 1.15@6133110
+vulkan hw:        mtk
+
+## Thermal
+IsStatusOverride: false
+Thermal Status: 0
