@@ -18,7 +18,7 @@ A C++17 engine for running small language models offline on budget and mid-range
 | Dequantization: F32, F16, Q8_0, Q4_0, Q4_1, Q4_K, Q5_K, Q6_K | done; bit-exact vs gguf-py for every type in the test models |
 | Reference kernels: matmul, RMSNorm, RoPE (normal + NeoX), SiLU/SwiGLU, softmax | done, tested |
 | Byte-level BPE tokenizer (GPT-2, SmolLM, Qwen2 pre-tokenizers, special tokens) | done; 17/17 tricky strings identical to HF for SmolLM2 and Qwen2.5 |
-| Llama / Qwen2 forward pass with GQA and KV cache | done; logits within 5.6e-5 of HF, greedy output identical |
+| Llama / Qwen2 forward pass with GQA and KV cache | done; SmolLM2 logits within 5.3e-5 of HF's own FP32 weights (5.6e-5 via the Q8_0 file), greedy output identical; Qwen2.5-1.5B (Q4_1/Q6_K) answers correctly |
 | Fast NEON / dotprod kernels | Phase 2 (reference path decodes at ~4 tok/s on the phone) |
 
 ## Checks
@@ -29,6 +29,8 @@ tools/test_on_phone.sh                                       # unit tests on the
 tools/phone_golden.sh SmolLM2-135M-Instruct-Q8_0.gguf        # phone output must equal desktop output
 # in WSL with torch + transformers (see tools/golden/):
 python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model.gguf> --mie build/desktop/mie_run --weights-from-gguf
+# strict form: HF loads its own safetensors, our engine loads an F32 GGUF converted from them
+python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model-F32.gguf> --mie build/desktop/mie_run
 python3 tools/golden/check_dequant.py <model.gguf> build/desktop/mie_run
 ```
 
