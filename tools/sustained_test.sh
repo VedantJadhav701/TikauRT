@@ -40,11 +40,15 @@ start=$(date +%s)
 while :; do
   now=$(date +%s); el=$((now - start))
   [ "$el" -ge "$DUR" ] && break
-  tps=$(./llama-bench -m "$MODEL" -t "$THREADS" -p 0 -n 128 -r 1 -o csv 2>/dev/null | awk -F, '
-    NR==1 { for (i = 1; i <= NF; i++) { h = $i; gsub(/"/, "", h); if (h == "avg_ts") c = i } }
-    NR==2 && c { v = $c; gsub(/"/, "", v); print v }')
-  st=$(dumpsys thermalservice | grep -m1 "^Thermal Status" | sed 's/[^0-9]//g')
+  ./llama-bench -m "$MODEL" -t "$THREADS" -p 0 -n 128 -r 1 -o csv > run.csv 2>/dev/null &
+  pid=$!
+  sleep 5  # sample the clock while the run is generating, not between runs
   freq=$(cat /sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq 2>/dev/null)
+  wait $pid
+  tps=$(awk -F, '
+    NR==1 { for (i = 1; i <= NF; i++) { h = $i; gsub(/"/, "", h); if (h == "avg_ts") c = i } }
+    NR==2 && c { v = $c; gsub(/"/, "", v); print v }' run.csv)
+  st=$(dumpsys thermalservice | grep -m1 "^Thermal Status" | sed 's/[^0-9]//g')
   usb=$(dumpsys battery | grep -m1 "USB powered" | sed 's/.*: //')
   echo "$el,$tps,$st,$(temp_of CPU),$(temp_of SKIN),$(temp_of BATTERY),$freq,$(cooling_of thermal-cpufreq-1),$usb" >> "$OUT"
 done
