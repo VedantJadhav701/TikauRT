@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Phase 1 gate on the phone: run the unit tests and greedy generation with the reference engine on
+# the device, and require the generated token ids to be identical to the desktop build's.
+#   tools/phone_golden.sh <model.gguf in models/> [n_new=32]
+# Needs: desktop build (tools/build_desktop.sh) and Android build (tools/build_android.sh).
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+export MSYS_NO_PATHCONV=1
+
+MODEL="$1"
+N_NEW="${2:-32}"
+PROMPTS=(
+  '<|im_start|>user\nWhat is the capital of France?<|im_end|>\n<|im_start|>assistant\n'
+  '<|im_start|>user\nWrite a haiku about mobile phones.<|im_end|>\n<|im_start|>assistant\n'
+  'Once upon a time, in a small village,'
+)
+
+win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+desktop_run() {
+  if command -v wsl.exe >/dev/null; then
+    wsl.exe -d "$WSL_DISTRO" -- "$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$REPO_ROOT")" | tr -d '\r')/build/desktop/mie_run" "$@"
+  else
+    "$REPO_ROOT/build/desktop/mie_run" "$@"
+  fi
+}
+
+"$ADB" shell "mkdir -p $PHONE_DIR"
+for f in mie_run mie_tests; do "$ADB" push "$(win "$REPO_ROOT/build/android-arm64/$f")" "$PHONE_DIR/" >/dev/null; done
+if ! "$ADB" shell "[ -f $PHONE_DIR/$MODEL ]"; then
+  "$ADB" push "$(win "$REPO_ROOT/models/$MODEL")" "$PHONE_DIR/" >/dev/null
+fi
+"$ADB" shell "chmod 755 $PHONE_DIR/mie_run $PHONE_DIR/mie_tests"
+
+echo "== unit tests on the phone"
+"$ADB" shell "cd $PHONE_DIR && ./mie_tests ." | tr -d '\r' | tail -1
+
+fail=0
+for p in "${PROMPTS[@]}"; do
+  want=$(desktop_run generate "$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$REPO_ROOT/models/$MODEL")" | tr -d '\r')" "$p" "$N_NEW" | tr -d '\r' | grep '^out_ids:')
+  phone=$("$ADB" shell "cd $PHONE_DIR && ./mie_run generate $MODEL '$p' $N_NEW" | tr -d '\r')
+  got=$(echo "$phone" | grep '^out_ids:')
+  speed=$(echo "$phone" | grep '^prefill:')
+  if [ "$want" = "$got" ]; then echo "OK   ${p:0:45}"; else echo "FAIL ${p:0:45}"; echo "  desktop $want"; echo "  phone   $got"; fail=1; fi
+  echo "     $(echo "$phone" | grep '^text:' | cut -c1-110)"
+  echo "     phone $speed"
+done
+[ $fail -eq 0 ] && echo "== RESULT: PASS (phone output identical to desktop)" || echo "== RESULT: FAIL"
+exit $fail
