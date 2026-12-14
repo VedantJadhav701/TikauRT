@@ -1,0 +1,137 @@
+// mie_run: drive the reference engine from the command line.
+//   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
+//   mie_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
+//   mie_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
+// Text arguments may use \n, \t and \\ escapes.
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "mie/gguf.h"
+#include "mie/model.h"
+#include "mie/tokenizer.h"
+
+namespace {
+
+std::string unescape(const char* s) {
+  std::string out;
+  for (; *s; ++s) {
+    if (s[0] == '\\' && s[1] == 'n') { out.push_back('\n'); ++s; }
+    else if (s[0] == '\\' && s[1] == 't') { out.push_back('\t'); ++s; }
+    else if (s[0] == '\\' && s[1] == '\\') { out.push_back('\\'); ++s; }
+    else out.push_back(*s);
+  }
+  return out;
+}
+
+double now_s() {
+  using namespace std::chrono;
+  return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
+int usage() {
+  std::fprintf(stderr,
+               "usage:\n"
+               "  mie_run tokenize <model.gguf> <text>\n"
+               "  mie_run logits   <model.gguf> <out.f32> <id> [id ...]\n"
+               "  mie_run generate <model.gguf> <prompt> [n_new]\n");
+  return 2;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 4) return usage();
+  const std::string mode = argv[1];
+  std::string err;
+  mie::GGUFFile gguf;
+  if (!gguf.load(argv[2], &err)) {
+    std::fprintf(stderr, "load failed: %s\n", err.c_str());
+    return 1;
+  }
+
+  if (mode == "tokenize") {
+    mie::Tokenizer tok;
+    if (!tok.load(gguf, &err)) {
+      std::fprintf(stderr, "tokenizer: %s\n", err.c_str());
+      return 1;
+    }
+    for (int32_t id : tok.encode(unescape(argv[3]), true)) std::printf("%d ", id);
+    std::printf("\n");
+    return 0;
+  }
+
+  mie::Model model;
+  if (!model.load(gguf, &err)) {
+    std::fprintf(stderr, "model: %s\n", err.c_str());
+    return 1;
+  }
+  const mie::ModelConfig& c = model.config();
+
+  if (mode == "logits") {
+    if (argc < 5) return usage();
+    std::vector<int32_t> ids;
+    for (int i = 4; i < argc; ++i) ids.push_back(static_cast<int32_t>(std::atoi(argv[i])));
+    mie::Session s;
+    std::vector<float> logits;
+    if (!s.init(model, static_cast<int64_t>(ids.size()), &err) ||
+        !s.eval(ids.data(), static_cast<int64_t>(ids.size()), true, &logits, &err)) {
+      std::fprintf(stderr, "eval: %s\n", err.c_str());
+      return 1;
+    }
+    FILE* f = std::fopen(argv[3], "wb");
+    if (!f || std::fwrite(logits.data(), sizeof(float), logits.size(), f) != logits.size()) {
+      std::fprintf(stderr, "cannot write %s\n", argv[3]);
+      return 1;
+    }
+    std::fclose(f);
+    std::printf("wrote %zu x %lld logits\n", ids.size(), static_cast<long long>(c.n_vocab));
+    return 0;
+  }
+
+  if (mode == "generate") {
+    mie::Tokenizer tok;
+    if (!tok.load(gguf, &err)) {
+      std::fprintf(stderr, "tokenizer: %s\n", err.c_str());
+      return 1;
+    }
+    const int n_new = argc > 4 ? std::atoi(argv[4]) : 32;
+    std::vector<int32_t> prompt = tok.encode(unescape(argv[3]), true);
+    mie::Session s;
+    if (!s.init(model, static_cast<int64_t>(prompt.size()) + n_new, &err)) {
+      std::fprintf(stderr, "session: %s\n", err.c_str());
+      return 1;
+    }
+    std::vector<float> logits;
+    const double t0 = now_s();
+    if (!s.eval(prompt.data(), static_cast<int64_t>(prompt.size()), false, &logits, &err)) {
+      std::fprintf(stderr, "eval: %s\n", err.c_str());
+      return 1;
+    }
+    const double t1 = now_s();
+    std::vector<int32_t> out;
+    for (int i = 0; i < n_new; ++i) {
+      const int32_t next = mie::argmax(logits.data(), c.n_vocab);
+      out.push_back(next);
+      if (tok.is_eog(next)) break;
+      if (!s.eval(&next, 1, false, &logits, &err)) {
+        std::fprintf(stderr, "eval: %s\n", err.c_str());
+        return 1;
+      }
+    }
+    const double t2 = now_s();
+    std::printf("prompt_ids:");
+    for (int32_t id : prompt) std::printf(" %d", id);
+    std::printf("\nout_ids:");
+    for (int32_t id : out) std::printf(" %d", id);
+    std::printf("\ntext: %s\n", tok.decode(out).c_str());
+    std::printf("prefill: %zu tokens in %.2f s (%.2f tok/s) | decode: %zu tokens in %.2f s (%.2f tok/s)\n",
+                prompt.size(), t1 - t0, static_cast<double>(prompt.size()) / (t1 - t0), out.size(), t2 - t1,
+                out.empty() ? 0.0 : static_cast<double>(out.size()) / (t2 - t1));
+    return 0;
+  }
+  return usage();
+}

@@ -13,6 +13,7 @@
 #     prompt_tokens > 0 adds prompt processing (prefill) to every run: heavier, hotter load.
 #   COOL_BATTERY_C=34 tools/sustained_test.sh start ...   waits (up to 60 min) on the phone until the
 #     battery is at or below that temperature before starting, so runs start from the same conditions.
+#   ENGINE=mnn tools/sustained_test.sh start <model dir in /data/local/tmp/mnn> ...   runs MNN llm_bench instead
 #   tools/sustained_test.sh status
 #   tools/sustained_test.sh pull <label>      # copies CSV to bench/results and prints a summary
 #
@@ -28,8 +29,9 @@ cmd="${1:-}"
 phone_script() {
   cat <<'EOF'
 #!/system/bin/sh
-# args: model minutes threads out_csv [prompt_tokens]
-MODEL=$1; DUR=$(( $2 * 60 )); THREADS=$3; OUT=$4; PROMPT=${5:-0}; COOL=${6:-0}
+# args: model minutes threads out_csv [prompt_tokens] [cool_battery_c] [engine: llama|mnn]
+MODEL=$1; DUR=$(( $2 * 60 )); THREADS=$3; OUT=$4; PROMPT=${5:-0}; COOL=${6:-0}; ENGINE=${7:-llama}
+MNN=/data/local/tmp/mnn
 cd /data/local/tmp/llama || exit 1
 
 temp_of() {  # $1 = sensor name (CPU, SKIN, BATTERY)
@@ -55,16 +57,27 @@ start=$(date +%s)
 while :; do
   now=$(date +%s); el=$((now - start))
   [ "$el" -ge "$DUR" ] && break
-  ./llama-bench -m "$MODEL" -t "$THREADS" -p "$PROMPT" -n 128 -r 1 -o csv > run.csv 2>/dev/null &
+  if [ "$ENGINE" = mnn ]; then
+    LD_LIBRARY_PATH=$MNN $MNN/llm_bench -m "$MNN/$MODEL/config.json" -a cpu -t "$THREADS" -p "$PROMPT" -n 128 -rep 1 > run.md 2>/dev/null &
+  else
+    ./llama-bench -m "$MODEL" -t "$THREADS" -p "$PROMPT" -n 128 -r 1 -o csv > run.csv 2>/dev/null &
+  fi
   pid=$!
   sleep 5  # sample the clock while the run is generating, not between runs
   freq=$(cat /sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq 2>/dev/null)
   wait $pid
   # llama-bench writes one row per test: prompt (n_gen=0) and/or generation (n_prompt=0)
+  if [ "$ENGINE" = mnn ]; then
+    # markdown table rows: | model | size | backend | threads | precision | test | t/s |
+    speeds=$(awk -F'|' '/\| *(pp|tg)[0-9]+ *\|/ {
+        t = $(NF-2); gsub(/ /, "", t); split($(NF-1), v, " "); if (t ~ /^tg/) tg = v[1]; else pp = v[1] }
+      END { print tg "," pp }' run.md)
+  else
   speeds=$(awk -F, '
     NR==1 { for (i = 1; i <= NF; i++) { h = $i; gsub(/"/, "", h); col[h] = i } next }
     { gsub(/"/, ""); if ($col["n_gen"] > 0) tg = $col["avg_ts"]; else pp = $col["avg_ts"] }
     END { print tg "," pp }' run.csv)
+  fi
   tps=${speeds%%,*}; pps=${speeds#*,}
   st=$(dumpsys thermalservice | grep -m1 "^Thermal Status" | sed 's/[^0-9]//g')
   usb=$(dumpsys battery | grep -m1 "USB powered" | sed 's/.*: //')
@@ -84,7 +97,7 @@ case "$cmd" in
     rm -f "$tmp"
     "$ADB" shell "chmod 755 $LLAMA_DIR/sustained.sh; rm -f $LLAMA_DIR/$label.csv*"
     # setsid: own session, so adbd cannot kill it when USB disconnects (nohup alone is not enough).
-    timeout 20 "$ADB" shell "cd $LLAMA_DIR && setsid nohup ./sustained.sh $model $minutes $threads $LLAMA_DIR/$label.csv $prompt ${COOL_BATTERY_C:-0} < /dev/null > /dev/null 2>&1 & echo \$! > $LLAMA_DIR/$label.csv.pid" || true
+    timeout 20 "$ADB" shell "cd $LLAMA_DIR && setsid nohup ./sustained.sh $model $minutes $threads $LLAMA_DIR/$label.csv $prompt ${COOL_BATTERY_C:-0} ${ENGINE:-llama} < /dev/null > /dev/null 2>&1 & echo \$! > $LLAMA_DIR/$label.csv.pid" || true
     echo "Started '$label': $model, $minutes min, $threads threads, prompt $prompt tokens. Do not plug or unplug USB until it finishes."
     echo "Check with: tools/sustained_test.sh status   |   collect with: tools/sustained_test.sh pull $label"
     ;;

@@ -10,6 +10,7 @@
 #include "mie/gguf.h"
 #include "mie/kernels_ref.h"
 #include "mie/tensor.h"
+#include "mie/tokenizer.h"
 
 using namespace mie;
 
@@ -390,6 +391,35 @@ static void test_gguf(const std::string& dir) {
   std::remove(path.c_str());
 }
 
+static bool split_is(const std::string& text, mie::PreTokenizer pre, const std::vector<std::string>& want) {
+  const std::vector<std::string> got = mie::pretokenize(text, pre);
+  if (got != want) {
+    std::printf("  pretokenize(\"%s\"):", text.c_str());
+    for (const auto& g : got) std::printf(" [%s]", g.c_str());
+    std::printf("\n");
+  }
+  return got == want;
+}
+
+static void test_pretokenize() {
+  using P = mie::PreTokenizer;
+  CHECK(split_is("Hello world!", P::GPT2, {"Hello", " world", "!"}));
+  CHECK(split_is("It's they'll", P::GPT2, {"It", "'s", " they", "'ll"}));
+  CHECK(split_is("a  b", P::GPT2, {"a", " ", " b"}));
+  CHECK(split_is("x   ", P::GPT2, {"x", "   "}));
+  CHECK(split_is("price 42", P::GPT2, {"price", " 42"}));
+  CHECK(split_is("caf\xC3\xA9 ok", P::GPT2, {"caf\xC3\xA9", " ok"}));  // e-acute is a letter
+  CHECK(split_is("abc123", P::SmolLM, {"abc", "1", "2", "3"}));
+  CHECK(split_is("price 42", P::SmolLM, {"price", " ", "4", "2"}));
+  CHECK(split_is("x \xD9\xA1\xD9\xA2", P::SmolLM, {"x", " \xD9\xA1\xD9\xA2"}));  // Arabic-Indic digits: not split
+  CHECK(split_is("Hello\n\nworld", P::Qwen2, {"Hello", "\n\n", "world"}));
+  CHECK(split_is("DON'T", P::Qwen2, {"DON", "'T"}));
+  CHECK(split_is("abc123", P::Qwen2, {"abc", "1", "2", "3"}));
+  CHECK(split_is("a.\nb", P::Qwen2, {"a", ".\n", "b"}));
+  CHECK(split_is("(hello", P::Qwen2, {"(hello"}));
+  CHECK(split_is("", P::GPT2, {}));
+}
+
 int main(int argc, char** argv) {
   const std::string dir = argc > 1 ? argv[1] : ".";
   struct {
@@ -398,7 +428,7 @@ int main(int argc, char** argv) {
   } tests[] = {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
       {"quant_roundtrip", test_quant_roundtrip}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
-      {"rope", test_rope},               {"activations", test_activations},
+      {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
   };
   for (auto& t : tests) {
     const int before = g_failures;

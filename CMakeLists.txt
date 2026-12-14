@@ -27,11 +27,20 @@ add_library(mie STATIC
   engine/src/mapped_file.cpp
   engine/src/gguf.cpp
   engine/src/kernels_ref.cpp
+  engine/src/tokenizer.cpp
+  engine/src/model.cpp
 )
 target_include_directories(mie PUBLIC engine/include)
 
 add_executable(mie_inspect tools/inspect.cpp)
 target_link_libraries(mie_inspect PRIVATE mie)
+
+add_executable(mie_run tools/run.cpp)
+target_link_libraries(mie_run PRIVATE mie)
+
+find_package(Threads REQUIRED)
+add_executable(mie_bandwidth tools/bandwidth.cpp)
+target_link_libraries(mie_bandwidth PRIVATE Threads::Threads)
 
 if(MIE_BUILD_TESTS)
   add_executable(mie_tests tests/test_main.cpp)
