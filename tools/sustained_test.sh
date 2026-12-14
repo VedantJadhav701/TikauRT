@@ -64,13 +64,14 @@ case "$cmd" in
     local_tmp="$tmp"; command -v cygpath >/dev/null && local_tmp="$(cygpath -m "$tmp")"
     "$ADB" push "$local_tmp" "$LLAMA_DIR/sustained.sh" >/dev/null
     rm -f "$tmp"
-    "$ADB" shell "chmod 755 $LLAMA_DIR/sustained.sh; rm -f $LLAMA_DIR/$label.csv $LLAMA_DIR/$label.csv.done"
-    "$ADB" shell "cd $LLAMA_DIR && nohup ./sustained.sh $model $minutes $threads $LLAMA_DIR/$label.csv > /dev/null 2>&1 &"
+    "$ADB" shell "chmod 755 $LLAMA_DIR/sustained.sh; rm -f $LLAMA_DIR/$label.csv $LLAMA_DIR/$label.csv.done $LLAMA_DIR/$label.csv.pid"
+    # setsid: own session, so adbd cannot kill it when USB disconnects (nohup alone is not enough).
+    "$ADB" shell "cd $LLAMA_DIR && setsid nohup ./sustained.sh $model $minutes $threads $LLAMA_DIR/$label.csv < /dev/null > /dev/null 2>&1 & echo \$! > $LLAMA_DIR/$label.csv.pid"
     echo "Started '$label': $model, $minutes min, $threads threads. It keeps running if you unplug USB."
     echo "Check with: tools/sustained_test.sh status   |   collect with: tools/sustained_test.sh pull $label"
     ;;
   status)
-    "$ADB" shell "cd $LLAMA_DIR && for f in *.csv; do [ -f \"\$f\" ] || continue; n=\$(( \$(wc -l < \"\$f\") - 1 )); d=running; [ -f \"\$f.done\" ] && d=finished; echo \"\$f: \$n runs, \$d\"; tail -1 \"\$f\"; done" | tr -d '\r'
+    "$ADB" shell "cd $LLAMA_DIR && for f in *.csv; do [ -f \"\$f\" ] || continue; n=\$(( \$(wc -l < \"\$f\") - 1 )); d=running; if [ -f \"\$f.done\" ]; then d=finished; elif [ -f \"\$f.pid\" ] && ! kill -0 \$(cat \"\$f.pid\") 2>/dev/null; then d=DIED; fi; echo \"\$f: \$n runs, \$d\"; tail -1 \"\$f\"; done" | tr -d '\r'
     ;;
   pull)
     label="$2"
