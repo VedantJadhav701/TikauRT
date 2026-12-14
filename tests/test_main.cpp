@@ -1,0 +1,415 @@
+// Self-contained unit tests (no external framework, so they also run on the phone via adb).
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "mie/arena.h"
+#include "mie/gguf.h"
+#include "mie/kernels_ref.h"
+#include "mie/tensor.h"
+
+using namespace mie;
+
+static int g_checks = 0;
+static int g_failures = 0;
+
+#define CHECK(cond)                                                     \
+  do {                                                                  \
+    ++g_checks;                                                         \
+    if (!(cond)) {                                                      \
+      ++g_failures;                                                     \
+      std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);     \
+    }                                                                   \
+  } while (0)
+
+#define CHECK_NEAR(a, b, tol)                                                                   \
+  do {                                                                                          \
+    ++g_checks;                                                                                 \
+    const double _a = (a), _b = (b);                                                            \
+    if (!(std::fabs(_a - _b) <= (tol))) {                                                       \
+      ++g_failures;                                                                             \
+      std::printf("  FAIL %s:%d: %s=%.9g vs %s=%.9g (tol %g)\n", __FILE__, __LINE__, #a, _a, #b, \
+                  _b, static_cast<double>(tol));                                                \
+    }                                                                                           \
+  } while (0)
+
+// Deterministic pseudo-random numbers in [-1, 1).
+struct Rng {
+  uint64_t s = 0x9E3779B97F4A7C15ull;
+  float next() {
+    s = s * 6364136223846793005ull + 1442695040888963407ull;
+    return static_cast<float>((s >> 40) & 0xFFFFFF) / 8388608.0f - 1.0f;
+  }
+};
+
+static void test_type_traits() {
+  CHECK(row_size(DType::F32, 10) == 40);
+  CHECK(row_size(DType::F16, 10) == 20);
+  CHECK(row_size(DType::Q8_0, 64) == 68);
+  CHECK(row_size(DType::Q4_0, 64) == 36);
+  CHECK(row_size(DType::Q4_K, 256) == 144);
+  CHECK(row_size(DType::Q4_0, 33) == 0);  // not a multiple of the block
+  CHECK(row_size(static_cast<DType>(99), 32) == 0);
+}
+
+static void test_arena() {
+  Arena a(1024);
+  CHECK(a.valid());
+  void* p1 = a.alloc(10);
+  void* p2 = a.alloc(10);
+  CHECK(p1 && p2);
+  CHECK(reinterpret_cast<uintptr_t>(p1) % 64 == 0);
+  CHECK(reinterpret_cast<uintptr_t>(p2) % 64 == 0);
+  CHECK(a.used() == 64 + 10);
+  CHECK(a.alloc(2000) == nullptr);         // too big: fails cleanly
+  CHECK(a.alloc(8, 3) == nullptr);         // bad alignment
+  CHECK(a.alloc(1024 - 128) != nullptr);   // exactly fills the rest
+  CHECK(a.alloc(1) == nullptr);
+  CHECK(a.peak() == 1024);
+  a.reset();
+  CHECK(a.used() == 0);
+  CHECK(a.peak() == 1024);
+}
+
+static void test_fp16() {
+  CHECK(ref::fp32_to_fp16(1.0f) == 0x3C00);
+  CHECK(ref::fp32_to_fp16(-2.0f) == 0xC000);
+  CHECK(ref::fp32_to_fp16(0.5f) == 0x3800);
+  CHECK(ref::fp32_to_fp16(65504.0f) == 0x7BFF);
+  CHECK(ref::fp32_to_fp16(1e6f) == 0x7C00);              // overflow -> inf
+  CHECK(ref::fp32_to_fp16(std::ldexp(1.0f, -24)) == 0x0001);  // smallest subnormal
+  CHECK(ref::fp16_to_fp32(0x3555) > 0.333f && ref::fp16_to_fp32(0x3555) < 0.334f);
+
+  // Every finite half must survive half -> float -> half exactly.
+  int mismatches = 0;
+  for (uint32_t h = 0; h < 0x10000; ++h) {
+    const uint16_t hh = static_cast<uint16_t>(h);
+    const bool is_nan = (hh & 0x7C00) == 0x7C00 && (hh & 0x03FF) != 0;
+    if (is_nan) continue;
+    if (ref::fp32_to_fp16(ref::fp16_to_fp32(hh)) != hh) ++mismatches;
+  }
+  CHECK(mismatches == 0);
+}
+
+static void test_quant_roundtrip() {
+  Rng rng;
+  const int64_t n = 256;
+  std::vector<float> x(n), y(n);
+  for (auto& v : x) v = rng.next() * 3.0f;
+
+  std::vector<uint8_t> q8(row_size(DType::Q8_0, n));
+  ref::quantize_row_q8_0(x.data(), q8.data(), n);
+  CHECK(ref::dequantize_row(DType::Q8_0, q8.data(), y.data(), n));
+  double max_err8 = 0;
+  for (int64_t i = 0; i < n; ++i) max_err8 = std::max(max_err8, double(std::fabs(x[i] - y[i])));
+  CHECK(max_err8 <= 3.0 / 127.0 * 0.51 + 1e-3);  // half a step (+ fp16 scale rounding)
+
+  std::vector<uint8_t> q4(row_size(DType::Q4_0, n));
+  ref::quantize_row_q4_0(x.data(), q4.data(), n);
+  CHECK(ref::dequantize_row(DType::Q4_0, q4.data(), y.data(), n));
+  double max_err4 = 0;
+  for (int64_t i = 0; i < n; ++i) max_err4 = std::max(max_err4, double(std::fabs(x[i] - y[i])));
+  CHECK(max_err4 <= 3.0 / 8.0 + 1e-3);  // at most one step
+
+  // The extreme value of each block is reproduced (it maps to -8 * d).
+  for (int64_t b = 0; b < n / 32; ++b) {
+    int64_t arg = b * 32;
+    for (int64_t j = b * 32; j < b * 32 + 32; ++j)
+      if (std::fabs(x[j]) > std::fabs(x[arg])) arg = j;
+    CHECK_NEAR(y[arg], x[arg], std::fabs(x[arg]) * 1e-3);
+  }
+
+  std::vector<float> z(n);
+  CHECK(!ref::dequantize_row(DType::Q4_K, q4.data(), z.data(), n));  // unsupported: reports failure
+}
+
+static void test_matmul() {
+  // [2x3] * [3] for 2 tokens, checked by hand.
+  const float W[6] = {1, 2, 3, 4, 5, 6};
+  const float X[6] = {1, 0, -1, 0.5f, 0.5f, 0.5f};
+  float Y[4];
+  ref::matmul_f32(W, X, Y, 3, 2, 2);
+  CHECK_NEAR(Y[0], -2.0, 1e-6);
+  CHECK_NEAR(Y[1], -2.0, 1e-6);
+  CHECK_NEAR(Y[2], 3.0, 1e-6);
+  CHECK_NEAR(Y[3], 7.5, 1e-6);
+
+  // Quantized weights must give exactly the result of the dequantized f32 weights.
+  Rng rng;
+  const int64_t n_in = 64, n_out = 8, n_tok = 3;
+  std::vector<float> w(n_in * n_out), x(n_in * n_tok), wdq(n_in * n_out);
+  for (auto& v : w) v = rng.next();
+  for (auto& v : x) v = rng.next();
+  for (DType qt : {DType::Q8_0, DType::Q4_0, DType::F16}) {
+    std::vector<uint8_t> qw(row_size(qt, n_in) * n_out);
+    for (int64_t o = 0; o < n_out; ++o) {
+      uint8_t* dst = qw.data() + o * row_size(qt, n_in);
+      if (qt == DType::Q8_0) ref::quantize_row_q8_0(&w[o * n_in], dst, n_in);
+      if (qt == DType::Q4_0) ref::quantize_row_q4_0(&w[o * n_in], dst, n_in);
+      if (qt == DType::F16)
+        for (int64_t i = 0; i < n_in; ++i) reinterpret_cast<uint16_t*>(dst)[i] = ref::fp32_to_fp16(w[o * n_in + i]);
+      ref::dequantize_row(qt, dst, &wdq[o * n_in], n_in);
+    }
+    Tensor t;
+    t.type = qt;
+    t.n_dims = 2;
+    t.ne[0] = n_in;
+    t.ne[1] = n_out;
+    t.data = qw.data();
+    std::vector<float> y1(n_out * n_tok), y2(n_out * n_tok), scratch(n_in);
+    CHECK(ref::matmul(t, x.data(), y1.data(), n_tok, scratch.data()));
+    ref::matmul_f32(wdq.data(), x.data(), y2.data(), n_in, n_out, n_tok);
+    for (int64_t i = 0; i < n_out * n_tok; ++i) CHECK_NEAR(y1[i], y2[i], 1e-5);
+  }
+}
+
+static void test_rmsnorm() {
+  const float x[4] = {1, 2, 3, 4};
+  const float w[4] = {1, 1, 2, 0.5f};
+  float y[4];
+  ref::rmsnorm(x, w, y, 4, 1e-6f);
+  const double s = 1.0 / std::sqrt(7.5 + 1e-6);
+  CHECK_NEAR(y[0], 1 * s, 1e-6);
+  CHECK_NEAR(y[2], 3 * s * 2, 1e-6);
+  CHECK_NEAR(y[3], 4 * s * 0.5, 1e-6);
+}
+
+static void test_rope() {
+  // pos 0 is the identity.
+  float v[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  float c[8];
+  std::memcpy(c, v, sizeof v);
+  ref::rope(v, 2, 4, 4, 0, 10000.0f, ref::RopeMode::Normal);
+  for (int i = 0; i < 8; ++i) CHECK_NEAR(v[i], c[i], 1e-7);
+
+  // First pair has frequency 1: pos=1 rotates (1,0) by exactly 1 radian.
+  float r[2] = {1, 0};
+  ref::rope(r, 1, 2, 2, 1, 10000.0f, ref::RopeMode::Normal);
+  CHECK_NEAR(r[0], std::cos(1.0), 1e-6);
+  CHECK_NEAR(r[1], std::sin(1.0), 1e-6);
+
+  // Rotation preserves the norm of each head.
+  Rng rng;
+  float h[64];
+  for (auto& e : h) e = rng.next();
+  double n0 = 0, n1 = 0;
+  for (float e : h) n0 += double(e) * e;
+  ref::rope(h, 1, 64, 64, 37, 10000.0f, ref::RopeMode::NeoX);
+  for (float e : h) n1 += double(e) * e;
+  CHECK_NEAR(n0, n1, 1e-4);
+
+  // NeoX == Normal after interleaving the halves.
+  float a[16], b[16];
+  for (int i = 0; i < 16; ++i) a[i] = rng.next();
+  for (int i = 0; i < 8; ++i) {
+    b[2 * i] = a[i];
+    b[2 * i + 1] = a[i + 8];
+  }
+  ref::rope(a, 1, 16, 16, 5, 10000.0f, ref::RopeMode::NeoX);
+  ref::rope(b, 1, 16, 16, 5, 10000.0f, ref::RopeMode::Normal);
+  for (int i = 0; i < 8; ++i) {
+    CHECK_NEAR(a[i], b[2 * i], 1e-6);
+    CHECK_NEAR(a[i + 8], b[2 * i + 1], 1e-6);
+  }
+
+  // n_rot < head_dim leaves the tail untouched.
+  float p[6] = {1, 2, 3, 4, 5, 6};
+  ref::rope(p, 1, 6, 4, 3, 10000.0f, ref::RopeMode::Normal);
+  CHECK(p[4] == 5 && p[5] == 6);
+}
+
+static void test_activations() {
+  float x[3] = {1000.0f, 1001.0f, 1002.0f};  // must not overflow
+  ref::softmax_inplace(x, 3);
+  CHECK_NEAR(x[0] + x[1] + x[2], 1.0, 1e-6);
+  CHECK_NEAR(x[2] / x[1], std::exp(1.0), 1e-4);
+
+  float s[2] = {0.0f, 2.0f};
+  ref::silu_inplace(s, 2);
+  CHECK_NEAR(s[0], 0.0, 1e-7);
+  CHECK_NEAR(s[1], 2.0 / (1.0 + std::exp(-2.0)), 1e-6);
+
+  const float g[2] = {2.0f, -1.0f}, u[2] = {3.0f, 4.0f};
+  float o[2];
+  ref::swiglu(g, u, o, 2);
+  CHECK_NEAR(o[0], 3.0 * 2.0 / (1.0 + std::exp(-2.0)), 1e-5);
+  CHECK_NEAR(o[1], 4.0 * -1.0 / (1.0 + std::exp(1.0)), 1e-5);
+}
+
+// ---------- GGUF ----------
+
+struct GGUFWriter {
+  std::vector<uint8_t> b;
+  template <typename T>
+  void put(T v) {
+    const auto* p = reinterpret_cast<const uint8_t*>(&v);
+    b.insert(b.end(), p, p + sizeof(T));
+  }
+  void str(const std::string& s) {
+    put<uint64_t>(s.size());
+    b.insert(b.end(), s.begin(), s.end());
+  }
+  void pad(size_t align) {
+    while (b.size() % align) b.push_back(0);
+  }
+};
+
+static std::vector<uint8_t> make_test_gguf() {
+  GGUFWriter w;
+  w.put<uint32_t>(0x46554747u);
+  w.put<uint32_t>(3);
+  w.put<uint64_t>(2);  // tensors
+  w.put<uint64_t>(5);  // kvs
+
+  w.str("general.architecture");
+  w.put<uint32_t>(8);
+  w.str("llama");
+  w.str("general.alignment");
+  w.put<uint32_t>(4);
+  w.put<uint32_t>(32);
+  w.str("llama.block_count");
+  w.put<uint32_t>(4);
+  w.put<uint32_t>(2);
+  w.str("tokenizer.ggml.tokens");
+  w.put<uint32_t>(9);
+  w.put<uint32_t>(8);
+  w.put<uint64_t>(3);
+  w.str("a");
+  w.str("bb");
+  w.str("ccc");
+  w.str("test.scores");
+  w.put<uint32_t>(9);
+  w.put<uint32_t>(6);
+  w.put<uint64_t>(3);
+  w.put<float>(1.5f);
+  w.put<float>(-2.0f);
+  w.put<float>(0.25f);
+
+  // tensor "w": F32 [4 x 2] at offset 0 (32 bytes); tensor "q": Q8_0 [32] at offset 32.
+  w.str("w");
+  w.put<uint32_t>(2);
+  w.put<uint64_t>(4);
+  w.put<uint64_t>(2);
+  w.put<uint32_t>(0);
+  w.put<uint64_t>(0);
+  w.str("q");
+  w.put<uint32_t>(1);
+  w.put<uint64_t>(32);
+  w.put<uint32_t>(8);
+  w.put<uint64_t>(32);
+
+  w.pad(32);
+  for (int i = 0; i < 8; ++i) w.put<float>(static_cast<float>(i));
+  std::vector<float> qsrc(32);
+  for (int i = 0; i < 32; ++i) qsrc[i] = (i - 16) * 0.1f;
+  std::vector<uint8_t> qb(34);
+  ref::quantize_row_q8_0(qsrc.data(), qb.data(), 32);
+  w.b.insert(w.b.end(), qb.begin(), qb.end());
+  return w.b;
+}
+
+static bool write_file(const std::string& path, const std::vector<uint8_t>& data) {
+  FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return false;
+  const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+  std::fclose(f);
+  return ok;
+}
+
+static void test_gguf(const std::string& dir) {
+  const std::string path = dir + "/mie_test.gguf";
+  const std::vector<uint8_t> bytes = make_test_gguf();
+  CHECK(write_file(path, bytes));
+
+  {
+    GGUFFile g;
+    std::string err;
+    const bool ok = g.load(path, &err);
+    CHECK(ok);
+    if (!ok) std::printf("  load error: %s\n", err.c_str());
+    if (ok) {
+      CHECK(g.version() == 3);
+      CHECK(g.alignment() == 32);
+      CHECK(g.get_string("general.architecture", "") == "llama");
+      CHECK(g.get_int("llama.block_count", -1) == 2);
+      CHECK(g.get_int("missing.key", 7) == 7);
+      const GGUFKV* tok = g.find_kv("tokenizer.ggml.tokens");
+      CHECK(tok && tok->arr_str.size() == 3 && tok->arr_str[2] == "ccc");
+      const GGUFKV* sc = g.find_kv("test.scores");
+      CHECK(sc && sc->arr_n == 3 && sc->arr_type == GGUFType::FLOAT32);
+      if (sc && sc->arr_data) {
+        float f;
+        std::memcpy(&f, sc->arr_data + 4, 4);
+        CHECK(f == -2.0f);
+      }
+      const Tensor* t = g.find_tensor("w");
+      CHECK(t && t->type == DType::F32 && t->ne[0] == 4 && t->ne[1] == 2);
+      if (t) CHECK(t->f32()[7] == 7.0f);
+      const Tensor* q = g.find_tensor("q");
+      CHECK(q && q->type == DType::Q8_0);
+      if (q) {
+        float out[32];
+        CHECK(ref::dequantize_row(DType::Q8_0, q->data, out, 32));
+        CHECK_NEAR(out[0], -1.6, 0.01);
+      }
+    }
+  }
+
+  // Every truncation must be rejected cleanly (no crash, no out-of-bounds read).
+  int accepted = 0;
+  for (size_t cut = 1; cut < bytes.size(); ++cut) {
+    std::vector<uint8_t> partial(bytes.begin(), bytes.begin() + static_cast<long>(cut));
+    write_file(path, partial);
+    GGUFFile g;
+    std::string err;
+    if (g.load(path, &err)) ++accepted;
+  }
+  CHECK(accepted == 0);
+
+  // Corrupt magic and an absurd string length.
+  std::vector<uint8_t> bad = bytes;
+  bad[0] = 'X';
+  write_file(path, bad);
+  {
+    GGUFFile g;
+    std::string err;
+    CHECK(!g.load(path, &err));
+  }
+  bad = bytes;
+  bad[24] = 0xFF;  // high byte region of the first key length
+  bad[31] = 0x7F;
+  write_file(path, bad);
+  {
+    GGUFFile g;
+    std::string err;
+    CHECK(!g.load(path, &err));
+  }
+  std::remove(path.c_str());
+}
+
+int main(int argc, char** argv) {
+  const std::string dir = argc > 1 ? argv[1] : ".";
+  struct {
+    const char* name;
+    void (*fn)();
+  } tests[] = {
+      {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
+      {"quant_roundtrip", test_quant_roundtrip}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
+      {"rope", test_rope},               {"activations", test_activations},
+  };
+  for (auto& t : tests) {
+    const int before = g_failures;
+    t.fn();
+    std::printf("[%s] %s\n", g_failures == before ? "PASS" : "FAIL", t.name);
+  }
+  {
+    const int before = g_failures;
+    test_gguf(dir);
+    std::printf("[%s] gguf\n", g_failures == before ? "PASS" : "FAIL");
+  }
+  std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
+  return g_failures == 0 ? 0 : 1;
+}
