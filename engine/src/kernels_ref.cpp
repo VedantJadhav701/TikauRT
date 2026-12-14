@@ -113,6 +113,25 @@ void quantize_row_q4_0(const float* x, void* dst, int64_t n) {
   }
 }
 
+namespace {
+constexpr int64_t QK_K = 256;
+uint16_t load_u16(const uint8_t* p) {
+  uint16_t v;
+  std::memcpy(&v, p, 2);
+  return v;
+}
+// Unpack the j-th 6-bit scale and min of a Q4_K/Q5_K super-block (ggml get_scale_min_k4).
+void scale_min_k4(int j, const uint8_t* q, uint8_t* d, uint8_t* m) {
+  if (j < 4) {
+    *d = q[j] & 63;
+    *m = q[j + 4] & 63;
+  } else {
+    *d = static_cast<uint8_t>((q[j + 4] & 0x0F) | ((q[j - 4] >> 6) << 4));
+    *m = static_cast<uint8_t>((q[j + 4] >> 4) | ((q[j] >> 6) << 4));
+  }
+}
+}  // namespace
+
 bool dequantize_row(DType type, const void* src, float* dst, int64_t n) {
   switch (type) {
     case DType::F32:
@@ -138,6 +157,78 @@ bool dequantize_row(DType type, const void* src, float* dst, int64_t n) {
         for (int64_t j = 0; j < QK / 2; ++j) {
           dst[b * QK + j] = (static_cast<int>(s[b].qs[j] & 0x0F) - 8) * d;
           dst[b * QK + QK / 2 + j] = (static_cast<int>(s[b].qs[j] >> 4) - 8) * d;
+        }
+      }
+      return true;
+    }
+    case DType::Q4_1: {  // 20-byte block: d (fp16), m (fp16), 16 bytes of nibbles; x = q*d + m
+      const auto* p = static_cast<const uint8_t*>(src);
+      for (int64_t b = 0; b < n / QK; ++b, p += 20) {
+        const float d = fp16_to_fp32(load_u16(p)), m = fp16_to_fp32(load_u16(p + 2));
+        for (int64_t j = 0; j < QK / 2; ++j) {
+          dst[b * QK + j] = (p[4 + j] & 0x0F) * d + m;
+          dst[b * QK + QK / 2 + j] = (p[4 + j] >> 4) * d + m;
+        }
+      }
+      return true;
+    }
+    case DType::Q4_K:
+    case DType::Q5_K: {
+      // 256-element super-blocks: d, dmin (fp16), 12 bytes of packed 6-bit scales/mins,
+      // [Q5_K: 32 bytes of high bits], 128 bytes of low nibbles.
+      const bool q5 = type == DType::Q5_K;
+      const size_t bs = q5 ? 176 : 144;
+      const auto* p = static_cast<const uint8_t*>(src);
+      for (int64_t b = 0; b < n / QK_K; ++b, p += bs) {
+        const float d = fp16_to_fp32(load_u16(p)), dmin = fp16_to_fp32(load_u16(p + 2));
+        const uint8_t* sc = p + 4;
+        const uint8_t* qh = q5 ? p + 16 : nullptr;
+        const uint8_t* ql = p + (q5 ? 48 : 16);
+        float* y = dst + b * QK_K;
+        uint8_t u1 = 1, u2 = 2;
+        for (int j = 0, is = 0; j < QK_K; j += 64, is += 2) {
+          uint8_t s1, m1, s2, m2;
+          scale_min_k4(is, sc, &s1, &m1);
+          scale_min_k4(is + 1, sc, &s2, &m2);
+          const float d1 = d * s1, mm1 = dmin * m1, d2 = d * s2, mm2 = dmin * m2;
+          for (int l = 0; l < 32; ++l) {
+            const int hi1 = (q5 && (qh[l] & u1)) ? 16 : 0;
+            const int hi2 = (q5 && (qh[l] & u2)) ? 16 : 0;
+            y[j + l] = d1 * ((ql[l] & 0x0F) + hi1) - mm1;
+            y[j + 32 + l] = d2 * ((ql[l] >> 4) + hi2) - mm2;
+          }
+          ql += 32;
+          u1 = static_cast<uint8_t>(u1 << 2);
+          u2 = static_cast<uint8_t>(u2 << 2);
+        }
+      }
+      return true;
+    }
+    case DType::Q6_K: {
+      // 210-byte super-block: ql[128] low nibbles, qh[64] high 2 bits, scales[16] (int8), d (fp16).
+      const auto* p = static_cast<const uint8_t*>(src);
+      for (int64_t b = 0; b < n / QK_K; ++b, p += 210) {
+        const uint8_t* ql = p;
+        const uint8_t* qh = p + 128;
+        const auto* sc = reinterpret_cast<const int8_t*>(p + 192);
+        const float d = fp16_to_fp32(load_u16(p + 208));
+        float* y = dst + b * QK_K;
+        for (int n128 = 0; n128 < QK_K; n128 += 128) {
+          for (int l = 0; l < 32; ++l) {
+            const int is = l / 16;
+            const int q1 = static_cast<int>((ql[l] & 0x0F) | (((qh[l] >> 0) & 3) << 4)) - 32;
+            const int q2 = static_cast<int>((ql[l + 32] & 0x0F) | (((qh[l] >> 2) & 3) << 4)) - 32;
+            const int q3 = static_cast<int>((ql[l] >> 4) | (((qh[l] >> 4) & 3) << 4)) - 32;
+            const int q4 = static_cast<int>((ql[l + 32] >> 4) | (((qh[l] >> 6) & 3) << 4)) - 32;
+            y[l] = d * sc[is] * q1;
+            y[l + 32] = d * sc[is + 2] * q2;
+            y[l + 64] = d * sc[is + 4] * q3;
+            y[l + 96] = d * sc[is + 6] * q4;
+          }
+          y += 128;
+          ql += 64;
+          qh += 32;
+          sc += 8;
         }
       }
       return true;

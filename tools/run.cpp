@@ -2,6 +2,7 @@
 //   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
 //   mie_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
 //   mie_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
+//   mie_run dequant  <model.gguf> <tensor> <out.f32>         write one tensor dequantized to float32
 // Text arguments may use \n, \t and \\ escapes.
 #include <chrono>
 #include <cstdio>
@@ -37,7 +38,8 @@ int usage() {
                "usage:\n"
                "  mie_run tokenize <model.gguf> <text>\n"
                "  mie_run logits   <model.gguf> <out.f32> <id> [id ...]\n"
-               "  mie_run generate <model.gguf> <prompt> [n_new]\n");
+               "  mie_run generate <model.gguf> <prompt> [n_new]\n"
+               "  mie_run dequant  <model.gguf> <tensor> <out.f32>\n");
   return 2;
 }
 
@@ -61,6 +63,30 @@ int main(int argc, char** argv) {
     }
     for (int32_t id : tok.encode(unescape(argv[3]), true)) std::printf("%d ", id);
     std::printf("\n");
+    return 0;
+  }
+
+  if (mode == "dequant") {
+    if (argc < 5) return usage();
+    const mie::Tensor* t = gguf.find_tensor(argv[3]);
+    if (!t) {
+      std::fprintf(stderr, "no tensor %s\n", argv[3]);
+      return 1;
+    }
+    std::vector<float> row(static_cast<size_t>(t->ne[0]));
+    FILE* f = std::fopen(argv[4], "wb");
+    if (!f) return 1;
+    for (int64_t r = 0; r < t->nrows(); ++r) {
+      const auto* src = static_cast<const uint8_t*>(t->data) + static_cast<size_t>(r) * t->row_bytes();
+      if (!mie::ref::dequantize_row(t->type, src, row.data(), t->ne[0])) {
+        std::fprintf(stderr, "cannot dequantize type %s\n", mie::type_traits(t->type).name);
+        std::fclose(f);
+        return 1;
+      }
+      std::fwrite(row.data(), sizeof(float), row.size(), f);
+    }
+    std::fclose(f);
+    std::printf("%s %s rows=%lld\n", t->name.c_str(), mie::type_traits(t->type).name, static_cast<long long>(t->nrows()));
     return 0;
   }
 

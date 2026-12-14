@@ -124,7 +124,7 @@ static void test_quant_roundtrip() {
   }
 
   std::vector<float> z(n);
-  CHECK(!ref::dequantize_row(DType::Q4_K, q4.data(), z.data(), n));  // unsupported: reports failure
+  CHECK(!ref::dequantize_row(DType::Q2_K, q4.data(), z.data(), n));  // unsupported: reports failure
 }
 
 static void test_matmul() {

@@ -6,6 +6,10 @@ Checks, for one model:
   2. Logits:   all-position logits for a prompt must match HF within --tol (max abs error).
   3. Greedy:   greedy generation must produce exactly the same token ids as HF.
 
+With --weights-from-gguf, the HF model is built from config.json and filled with the GGUF's own
+dequantized weights (llama.cpp's Q/K row permutation undone). This isolates the forward-pass math:
+both sides then compute with identical weights, so even a quantized GGUF must match within --tol.
+
 Usage (from the repo root, in an env with torch + transformers):
   python3 tools/golden/golden_check.py --hf-dir <HF model dir> --gguf <F32 gguf> \
       --mie build/desktop/mie_run [--tol 1e-4] [--n-new 32]
@@ -59,6 +63,56 @@ def escape(s):
     return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
 
 
+def unpermute(w, n_head):
+    """Undo llama.cpp convert_hf_to_gguf's Q/K row permutation (llama architecture only)."""
+    return w.reshape(n_head, w.shape[0] // n_head // 2, 2, *w.shape[1:]).swapaxes(1, 2).reshape(w.shape)
+
+
+def model_from_gguf(hf_dir, gguf_path):
+    from gguf import GGUFReader
+    from gguf.quants import dequantize
+    from transformers import AutoConfig
+
+    cfg = AutoConfig.from_pretrained(hf_dir)
+    model = AutoModelForCausalLM.from_config(cfg, torch_dtype=torch.float32)
+    reader = GGUFReader(gguf_path)
+    arch = bytes(reader.fields["general.architecture"].parts[-1]).decode()
+    w = {t.name: dequantize(t.data, t.tensor_type).astype(np.float32).reshape(t.shape[::-1].tolist())
+         for t in reader.tensors}
+    nh, nkv = cfg.num_attention_heads, cfg.num_key_value_heads
+    sd = {"model.embed_tokens.weight": w["token_embd.weight"], "model.norm.weight": w["output_norm.weight"]}
+    if "output.weight" in w:
+        sd["lm_head.weight"] = w["output.weight"]
+    for i in range(cfg.num_hidden_layers):
+        g, h = f"blk.{i}.", f"model.layers.{i}."
+        q, k = w[g + "attn_q.weight"], w[g + "attn_k.weight"]
+        if arch == "llama":
+            q, k = unpermute(q, nh), unpermute(k, nkv)
+        sd.update({
+            h + "input_layernorm.weight": w[g + "attn_norm.weight"],
+            h + "self_attn.q_proj.weight": q,
+            h + "self_attn.k_proj.weight": k,
+            h + "self_attn.v_proj.weight": w[g + "attn_v.weight"],
+            h + "self_attn.o_proj.weight": w[g + "attn_output.weight"],
+            h + "post_attention_layernorm.weight": w[g + "ffn_norm.weight"],
+            h + "mlp.gate_proj.weight": w[g + "ffn_gate.weight"],
+            h + "mlp.up_proj.weight": w[g + "ffn_up.weight"],
+            h + "mlp.down_proj.weight": w[g + "ffn_down.weight"],
+        })
+        for b in ("q", "k", "v"):
+            if g + f"attn_{b}.bias" in w:
+                sd[h + f"self_attn.{b}_proj.bias"] = w[g + f"attn_{b}.bias"]
+    sd = {k: torch.from_numpy(np.ascontiguousarray(v)) for k, v in sd.items()}
+    missing, unexpected = model.load_state_dict(sd, strict=False)
+    missing = [m for m in missing if m != "lm_head.weight" or not cfg.tie_word_embeddings]
+    if missing or unexpected:
+        raise RuntimeError(f"weight mapping incomplete: missing={missing} unexpected={unexpected}")
+    if cfg.tie_word_embeddings:
+        model.tie_weights()
+    print(f"  HF model built from {gguf_path} ({len(sd)} tensors, arch {arch})")
+    return model
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hf-dir", required=True)
@@ -67,6 +121,8 @@ def main():
     ap.add_argument("--tol", type=float, default=1e-4)
     ap.add_argument("--n-new", type=int, default=32)
     ap.add_argument("--tokenizer-only", action="store_true", help="only run the tokenizer check")
+    ap.add_argument("--weights-from-gguf", action="store_true",
+                    help="build the HF model from config.json and load the GGUF's dequantized weights")
     args = ap.parse_args()
 
     torch.manual_seed(0)
@@ -91,7 +147,10 @@ def main():
         print("== RESULT:", "PASS" if ok else "FAIL")
         sys.exit(0 if ok else 1)
 
-    model = AutoModelForCausalLM.from_pretrained(args.hf_dir, torch_dtype=torch.float32)
+    if args.weights_from_gguf:
+        model = model_from_gguf(args.hf_dir, args.gguf)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(args.hf_dir, torch_dtype=torch.float32)
     model.eval()
 
     # 2. Logits (all positions)
