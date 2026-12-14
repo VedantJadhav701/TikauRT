@@ -112,12 +112,12 @@ case "$cmd" in
     "$ADB" pull "$LLAMA_DIR/$label.csv" "$local_dest" >/dev/null
     echo "Saved $dest"
     awk -F, 'NR > 1 && $2 != "" {
-        m = int($1 / 60); s[m] += $2; n[m]++; if ($4 > maxc) maxc = $4
+        m = int($1 / 60); s[m] += $2; n[m]++; if (m > maxm) maxm = m; if ($4 > maxc) maxc = $4
         if (first == "") first = $2; last = $2; if ($3 > maxst) maxst = $3
       }
       END {
         printf "minute  avg tok/s\n"
-        for (i = 0; i in n; i++) printf "%6d  %8.2f\n", i, s[i] / n[i]
+        for (i = 0; i <= maxm; i++) if (i in n) printf "%6d  %8.2f\n", i, s[i] / n[i]
         printf "\nfirst run %.2f tok/s, last run %.2f tok/s (%.0f%% change)\n", first, last, (last - first) / first * 100
         printf "max CPU temp %.1f C, max thermal status %d\n", maxc, maxst
       }' "$dest"
