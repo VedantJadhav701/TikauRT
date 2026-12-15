@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Scriptable from adb (all extras optional):
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --ei threads 2 \
- *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128
+ *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128 [--ez background false]
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi"
  * Results: sustained_*.csv, exit_log.csv and app_log.txt in the files directory.
  */
@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     private TextView status, output, sustainLog, exits;
     private Spinner models;
     private EditText threads, prompt, maxNew, minutes, delay, ppTokens, tgTokens;
-    private CheckBox chatFormat;
+    private CheckBox chatFormat, background;
     private Button loadBtn, genBtn, sustainBtn;
 
     // ------------------------------------------------------------------------------------------------ lifecycle
@@ -80,6 +80,10 @@ public class MainActivity extends Activity {
                 : "Earlier runs ended:\n" + String.join("\n", exitLines));
         for (String l : exitLines) appLog("previous exit: " + l);
         ExitLog.setState(this, "idle");
+        // The background-test notification needs this on Android 13+ (the service runs either way).
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 1);
         handleIntent(getIntent());
     }
 
@@ -116,6 +120,7 @@ public class MainActivity extends Activity {
         if (x.containsKey("tg")) tgTokens.setText(String.valueOf(x.getInt("tg")));
         if (x.containsKey("n")) maxNew.setText(String.valueOf(x.getInt("n")));
         if (x.containsKey("prompt")) prompt.setText(x.getString("prompt"));
+        if (x.containsKey("background")) background.setChecked(x.getBoolean("background"));
         String action = x.getString("action", "");
         appLog("intent: model=" + name + " action=" + action);
         refreshModels();  // the model may have been pushed after launch
@@ -216,6 +221,7 @@ public class MainActivity extends Activity {
         stopRequested = false;
         setMode(Mode.SUSTAINED);
         keepScreenOn(true);
+        if (background.isChecked()) RunService.start(this, "Sustained test: " + loadedName);
         sustainLog.setText("");
         final int[] big = DeviceStats.bigCores();
         final int clockCpu = big.length > 0 ? big[big.length - 1] : DeviceStats.cpuCount() - 1;
@@ -302,6 +308,7 @@ public class MainActivity extends Activity {
         ExitLog.setState(this, "loaded " + loadedName);
         ui.post(() -> {
             keepScreenOn(false);
+            RunService.stop(this);
             setMode(Mode.IDLE);
         });
     }
@@ -312,6 +319,7 @@ public class MainActivity extends Activity {
         ui.post(() -> {
             setStatus(what + " failed: " + e.getMessage());
             keepScreenOn(false);
+            RunService.stop(this);
             setMode(Mode.IDLE);
         });
     }
@@ -462,6 +470,10 @@ public class MainActivity extends Activity {
             if (mode == Mode.SUSTAINED) stopRequested = true;
             else startSustained();
         });
+        background = new CheckBox(this);
+        background.setText("Keep running with the screen off / app in background");
+        background.setChecked(true);
+        col.addView(background);
         col.addView(sustainBtn);
         sustainLog = label("", false);
         sustainLog.setTypeface(Typeface.MONOSPACE);
