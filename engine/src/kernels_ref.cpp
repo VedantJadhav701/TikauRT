@@ -1,5 +1,7 @@
 #include "mie/kernels_ref.h"
 
+#include "mie/pack.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -280,9 +282,8 @@ bool matmul(const Tensor& W, const float* X, float* Y, int64_t n_tok, float* scr
   const int64_t n_out = W.ne[1];
   const size_t rb = W.row_bytes();
   if (rb == 0) return false;
-  const auto* base = static_cast<const uint8_t*>(W.data);
   for (int64_t o = 0; o < n_out; ++o) {
-    if (!dequantize_row(W.type, base + static_cast<size_t>(o) * rb, scratch, n_in)) return false;
+    if (!dequantize_tensor_row(W, o, scratch)) return false;
     for (int64_t t = 0; t < n_tok; ++t) {
       const float* x = X + t * n_in;
       double acc = 0.0;

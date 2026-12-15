@@ -32,6 +32,7 @@ add_library(mie STATIC
   engine/src/gguf.cpp
   engine/src/kernels_ref.cpp
   engine/src/kernels_fast.cpp
+  engine/src/pack.cpp
   engine/src/threadpool.cpp
   engine/src/tokenizer.cpp
   engine/src/model.cpp
@@ -52,6 +53,9 @@ target_link_libraries(mie_inspect PRIVATE mie)
 
 add_executable(mie_run tools/run.cpp)
 target_link_libraries(mie_run PRIVATE mie)
+
+add_executable(mie_pack tools/pack.cpp)
+target_link_libraries(mie_pack PRIVATE mie)
 
 add_executable(mie_bench tools/bench.cpp)
 target_link_libraries(mie_bench PRIVATE mie)

@@ -104,6 +104,7 @@ bool GGUFFile::load(const std::string& path, std::string* err) {
   if (!r.read(&n_tensors) || !r.read(&n_kv)) return fail("truncated header");
   if (n_tensors > kMaxCount || n_kv > kMaxCount) return fail("implausible tensor/kv count");
 
+  kv_begin_ = static_cast<size_t>(r.p - file_->data());
   kvs_.clear();
   kvs_.reserve(static_cast<size_t>(n_kv));
   for (uint64_t k = 0; k < n_kv; ++k) {
@@ -131,6 +132,7 @@ bool GGUFFile::load(const std::string& path, std::string* err) {
     }
     kvs_.push_back(std::move(kv));
   }
+  kv_end_ = static_cast<size_t>(r.p - file_->data());
 
   const int64_t align = get_int("general.alignment", 32);
   if (align <= 0 || (align & (align - 1)) != 0) return fail("invalid general.alignment");
@@ -162,6 +164,8 @@ bool GGUFFile::load(const std::string& path, std::string* err) {
       return fail("unsupported tensor type " + std::to_string(type) + " for " + tensor.name);
     if (tensor.row_bytes() == 0)
       return fail("row length not a multiple of block size for " + tensor.name);
+    if (packed_rows(tensor.type) > 1 && (tensor.n_dims != 2 || tensor.ne[1] % packed_rows(tensor.type) != 0))
+      return fail("packed tensor needs 2 dims and a row count divisible by 4: " + tensor.name);
     tensors_.push_back(std::move(tensor));
     infos.push_back({offset});
   }

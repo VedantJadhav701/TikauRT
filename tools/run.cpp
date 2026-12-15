@@ -15,6 +15,7 @@
 
 #include "mie/gguf.h"
 #include "mie/model.h"
+#include "mie/pack.h"
 #include "mie/tokenizer.h"
 
 namespace {
@@ -65,7 +66,7 @@ int main(int argc_in, char** argv_in) {
     const std::string a = argv_in[i];
     if (a == "--ref") opt.fast = false;
     else if ((a == "-t" || a == "--threads") && i + 1 < argc_in) opt.n_threads = std::atoi(argv_in[++i]);
-    else if (a == "--cpus" && i + 1 < argc_in) opt.cpus = parse_cpus(argv_in[++i]);
+    else if (a == "--cpus" && i + 1 < argc_in) { opt.cpus = parse_cpus(argv_in[++i]); opt.pin_caller = true; }
     else pos.push_back(argv_in[i]);
   }
   const int argc = static_cast<int>(pos.size());
@@ -101,8 +102,7 @@ int main(int argc_in, char** argv_in) {
     FILE* f = std::fopen(argv[4], "wb");
     if (!f) return 1;
     for (int64_t r = 0; r < t->nrows(); ++r) {
-      const auto* src = static_cast<const uint8_t*>(t->data) + static_cast<size_t>(r) * t->row_bytes();
-      if (!mie::ref::dequantize_row(t->type, src, row.data(), t->ne[0])) {
+      if (!mie::dequantize_tensor_row(*t, r, row.data())) {
         std::fprintf(stderr, "cannot dequantize type %s\n", mie::type_traits(t->type).name);
         std::fclose(f);
         return 1;

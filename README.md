@@ -11,6 +11,8 @@ A C++17 engine for running small language models offline on budget and mid-range
   reliability. See [docs/PHASE0_REPORT.md](docs/PHASE0_REPORT.md) and [bench/results/](bench/results/).
 - **Phase 1 (reference engine): gate met.** SmolLM2-135M and Qwen2.5-0.5B produce greedy output identical to Hugging Face on desktop and
   on the phone.
+- **Phase 2 (fast kernels): speed and memory gate met** (decode >= 90% of llama.cpp, >= 70% of bandwidth, less private
+  memory than llama.cpp). Still open: perplexity check of the int8 fast path, packed Q4_K/Q5_K, more models, Android test app.
 
 | Component | State |
 |---|---|
@@ -19,8 +21,8 @@ A C++17 engine for running small language models offline on budget and mid-range
 | Reference kernels: matmul, RMSNorm, RoPE (normal + NeoX), SiLU/SwiGLU, softmax | done, tested |
 | Byte-level BPE tokenizer (GPT-2, SmolLM, Qwen2 pre-tokenizers, special tokens) | done; 17/17 tricky strings identical to HF for SmolLM2 and Qwen2.5 |
 | Llama / Qwen2 forward pass with GQA and KV cache | done; vs an FP64 HF reference: SmolLM2 max logits error 3.4e-5, Qwen2.5-0.5B (Q4_K_M) 4.5e-5; also 5.3e-5 vs HF on SmolLM2's original FP32 weights; greedy output identical; phone output identical to desktop (SmolLM2, Qwen2.5-0.5B, Qwen2.5-1.5B) |
-| Fast path: int8 activations, NEON dotprod kernels for Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q4_K/Q5_K/Q6_K, thread pool | in progress (Phase 2). Bit-identical to the portable kernels; phone output = desktop output. G54, 2 threads: Qwen2.5-1.5B Q4_0 6.4 tok/s decode (llama.cpp 9.7-10.3), SmolLM2 ~54 tok/s |
-
+| Fast path: int8 activations, NEON dotprod kernels for Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q4_K/Q5_K/Q6_K, thread pool | done. Bit-identical to the portable kernels; phone output = desktop output |
+| Packed weight formats (Q4_0x4, Q4_1x4, Q8_0x4, Q6_Kx4) written once by `mie_pack`, memory-mapped at run time | done. G54, 2 A78 threads, Qwen2.5-1.5B Q4_0: decode 10.2 tok/s (llama.cpp 10.3), prompt pp512 25.9 (llama.cpp 29.1), private memory **95 MB vs 1031 MB**. See [bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md](bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md) |
 ## Checks
 
 ```bash
@@ -65,6 +67,8 @@ Inspect a model, or run it:
 ```bash
 build/desktop/mie_inspect models/SmolLM2-135M-Instruct-Q8_0.gguf
 build/desktop/mie_run generate models/SmolLM2-135M-Instruct-Q8_0.gguf '<|im_start|>user\nHi!<|im_end|>\n<|im_start|>assistant\n' 32
+build/desktop/mie_pack models/X.gguf models/X.mie.gguf          # rewrite weights in the fast 4-row layout (lossless, verified)
+mie_bench X.mie.gguf -p 512 -n 128 -t 2 --cpus 6,7              # on the phone: llama-bench style table; MIE_PROFILE=1 for a stage profile
 ```
 
 Benchmark scripts (run against the connected phone): `tools/sustained_test.sh` (20-min heat test, llama.cpp or MNN),

@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
     else if (a == "-n" && i + 1 < argc) n_gen = std::atoi(argv[++i]);
     else if (a == "-r" && i + 1 < argc) reps = std::atoi(argv[++i]);
     else if (a == "-t" && i + 1 < argc) opt.n_threads = std::atoi(argv[++i]);
-    else if (a == "--cpus" && i + 1 < argc) opt.cpus = parse_cpus(argv[++i]);
+    else if (a == "--cpus" && i + 1 < argc) { opt.cpus = parse_cpus(argv[++i]); opt.pin_caller = true; }
     else if (a == "--ref") opt.fast = false;
     else if (a == "--csv") csv = true;
     else {

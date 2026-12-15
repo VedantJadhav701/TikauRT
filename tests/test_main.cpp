@@ -11,6 +11,7 @@
 #include "mie/gguf.h"
 #include "mie/kernels_fast.h"
 #include "mie/kernels_ref.h"
+#include "mie/pack.h"
 #include "mie/threadpool.h"
 #include "mie/tensor.h"
 #include "mie/tokenizer.h"
@@ -601,6 +602,68 @@ static void test_fast_kernels() {
   CHECK(!supported(DType::F32) && !supported(DType::Q2_K));
 }
 
+static void test_packed_kernels() {
+  using namespace mie::fast;
+  const DType bases[] = {DType::Q4_0, DType::Q4_1, DType::Q8_0, DType::Q6_K};
+  const int64_t n_in = 256, n_out = 12;
+  const Isa best = detect_isa();
+  Rng r;
+  for (DType bt : bases) {
+    std::vector<uint8_t> wb = make_weights(bt, n_in, n_out, r);
+    Tensor W;
+    W.type = bt;
+    W.n_dims = 2;
+    W.ne[0] = n_in;
+    W.ne[1] = n_out;
+    W.data = wb.data();
+    const size_t rb = W.row_bytes();
+    const DType pt = packed_type_for(bt);
+    CHECK(pt != bt && packed_rows(pt) == 4 && base_type(pt) == bt && row_size(pt, n_in) == rb);
+    std::vector<uint8_t> pb(wb.size());
+    for (int64_t g = 0; g < n_out / 4; ++g)
+      CHECK(pack_group(pt, wb.data() + static_cast<size_t>(g) * 4 * rb, rb, n_in, pb.data() + static_cast<size_t>(g) * 4 * rb));
+    Tensor P = W;
+    P.type = pt;
+    P.data = pb.data();
+    // Every row unpacks to the original bytes, and dequantizes identically.
+    std::vector<uint8_t> row(rb);
+    std::vector<float> fa(static_cast<size_t>(n_in)), fb(static_cast<size_t>(n_in));
+    bool same = true;
+    for (int64_t o = 0; o < n_out; ++o) {
+      same = same && unpack_row(P, o, row.data()) && std::memcmp(row.data(), wb.data() + static_cast<size_t>(o) * rb, rb) == 0;
+      same = same && dequantize_tensor_row(P, o, fa.data()) && dequantize_tensor_row(W, o, fb.data()) && fa == fb;
+    }
+    CHECK(same);
+    for (int64_t n_tok : {1, 3, 11}) {
+      std::vector<float> X(static_cast<size_t>(n_tok * n_in));
+      for (auto& v : X) v = r.next();
+      QuantAct qa;
+      quantize_act(X.data(), n_tok, n_in, &qa, Isa::Scalar);
+      std::vector<float> Yp(static_cast<size_t>(n_tok * n_out)), Yu(Yp.size());
+      matmul_rows(P, qa, Yp.data(), 0, n_out, Isa::Scalar);
+      matmul_rows(W, qa, Yu.data(), 0, n_out, Isa::Scalar);
+      double max_err = 0.0, max_ref = 0.0;
+      for (size_t i = 0; i < Yp.size(); ++i) {
+        max_err = std::max(max_err, static_cast<double>(std::fabs(Yp[i] - Yu[i])));
+        max_ref = std::max(max_ref, static_cast<double>(std::fabs(Yu[i])));
+      }
+      CHECK(max_err <= 1e-5 * std::max(1.0, max_ref));
+      if (best != Isa::Scalar) {
+        std::vector<float> Yn(Yp.size());
+        matmul_rows(P, qa, Yn.data(), 0, n_out, best);
+        CHECK(std::memcmp(Yn.data(), Yp.data(), Yp.size() * sizeof(float)) == 0);
+        std::vector<float> Yt(Yp.size());
+        for (int nth : {2, 3}) {
+          ThreadPool pool(nth);
+          CHECK(matmul(P, qa, Yt.data(), pool, best));
+          CHECK(std::memcmp(Yt.data(), Yp.data(), Yp.size() * sizeof(float)) == 0);
+        }
+      }
+    }
+  }
+}
+
+
 static void test_threadpool() {
   for (int n : {1, 2, 4}) {
     ThreadPool pool(n);
@@ -626,7 +689,7 @@ int main(int argc, char** argv) {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
       {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
       {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
-      {"threadpool", test_threadpool},   {"fast_kernels", test_fast_kernels},
+      {"threadpool", test_threadpool},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
   };
   for (auto& t : tests) {
     const int before = g_failures;

@@ -54,6 +54,10 @@ class GGUFFile {
   size_t alignment() const { return alignment_; }
   size_t data_offset() const { return data_offset_; }
   size_t file_size() const { return file_ ? file_->size() : 0; }
+  // The raw key/value section [kv_begin, kv_end) of the file, for tools that copy metadata verbatim.
+  const uint8_t* raw() const { return file_ ? file_->data() : nullptr; }
+  size_t kv_begin() const { return kv_begin_; }
+  size_t kv_end() const { return kv_end_; }
 
   const std::vector<GGUFKV>& kvs() const { return kvs_; }
   const std::vector<Tensor>& tensors() const { return tensors_; }
@@ -71,6 +75,8 @@ class GGUFFile {
   uint32_t version_ = 0;
   size_t alignment_ = 32;
   size_t data_offset_ = 0;
+  size_t kv_begin_ = 0;
+  size_t kv_end_ = 0;
   std::vector<GGUFKV> kvs_;
   std::vector<Tensor> tensors_;
 };

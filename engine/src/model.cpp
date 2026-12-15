@@ -1,6 +1,7 @@
 #include "mie/model.h"
 
 #include "mie/kernels_fast.h"
+#include "mie/pack.h"
 #include "mie/threadpool.h"
 
 #include <algorithm>
@@ -9,6 +10,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 namespace mie {
 namespace {
@@ -119,13 +124,17 @@ struct Session::Fast {
   fast::QuantAct qa;
   std::vector<float> x, h, q, k, v, att, o, g, u, wbuf;
   std::vector<float> rope_cos, rope_sin;  // [token][n_rot / 2]
-  std::vector<float> scores;              // [thread][n_ctx]
+  std::vector<float> scores;              // [thread][kAttnTile * group][n_ctx]
   // MIE_PROFILE=1: seconds spent per stage, printed when the session is destroyed.
   bool profile = false;
   double t_stage[8] = {};
 };
 
 namespace {
+// Fast-path attention works on tiles of kAttnTile tokens times the query heads sharing one KV head, over blocks of
+// kAttnBlock cache positions (64 positions x 128 floats = 32 KB of keys, which stays in L1).
+constexpr int64_t kAttnTile = 4;
+constexpr int64_t kAttnBlock = 64;
 const char* const kStageNames[8] = {"quantize", "qkv", "attention", "attn_out", "ffn_gate_up", "ffn_down", "output", "other"};
 double prof_now() {
   using namespace std::chrono;
@@ -168,7 +177,7 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
     fast_.reset(new Fast);
     fast_->pool.reset(new ThreadPool(opt_.n_threads, opt_.cpus, opt_.pin_caller));
     fast_->isa = fast::detect_isa();
-    fast_->scores.assign(static_cast<size_t>(fast_->pool->size() * n_ctx), 0.0f);
+    fast_->scores.assign(static_cast<size_t>(fast_->pool->size() * kAttnTile * (c.n_head / c.n_head_kv) * n_ctx), 0.0f);
     const char* p = std::getenv("MIE_PROFILE");
     fast_->profile = p && p[0] == '1';
   }
@@ -178,15 +187,13 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
 bool Session::embed(const int32_t* tokens, int64_t n, float* x, std::string* err) {
   const Model& M = *model_;
   const ModelConfig& c = M.config();
-  const size_t erb = M.tok_embd->row_bytes();
   for (int64_t t = 0; t < n; ++t) {
     const int32_t id = tokens[t];
     if (id < 0 || id >= c.n_vocab) {
       *err = "token id out of range: " + std::to_string(id);
       return false;
     }
-    const auto* row = static_cast<const uint8_t*>(M.tok_embd->data) + static_cast<size_t>(id) * erb;
-    if (!ref::dequantize_row(M.tok_embd->type, row, x + t * c.n_embd, c.n_embd)) {
+    if (!dequantize_tensor_row(*M.tok_embd, id, x + t * c.n_embd)) {
       *err = "unsupported embedding type";
       return false;
     }
@@ -325,6 +332,79 @@ void rope_apply(float* x, int64_t n_heads, int64_t head_dim, int64_t n_rot, cons
 }
 
 // Dot product with four partial sums (fixed order, so results do not depend on the compiler).
+// The NEON versions below keep exactly these semantics: lane j of the accumulator is s_j, multiply and add are
+// separate (no fused multiply-add), and the final sum is (s0 + s1) + (s2 + s3). So scalar and NEON agree bit for bit.
+inline float dot4(const float* a, const float* b, int64_t n);
+
+#if defined(__ARM_NEON)
+inline float hsum4(float32x4_t s) {
+  return (vgetq_lane_f32(s, 0) + vgetq_lane_f32(s, 1)) + (vgetq_lane_f32(s, 2) + vgetq_lane_f32(s, 3));
+}
+#endif
+
+// scores[j] = dot4(q, k + j * stride, n) * scale for j in [0, count). With NEON four keys run at once so the
+// additions of different keys overlap (one key alone is a single chain of dependent adds).
+inline void dot4_rows(const float* q, const float* k, int64_t stride, int64_t n, int64_t count, float scale,
+                      float* scores) {
+  int64_t j = 0;
+#if defined(__ARM_NEON)
+  if (n % 4 == 0) {
+    for (; j + 4 <= count; j += 4) {
+      const float* k0 = k + j * stride;
+      const float* k1 = k0 + stride;
+      const float* k2 = k1 + stride;
+      const float* k3 = k2 + stride;
+      float32x4_t a0 = vdupq_n_f32(0.0f), a1 = a0, a2 = a0, a3 = a0;
+      for (int64_t i = 0; i < n; i += 4) {
+        const float32x4_t qv = vld1q_f32(q + i);
+        a0 = vaddq_f32(a0, vmulq_f32(qv, vld1q_f32(k0 + i)));
+        a1 = vaddq_f32(a1, vmulq_f32(qv, vld1q_f32(k1 + i)));
+        a2 = vaddq_f32(a2, vmulq_f32(qv, vld1q_f32(k2 + i)));
+        a3 = vaddq_f32(a3, vmulq_f32(qv, vld1q_f32(k3 + i)));
+      }
+      scores[j] = hsum4(a0) * scale;
+      scores[j + 1] = hsum4(a1) * scale;
+      scores[j + 2] = hsum4(a2) * scale;
+      scores[j + 3] = hsum4(a3) * scale;
+    }
+  }
+#endif
+  for (; j < count; ++j) scores[j] = dot4(q, k + j * stride, n) * scale;
+}
+
+// out[i] = out[i] + w * v[i] (separate multiply and add).
+inline void axpy(float w, const float* v, float* out, int64_t n) {
+  int64_t i = 0;
+#if defined(__ARM_NEON)
+  const float32x4_t wv = vdupq_n_f32(w);
+  for (; i + 4 <= n; i += 4) vst1q_f32(out + i, vaddq_f32(vld1q_f32(out + i), vmulq_f32(wv, vld1q_f32(v + i))));
+#endif
+  for (; i < n; ++i) out[i] = out[i] + w * v[i];
+}
+
+// out[i] = out[i] + (w[p] * inv) * v[p * stride + i] for p = 0, 1, ..., count - 1 in that order.
+// Same additions in the same order as calling axpy per p; with NEON a 32-float slice of out stays in registers
+// across all p instead of being loaded and stored once per position.
+inline void weighted_acc(const float* w, float inv, const float* v, int64_t stride, int64_t count, float* out,
+                         int64_t n) {
+#if defined(__ARM_NEON)
+  if (n % 32 == 0) {
+    for (int64_t c = 0; c < n; c += 32) {
+      float32x4_t a[8];
+      for (int r = 0; r < 8; ++r) a[r] = vld1q_f32(out + c + 4 * r);
+      const float* vp = v + c;
+      for (int64_t p = 0; p < count; ++p, vp += stride) {
+        const float32x4_t wv = vdupq_n_f32(w[p] * inv);
+        for (int r = 0; r < 8; ++r) a[r] = vaddq_f32(a[r], vmulq_f32(wv, vld1q_f32(vp + 4 * r)));
+      }
+      for (int r = 0; r < 8; ++r) vst1q_f32(out + c + 4 * r, a[r]);
+    }
+    return;
+  }
+#endif
+  for (int64_t p = 0; p < count; ++p) axpy(w[p] * inv, v + p * stride, out, n);
+}
+
 inline float dot4(const float* a, const float* b, int64_t n) {
   float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
   int64_t i = 0;
@@ -422,32 +502,56 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
     }
 
     mark(7);
-    // Causal attention, (token, head) pairs split across threads.
-    const int64_t n_pairs = n * nh;
+    // Causal attention. A work item is (tile of kAttnTile tokens, KV head kh); its queries are those tokens times
+    // the `group` query heads that share kh. Keys and values are read in kAttnBlock-position blocks and each block
+    // is used by every query of the item while it is in L1, instead of every query streaming the whole cache from
+    // DRAM. Per query the arithmetic and its order are exactly those of one query at a time. Later tiles attend to
+    // more positions, so items are dealt out round-robin to balance the threads.
+    const int64_t n_tiles = (n + kAttnTile - 1) / kAttnTile, n_items = n_tiles * nkv;
+    const int64_t n_q_max = kAttnTile * group;
     pool.run([&](int tid, int nth) {
-      float* scores = F.scores.data() + static_cast<size_t>(tid) * static_cast<size_t>(n_ctx_);
-      for (int64_t pr = n_pairs * tid / nth; pr < n_pairs * (tid + 1) / nth; ++pr) {
-        const int64_t t = pr / nh, hh = pr % nh, kh = hh / group;
-        const int64_t n_kv_pos = n_past_ + t + 1;
-        const float* qv = q + t * q_dim + hh * hd;
-        float mx = -INFINITY;
-        for (int64_t p = 0; p < n_kv_pos; ++p) {
-          scores[p] = dot4(qv, kc + p * kv_dim + kh * hd, hd) * scale;
-          mx = std::max(mx, scores[p]);
+      float* S = F.scores.data() + static_cast<size_t>(tid * n_q_max * n_ctx_);
+      std::vector<float> inv(static_cast<size_t>(n_q_max));
+      for (int64_t it = tid; it < n_items; it += nth) {
+        const int64_t t0 = (it / nkv) * kAttnTile, kh = it % nkv;
+        const int64_t nq = std::min(kAttnTile, n - t0) * group;
+        const int64_t kv_end = n_past_ + t0 + nq / group;  // positions seen by the tile's last token
+        auto tok = [&](int64_t j) { return t0 + j / group; };
+        auto head = [&](int64_t j) { return kh * group + j % group; };
+        auto len = [&](int64_t j) { return n_past_ + tok(j) + 1; };
+        const float* kb = kc + kh * hd;
+        const float* vb = vc + kh * hd;
+
+        for (int64_t p0 = 0; p0 < kv_end; p0 += kAttnBlock)
+          for (int64_t j = 0; j < nq; ++j) {
+            const int64_t cnt = std::min(kAttnBlock, len(j) - p0);
+            if (cnt > 0)
+              dot4_rows(q + tok(j) * q_dim + head(j) * hd, kb + p0 * kv_dim, kv_dim, hd, cnt, scale,
+                        S + j * n_ctx_ + p0);
+          }
+
+        for (int64_t j = 0; j < nq; ++j) {
+          float* s = S + j * n_ctx_;
+          const int64_t m = len(j);
+          float mx = -INFINITY;
+          for (int64_t p = 0; p < m; ++p) mx = std::max(mx, s[p]);
+          float sum = 0.0f;
+          for (int64_t p = 0; p < m; ++p) {
+            s[p] = std::exp(s[p] - mx);
+            sum = sum + s[p];
+          }
+          inv[static_cast<size_t>(j)] = 1.0f / sum;
+          float* out = att + tok(j) * q_dim + head(j) * hd;
+          for (int64_t i = 0; i < hd; ++i) out[i] = 0.0f;
         }
-        float sum = 0.0f;
-        for (int64_t p = 0; p < n_kv_pos; ++p) {
-          scores[p] = std::exp(scores[p] - mx);
-          sum = sum + scores[p];
-        }
-        const float inv = 1.0f / sum;
-        float* out = att + t * q_dim + hh * hd;
-        for (int64_t i = 0; i < hd; ++i) out[i] = 0.0f;
-        for (int64_t p = 0; p < n_kv_pos; ++p) {
-          const float w = scores[p] * inv;
-          const float* vv = vc + p * kv_dim + kh * hd;
-          for (int64_t i = 0; i < hd; ++i) out[i] = out[i] + w * vv[i];
-        }
+
+        for (int64_t p0 = 0; p0 < kv_end; p0 += kAttnBlock)
+          for (int64_t j = 0; j < nq; ++j) {
+            const int64_t cnt = std::min(kAttnBlock, len(j) - p0);
+            if (cnt > 0)
+              weighted_acc(S + j * n_ctx_ + p0, inv[static_cast<size_t>(j)], vb + p0 * kv_dim, kv_dim, cnt,
+                           att + tok(j) * q_dim + head(j) * hd, hd);
+          }
       }
     });
 

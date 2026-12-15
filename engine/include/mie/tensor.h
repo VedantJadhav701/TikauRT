@@ -23,7 +23,18 @@ enum class DType : uint32_t {
   Q6_K = 14,
   Q8_K = 15,
   BF16 = 30,
+  // mie packed formats (written by mie_pack; not GGML types). Four consecutive rows are interleaved block by
+  // block so one NEON sdot (by-lane) instruction serves all four rows; same bytes per row as the base type.
+  Q4_0x4 = 1024,
+  Q4_1x4 = 1025,
+  Q8_0x4 = 1026,
+  Q6_Kx4 = 1027,
 };
+
+// Rows interleaved per group for packed types (4), 1 for ordinary types.
+int packed_rows(DType t);
+// The ordinary type a packed type was made from (itself for ordinary types).
+DType base_type(DType t);
 
 struct TypeTraits {
   int64_t block_size;  // elements per block (1 for plain types); 0 = unknown type

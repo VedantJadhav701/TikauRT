@@ -302,6 +302,174 @@ void mm(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1) {
   }
 }
 
+// ---- packed types (mie/pack.h): one lane per row ----------------------------------------------------------
+
+// 8 weight vectors of one packed block: w[j] pairs with activation lane j of xl (j < 4) or of xh (j >= 4).
+template <DType T>
+inline void unpack_packed(const uint8_t* v, int8x16_t w[8]) {
+  if (T == DType::Q8_0x4) {
+    for (int j = 0; j < 8; ++j) w[j] = vld1q_s8(reinterpret_cast<const int8_t*>(v + 16 * j));
+  } else if (T == DType::Q4_0x4) {
+    // Bytes were stored ^ 0x88: the shifted nibbles are 16 * (q - 8); the sum is divided by 16 afterwards.
+    for (int j = 0; j < 4; ++j) {
+      const int8x16_t b = vld1q_s8(reinterpret_cast<const int8_t*>(v + 16 * j));
+      w[j] = vshlq_n_s8(b, 4);
+      w[j + 4] = vandq_s8(b, vdupq_n_s8(static_cast<int8_t>(0xF0)));
+    }
+  } else {  // Q4_1x4: unsigned nibbles
+    for (int j = 0; j < 4; ++j) {
+      const uint8x16_t b = vld1q_u8(v + 16 * j);
+      w[j] = vreinterpretq_s8_u8(vandq_u8(b, vdupq_n_u8(0x0F)));
+      w[j + 4] = vreinterpretq_s8_u8(vshrq_n_u8(b, 4));
+    }
+  }
+}
+
+template <DType T>
+inline int32x4_t packed_dot(const int8x16_t w[8], int8x16_t xl, int8x16_t xh) {
+  int32x4_t s = vdupq_n_s32(0);
+  s = vdotq_laneq_s32(s, w[0], xl, 0);
+  s = vdotq_laneq_s32(s, w[1], xl, 1);
+  s = vdotq_laneq_s32(s, w[2], xl, 2);
+  s = vdotq_laneq_s32(s, w[3], xl, 3);
+  s = vdotq_laneq_s32(s, w[4], xh, 0);
+  s = vdotq_laneq_s32(s, w[5], xh, 1);
+  s = vdotq_laneq_s32(s, w[6], xh, 2);
+  s = vdotq_laneq_s32(s, w[7], xh, 3);
+  if (T == DType::Q4_0x4) s = vshrq_n_s32(s, 4);  // exact: every product is a multiple of 16
+  return s;
+}
+
+inline float32x4_t load_h4(const uint8_t* p) {
+  return vcvt_f32_f16(vreinterpret_f16_u16(vld1_u16(reinterpret_cast<const uint16_t*>(p))));
+}
+
+// One group of 4 rows times NT tokens. NT is a compile-time constant so the loops unroll and the accumulators
+// stay in registers; the NT dot-product chains are independent, so they overlap in the pipeline.
+// Per (row, token) the arithmetic is acc = acc + float(s) * (d * xd[b]) in block order, identical for every NT.
+template <DType T, int NT>
+inline void packed_tile(const uint8_t* grp, size_t gblock, int64_t nb, int64_t n_in, const int8_t* xq,
+                        const float* xd, const float* xs, float* y, int64_t n_out) {
+  constexpr bool kOff = T == DType::Q4_1x4;
+  constexpr size_t kHdr = kOff ? 16 : 8;
+  float32x4_t acc[NT], off[NT];
+  for (int t = 0; t < NT; ++t) acc[t] = off[t] = vdupq_n_f32(0.0f);
+  for (int64_t b = 0; b < nb; ++b) {
+    const uint8_t* blk = grp + static_cast<size_t>(b) * gblock;
+    int8x16_t w[8];
+    unpack_packed<T>(blk + kHdr, w);
+    const float32x4_t d = load_h4(blk);
+    const float32x4_t m = kOff ? load_h4(blk + 8) : d;
+    for (int t = 0; t < NT; ++t) {
+      const int8_t* x = xq + t * n_in + b * QK;
+      const int32x4_t s = packed_dot<T>(w, vld1q_s8(x), vld1q_s8(x + 16));
+      acc[t] = vaddq_f32(acc[t], vmulq_f32(vcvtq_f32_s32(s), vmulq_n_f32(d, xd[t * nb + b])));
+      if (kOff) off[t] = vaddq_f32(off[t], vmulq_n_f32(m, xs[t * nb + b]));
+    }
+  }
+  for (int t = 0; t < NT; ++t) vst1q_f32(y + t * n_out, kOff ? vaddq_f32(acc[t], off[t]) : acc[t]);
+}
+
+template <DType T>
+void mm_packed(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1) {
+  const int64_t n_in = W.ne[0], n_out = W.ne[1], nb = n_in / QK;
+  const size_t rb = W.row_bytes();
+  const size_t gblock = 4 * static_cast<size_t>(type_traits(T).type_size);
+  const auto* base = static_cast<const uint8_t*>(W.data);
+  // Rows are taken in chunks of about 64 KB of weights; all token tiles run over one chunk before the next, so
+  // the weights come from DRAM once per matmul instead of once per token tile (the activations are much smaller).
+  const int64_t chunk = X.n_tok > 1 ? std::max<int64_t>(4, static_cast<int64_t>(65536 / rb) / 4 * 4) : o1 - o0;
+
+  for (int64_t c0 = o0; c0 < o1; c0 += chunk) {
+    const int64_t c1 = std::min(o1, c0 + chunk);
+    for (int64_t t0 = 0; t0 < X.n_tok;) {
+      const int64_t left = X.n_tok - t0;
+      const int nt = left >= 8 ? 8 : left >= 4 ? 4 : left >= 2 ? 2 : 1;
+      const int8_t* xq = X.q.data() + t0 * n_in;
+      const float* xd = X.d.data() + t0 * nb;
+      const float* xs = X.sx.data() + t0 * nb;
+      for (int64_t o = c0; o < c1; o += 4) {
+        const uint8_t* grp = base + static_cast<size_t>(o / 4) * 4 * rb;
+        float* y = Y + t0 * n_out + o;
+        switch (nt) {
+          case 8: packed_tile<T, 8>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out); break;
+          case 4: packed_tile<T, 4>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out); break;
+          case 2: packed_tile<T, 2>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out); break;
+          default: packed_tile<T, 1>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out); break;
+        }
+      }
+      t0 += nt;
+    }
+  }
+}
+
+// Q6_Kx4 (layout in pack.cpp). Per sub-block: 8 weight vectors of unsigned 6-bit values, the -32 offset applied
+// to the two 16-element dot products through the activation sums s16, then the two int8 sub-scales.
+struct Q6Sub {
+  int8x16_t w[8];
+};
+
+inline void unpack_q6kx4_sub(const uint8_t* v, Q6Sub* s) {
+  const uint8x16_t m30 = vdupq_n_u8(0x30), m0f = vdupq_n_u8(0x0F);
+  for (int a = 0; a < 2; ++a) {
+    const uint8x16_t h = vld1q_u8(v + 64 + 16 * a);
+    const uint8x16_t hb[4] = {vandq_u8(vshlq_n_u8(h, 4), m30), vandq_u8(vshlq_n_u8(h, 2), m30), vandq_u8(h, m30),
+                              vandq_u8(vshrq_n_u8(h, 2), m30)};
+    for (int i = 0; i < 4; ++i) {
+      const uint8x16_t b = vld1q_u8(v + 16 * i);
+      const uint8x16_t lo = a == 0 ? vandq_u8(b, m0f) : vshrq_n_u8(b, 4);
+      s->w[4 * a + i] = vreinterpretq_s8_u8(vorrq_u8(lo, hb[i]));
+    }
+  }
+}
+
+// Integer result of one sub-block for 4 rows (exact).
+inline int32x4_t q6kx4_int(const Q6Sub& s, int32x4_t sc0, int32x4_t sc1, const int8_t* xq, const int32_t* s16) {
+  const int8x16_t xl = vld1q_s8(xq), xh = vld1q_s8(xq + 16);
+  int32x4_t d0 = vdupq_n_s32(0), d1 = vdupq_n_s32(0);
+  d0 = vdotq_laneq_s32(d0, s.w[0], xl, 0);
+  d0 = vdotq_laneq_s32(d0, s.w[1], xl, 1);
+  d0 = vdotq_laneq_s32(d0, s.w[2], xl, 2);
+  d0 = vdotq_laneq_s32(d0, s.w[3], xl, 3);
+  d1 = vdotq_laneq_s32(d1, s.w[4], xh, 0);
+  d1 = vdotq_laneq_s32(d1, s.w[5], xh, 1);
+  d1 = vdotq_laneq_s32(d1, s.w[6], xh, 2);
+  d1 = vdotq_laneq_s32(d1, s.w[7], xh, 3);
+  d0 = vsubq_s32(d0, vdupq_n_s32(32 * s16[0]));
+  d1 = vsubq_s32(d1, vdupq_n_s32(32 * s16[1]));
+  return vaddq_s32(vmulq_s32(sc0, d0), vmulq_s32(sc1, d1));
+}
+
+void mm_q6kx4(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1) {
+  constexpr int64_t kTile = 8;
+  const int64_t n_in = W.ne[0], n_out = W.ne[1], nb = n_in / QK;
+  const size_t rb = W.row_bytes();
+  const auto* base = static_cast<const uint8_t*>(W.data);
+  for (int64_t t0 = 0; t0 < X.n_tok; t0 += kTile) {
+    const int64_t nt = std::min(kTile, X.n_tok - t0);
+    for (int64_t o = o0; o < o1; o += 4) {
+      const uint8_t* grp = base + static_cast<size_t>(o / 4) * 4 * rb;
+      float32x4_t acc[kTile];
+      for (int64_t t = 0; t < kTile; ++t) acc[t] = vdupq_n_f32(0.0f);
+      for (int64_t b = 0; b < nb; ++b) {
+        const uint8_t* sb = grp + static_cast<size_t>(b / 8) * 840;
+        const int j = static_cast<int>(b % 8);
+        Q6Sub s;
+        unpack_q6kx4_sub(sb + 72 + 96 * j, &s);
+        const int16x8_t sc16 = vmovl_s8(vld1_s8(reinterpret_cast<const int8_t*>(sb + 8 + 8 * j)));
+        const int32x4_t sc0 = vmovl_s16(vget_low_s16(sc16)), sc1 = vmovl_s16(vget_high_s16(sc16));
+        const float32x4_t d = load_h4(sb);
+        for (int64_t t = 0; t < nt; ++t) {
+          const int64_t tt = t0 + t;
+          const int32x4_t is = q6kx4_int(s, sc0, sc1, X.q.data() + tt * n_in + b * QK, X.s16.data() + 2 * (tt * nb + b));
+          acc[t] = vaddq_f32(acc[t], vmulq_f32(vcvtq_f32_s32(is), vmulq_n_f32(d, X.d[static_cast<size_t>(tt * nb + b)])));
+        }
+      }
+      for (int64_t t = 0; t < nt; ++t) vst1q_f32(Y + (t0 + t) * n_out + o, acc[t]);
+    }
+  }
+}
+
 }  // namespace
 
 void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
@@ -320,8 +488,9 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
       const float d = amax / 127.0f;
       const float id = d != 0.0f ? 1.0f / d : 0.0f;
       int8_t* q = out->q.data() + t * n_in + b * QK;
-      int32x4_t s = vdupq_n_s32(0);
+      int32x4_t s = vdupq_n_s32(0), s_lo = vdupq_n_s32(0);
       for (int i = 0; i < 8; i += 2) {
+        if (i == 4) s_lo = s;  // elements 0..15 done
         // vcvtnq: round to nearest, ties to even (matches std::nearbyint in the default rounding mode).
         const float32x4_t f0 = vminq_f32(hi_clamp, vmaxq_f32(lo_clamp, vrndnq_f32(vmulq_n_f32(v[i], id))));
         const float32x4_t f1 = vminq_f32(hi_clamp, vmaxq_f32(lo_clamp, vrndnq_f32(vmulq_n_f32(v[i + 1], id))));
@@ -330,7 +499,9 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
         const int16x8_t h = vcombine_s16(vmovn_s32(i0), vmovn_s32(i1));
         vst1_s8(q + 4 * i, vmovn_s16(h));
       }
-      const int32_t sum = vaddvq_s32(s);
+      const int32_t sum = vaddvq_s32(s), sum_lo = vaddvq_s32(s_lo);
+      out->s16[static_cast<size_t>(2 * (t * nb + b))] = sum_lo;
+      out->s16[static_cast<size_t>(2 * (t * nb + b) + 1)] = sum - sum_lo;
       out->d[static_cast<size_t>(t * nb + b)] = d;
       out->sx[static_cast<size_t>(t * nb + b)] = d * static_cast<float>(sum);
     }
@@ -347,6 +518,10 @@ bool matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64
     case DType::Q4_K: mm<DType::Q4_K, true, true>(W, X, Y, o0, o1); return true;
     case DType::Q5_K: mm<DType::Q5_K, true, true>(W, X, Y, o0, o1); return true;
     case DType::Q6_K: mm<DType::Q6_K, false, false>(W, X, Y, o0, o1); return true;
+    case DType::Q4_0x4: mm_packed<DType::Q4_0x4>(W, X, Y, o0, o1); return true;
+    case DType::Q4_1x4: mm_packed<DType::Q4_1x4>(W, X, Y, o0, o1); return true;
+    case DType::Q8_0x4: mm_packed<DType::Q8_0x4>(W, X, Y, o0, o1); return true;
+    case DType::Q6_Kx4: mm_q6kx4(W, X, Y, o0, o1); return true;
     default: return false;
   }
 }

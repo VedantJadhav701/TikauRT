@@ -36,6 +36,7 @@ struct QuantAct {
   std::vector<int8_t> q;  // [n_tok][n_in]
   std::vector<float> d;   // [n_tok][n_in / 32]   block scale
   std::vector<float> sx;  // [n_tok][n_in / 32]   d * sum(q), used by formats with an offset
+  std::vector<int32_t> s16;  // [n_tok][n_in / 16] sum(q) over each 16 elements (Q6_Kx4's -32 offset)
 };
 
 // Weight types the quantized matmul handles (n_in must also be a multiple of 32, or of 256 for K-quants).

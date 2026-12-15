@@ -142,13 +142,16 @@ void quantize_act_scalar(const float* X, int64_t n_tok, int64_t n_in, QuantAct* 
       const float d = amax / 127.0f;
       const float id = d != 0.0f ? 1.0f / d : 0.0f;
       int8_t* q = out->q.data() + t * n_in + b * QK;
-      int32_t sum = 0;
+      int32_t sum = 0, sum_lo = 0;
       for (int j = 0; j < QK; ++j) {
-        float v = std::nearbyint(x[j] * id);  // round half to even, like NEON vcvtnq
+        float v = std::nearbyint(x[j] * id);  // round half to even, like NEON vrndnq
         v = std::min(127.0f, std::max(-127.0f, v));
         q[j] = static_cast<int8_t>(v);
         sum += q[j];
+        if (j < 16) sum_lo += q[j];
       }
+      out->s16[static_cast<size_t>(2 * (t * nb + b))] = sum_lo;
+      out->s16[static_cast<size_t>(2 * (t * nb + b) + 1)] = sum - sum_lo;
       out->d[static_cast<size_t>(t * nb + b)] = d;
       out->sx[static_cast<size_t>(t * nb + b)] = d * static_cast<float>(sum);
     }
@@ -189,6 +192,90 @@ void matmul_rows_scalar(const Tensor& W, const QuantAct& X, float* Y, int64_t o0
   }
 }
 
+// Packed types (see mie/pack.h): each output row is accumulated block by block,
+//   acc = acc + float(dot(q, xq)) * (d * dx)        [and off = off + m * sx;  y = acc + off]
+// The NEON kernel computes the same thing with one lane per row.
+// Q6_Kx4 (layout in pack.cpp): per 32-element sub-block j, with q the unsigned 6-bit values,
+//   is  = sc0 * (dot(q[0:16], xq[0:16]) - 32 * s16[0]) + sc1 * (dot(q[16:32], xq[16:32]) - 32 * s16[1])
+//   acc = acc + float(is) * (d * dx)
+void matmul_rows_q6kx4_scalar(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1) {
+  const int64_t n_in = W.ne[0], n_out = W.ne[1], nb = n_in / QK;
+  const size_t rb = W.row_bytes();
+  const auto* base = static_cast<const uint8_t*>(W.data);
+  for (int64_t o = o0; o < o1; ++o) {
+    const uint8_t* grp = base + static_cast<size_t>(o / 4) * 4 * rb;
+    const int r = static_cast<int>(o % 4);
+    for (int64_t t = 0; t < X.n_tok; ++t) {
+      const int8_t* xq = X.q.data() + t * n_in;
+      float acc = 0.0f;
+      for (int64_t b = 0; b < nb; ++b) {
+        const uint8_t* sb = grp + static_cast<size_t>(b / 8) * 840;
+        const int j = static_cast<int>(b % 8);
+        const uint8_t* v = sb + 72 + 96 * j;
+        const int8_t* x = xq + b * QK;
+        int32_t dot[2] = {0, 0};
+        for (int G = 0; G < 8; ++G)
+          for (int k = 0; k < 4; ++k) {
+            const int lo = G < 4 ? (v[16 * G + 4 * r + k] & 15) : (v[16 * (G - 4) + 4 * r + k] >> 4);
+            const int hb = (v[64 + 16 * (G / 4) + 4 * r + k] >> (2 * (G % 4))) & 3;
+            const int e = G < 4 ? 4 * G + k : 16 + 4 * (G - 4) + k;
+            dot[G / 4] += (lo | hb << 4) * x[e];
+          }
+        const int32_t* s16 = X.s16.data() + 2 * (t * nb + b);
+        const int32_t sc0 = static_cast<int8_t>(sb[8 + (2 * j) * 4 + r]);
+        const int32_t sc1 = static_cast<int8_t>(sb[8 + (2 * j + 1) * 4 + r]);
+        const int32_t is = sc0 * (dot[0] - 32 * s16[0]) + sc1 * (dot[1] - 32 * s16[1]);
+        acc = acc + static_cast<float>(is) * (h2f(sb + 2 * r) * X.d[static_cast<size_t>(t * nb + b)]);
+      }
+      Y[t * n_out + o] = acc;
+    }
+  }
+}
+
+void matmul_rows_packed_scalar(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1) {
+  if (W.type == DType::Q6_Kx4) {
+    matmul_rows_q6kx4_scalar(W, X, Y, o0, o1);
+    return;
+  }
+  const int64_t n_in = W.ne[0], n_out = W.ne[1], nb = n_in / QK;
+  const size_t rb = W.row_bytes();
+  const auto* base = static_cast<const uint8_t*>(W.data);
+  const bool q8 = W.type == DType::Q8_0x4, q41 = W.type == DType::Q4_1x4;
+  const size_t gblock = 4 * static_cast<size_t>(type_traits(W.type).type_size);
+  const size_t hdr = q41 ? 16 : 8;
+  for (int64_t o = o0; o < o1; ++o) {
+    const int64_t g = o / 4;
+    const int r = static_cast<int>(o % 4);
+    const uint8_t* grp = base + static_cast<size_t>(g) * 4 * rb;
+    for (int64_t t = 0; t < X.n_tok; ++t) {
+      const int8_t* xq = X.q.data() + t * n_in;
+      float acc = 0.0f, off = 0.0f;
+      for (int64_t b = 0; b < nb; ++b) {
+        const uint8_t* blk = grp + static_cast<size_t>(b) * gblock;
+        const float d = h2f(blk + 2 * r);
+        const uint8_t* v = blk + hdr;
+        const int8_t* x = xq + b * QK;
+        int32_t is = 0;
+        for (int j = 0; j < 4; ++j)
+          for (int k = 0; k < 4; ++k) {
+            if (q8) {
+              is += static_cast<int8_t>(v[j * 16 + 4 * r + k]) * x[4 * j + k];
+              is += static_cast<int8_t>(v[(j + 4) * 16 + 4 * r + k]) * x[16 + 4 * j + k];
+            } else {
+              const uint8_t byte = v[j * 16 + 4 * r + k];
+              const int lo = q41 ? (byte & 0x0F) : static_cast<int8_t>(static_cast<uint8_t>(byte << 4)) >> 4;
+              const int hi = q41 ? (byte >> 4) : static_cast<int8_t>(byte) >> 4;
+              is += lo * x[4 * j + k] + hi * x[16 + 4 * j + k];
+            }
+          }
+        acc = acc + static_cast<float>(is) * (d * X.d[static_cast<size_t>(t * nb + b)]);
+        if (q41) off = off + h2f(blk + 8 + 2 * r) * X.sx[static_cast<size_t>(t * nb + b)];
+      }
+      Y[t * n_out + o] = q41 ? acc + off : acc;
+    }
+  }
+}
+
 }  // namespace
 
 Isa detect_isa() {
@@ -218,6 +305,10 @@ bool supported(DType t) {
     case DType::Q4_K:
     case DType::Q5_K:
     case DType::Q6_K:
+    case DType::Q4_0x4:
+    case DType::Q4_1x4:
+    case DType::Q8_0x4:
+    case DType::Q6_Kx4:
       return true;
     default:
       return false;
@@ -231,6 +322,7 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Is
   out->q.resize(static_cast<size_t>(n_tok * n_in));
   out->d.resize(static_cast<size_t>(n_tok * nb));
   out->sx.resize(static_cast<size_t>(n_tok * nb));
+  out->s16.resize(static_cast<size_t>(2 * n_tok * nb));
 #if defined(MIE_HAVE_NEON_DOTPROD)
   if (isa == Isa::NeonDotprod) {
     neon::quantize_act(X, n_tok, n_in, out);
@@ -246,12 +338,14 @@ void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64
   if (isa == Isa::NeonDotprod && neon::matmul_rows(W, X, Y, o0, o1)) return;
 #endif
   (void)isa;
-  matmul_rows_scalar(W, X, Y, o0, o1);
+  if (packed_rows(W.type) > 1) matmul_rows_packed_scalar(W, X, Y, o0, o1);
+  else matmul_rows_scalar(W, X, Y, o0, o1);
 }
 
 bool matmul(const Tensor& W, const QuantAct& X, float* Y, ThreadPool& pool, Isa isa) {
   if (!supported(W.type) || W.ne[0] != X.n_in) return false;
-  const int64_t blk = (W.type == DType::Q4_K || W.type == DType::Q5_K || W.type == DType::Q6_K) ? QK_K : QK;
+  const int64_t blk = type_traits(W.type).block_size;  // 32, or 256 for K-quants
+  (void)QK_K;
   if (W.ne[0] % blk != 0) return false;
   const int64_t n_out = W.ne[1];
   const int64_t groups = (n_out + kRowGroup - 1) / kRowGroup;
