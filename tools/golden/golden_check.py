@@ -12,7 +12,7 @@ both sides then compute with identical weights, so even a quantized GGUF must ma
 
 Usage (from the repo root, in an env with torch + transformers):
   python3 tools/golden/golden_check.py --hf-dir <HF model dir> --gguf <F32 gguf> \
-      --mie build/desktop/mie_run [--tol 1e-4] [--n-new 32]
+      --mie build/desktop/mie_run [--tol 1e-4] [--n-new 32] [--weights-from-gguf] [--ref-fp64]
 Exit code 0 only if every check passes.
 """
 import argparse
@@ -123,6 +123,10 @@ def main():
     ap.add_argument("--tokenizer-only", action="store_true", help="only run the tokenizer check")
     ap.add_argument("--weights-from-gguf", action="store_true",
                     help="build the HF model from config.json and load the GGUF's dequantized weights")
+    ap.add_argument("--ref-fp64", action="store_true",
+                    help="run the HF reference in float64. Use for models with large logits (e.g. Qwen2), where "
+                         "HF's own FP32 rounding error exceeds --tol; mie accumulates in double and should be "
+                         "measured against the exact result, not against another FP32 approximation")
     args = ap.parse_args()
 
     torch.manual_seed(0)
@@ -152,6 +156,8 @@ def main():
     else:
         model = AutoModelForCausalLM.from_pretrained(args.hf_dir, torch_dtype=torch.float32)
     model.eval()
+    if args.ref_fp64:
+        model = model.double()
 
     # 2. Logits (all positions)
     print("== logits")

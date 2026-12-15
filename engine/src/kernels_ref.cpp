@@ -172,6 +172,31 @@ bool dequantize_row(DType type, const void* src, float* dst, int64_t n) {
       }
       return true;
     }
+    case DType::Q5_0:
+    case DType::Q5_1: {
+      // Q5_0: 22-byte block: d (fp16), qh (32 high bits), 16 bytes of nibbles; x = (q - 16) * d.
+      // Q5_1: 24-byte block: d, m (fp16), qh, 16 bytes of nibbles;             x = q * d + m.
+      // Element j takes high bit j, element j + 16 takes high bit j + 16.
+      const bool q51 = type == DType::Q5_1;
+      const size_t bs = q51 ? 24 : 22;
+      const auto* p = static_cast<const uint8_t*>(src);
+      for (int64_t b = 0; b < n / QK; ++b, p += bs) {
+        const float d = fp16_to_fp32(load_u16(p));
+        const float m = q51 ? fp16_to_fp32(load_u16(p + 2)) : 0.0f;
+        const uint8_t* h = p + (q51 ? 4 : 2);
+        const uint32_t qh = static_cast<uint32_t>(h[0]) | static_cast<uint32_t>(h[1]) << 8 |
+                            static_cast<uint32_t>(h[2]) << 16 | static_cast<uint32_t>(h[3]) << 24;
+        const uint8_t* qs = h + 4;
+        const int off = q51 ? 0 : 16;
+        for (int64_t j = 0; j < QK / 2; ++j) {
+          const int x0 = static_cast<int>((qs[j] & 0x0F) | (((qh >> j) & 1u) << 4)) - off;
+          const int x1 = static_cast<int>((qs[j] >> 4) | (((qh >> (j + 16)) & 1u) << 4)) - off;
+          dst[b * QK + j] = x0 * d + m;
+          dst[b * QK + QK / 2 + j] = x1 * d + m;
+        }
+      }
+      return true;
+    }
     case DType::Q4_K:
     case DType::Q5_K: {
       // 256-element super-blocks: d, dmin (fp16), 12 bytes of packed 6-bit scales/mins,

@@ -78,4 +78,6 @@ What changes:
 Phase 1 status at the time of writing: the reference engine (tokenizer + Llama/Qwen2 forward pass) already matches Hugging
 Face (tokenizer 17/17 strings, logits max error 5.6e-5, greedy output identical) on desktop and on the G54. The strict
 version also passes: against HF running SmolLM2 from its original safetensors (not from our file), max logits error
-5.3e-5, top-1 agreement 100%, greedy output identical on 3 prompts x 32 tokens. See README.
+5.3e-5, top-1 agreement 100%, greedy output identical on 3 prompts x 32 tokens. Qwen2 (NeoX RoPE, QKV biases) passes
+too: Qwen2.5-0.5B Q4_K_M within 4.5e-5 of an FP64 HF reference, and phone output equals desktop output for SmolLM2,
+Qwen2.5-0.5B and Qwen2.5-1.5B. See README.

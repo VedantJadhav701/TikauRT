@@ -9,26 +9,27 @@ A C++17 engine for running small language models offline on budget and mid-range
 
 - **Phase 0 (baselines): done.** llama.cpp, MNN and LiteRT-LM measured on a Moto G54 5G. Decision: go, leading with
   reliability. See [docs/PHASE0_REPORT.md](docs/PHASE0_REPORT.md) and [bench/results/](bench/results/).
-- **Phase 1 (reference engine): gate met.** SmolLM2-135M produces greedy output identical to Hugging Face on desktop and
+- **Phase 1 (reference engine): gate met.** SmolLM2-135M and Qwen2.5-0.5B produce greedy output identical to Hugging Face on desktop and
   on the phone.
 
 | Component | State |
 |---|---|
 | Tensor types (GGML-compatible ids), arena allocator, memory-mapped file, GGUF reader | done, tested |
-| Dequantization: F32, F16, Q8_0, Q4_0, Q4_1, Q4_K, Q5_K, Q6_K | done; bit-exact vs gguf-py for every type in the test models |
+| Dequantization: F32, F16, Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q4_K, Q5_K, Q6_K | done; bit-exact vs gguf-py on real models for F32, Q8_0, Q4_0, Q4_1, Q5_0, Q4_K, Q6_K; hand-built unit tests for the rest |
 | Reference kernels: matmul, RMSNorm, RoPE (normal + NeoX), SiLU/SwiGLU, softmax | done, tested |
 | Byte-level BPE tokenizer (GPT-2, SmolLM, Qwen2 pre-tokenizers, special tokens) | done; 17/17 tricky strings identical to HF for SmolLM2 and Qwen2.5 |
-| Llama / Qwen2 forward pass with GQA and KV cache | done; SmolLM2 logits within 5.3e-5 of HF's own FP32 weights (5.6e-5 via the Q8_0 file), greedy output identical; Qwen2.5-1.5B (Q4_1/Q6_K) answers correctly |
+| Llama / Qwen2 forward pass with GQA and KV cache | done; vs an FP64 HF reference: SmolLM2 max logits error 3.4e-5, Qwen2.5-0.5B (Q4_K_M) 4.5e-5; also 5.3e-5 vs HF on SmolLM2's original FP32 weights; greedy output identical; phone output identical to desktop (SmolLM2, Qwen2.5-0.5B, Qwen2.5-1.5B) |
 | Fast NEON / dotprod kernels | Phase 2 (reference path decodes at ~4 tok/s on the phone) |
 
 ## Checks
 
 ```bash
-tools/build_desktop.sh                                       # unit tests on desktop (189 checks)
+tools/build_desktop.sh                                       # unit tests on desktop (203 checks)
 tools/test_on_phone.sh                                       # unit tests on the phone
 tools/phone_golden.sh SmolLM2-135M-Instruct-Q8_0.gguf        # phone output must equal desktop output
 # in WSL with torch + transformers (see tools/golden/):
-python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model.gguf> --mie build/desktop/mie_run --weights-from-gguf
+python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model.gguf> --mie build/desktop/mie_run --weights-from-gguf --ref-fp64
+# --ref-fp64: Qwen2 logits reach ~23, where HF's own FP32 error (1.6e-4) exceeds the 1e-4 tolerance; FP64 is the exact reference
 # strict form: HF loads its own safetensors, our engine loads an F32 GGUF converted from them
 python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model-F32.gguf> --mie build/desktop/mie_run
 python3 tools/golden/check_dequant.py <model.gguf> build/desktop/mie_run

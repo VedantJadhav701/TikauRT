@@ -175,6 +175,26 @@ static void test_kquants() {
     CHECK(ref::dequantize_row(DType::Q4_1, b, y.data(), 32));
     CHECK(y[0] == 3.0f && y[15] == 3.0f && y[16] == 8.0f && y[31] == 8.0f);
   }
+  {  // Q5_0: d=1, nibbles lo=2 hi=7, high bits set for elements 0 and 16 only
+     // -> y[0] = 2+16-16 = 2, y[1] = 2-16 = -14, y[16] = 7+16-16 = 7, y[17] = 7-16 = -9
+    uint8_t b[22] = {};
+    std::memcpy(b, &one, 2);
+    b[2] = 0x01;  // qh bit 0
+    b[4] = 0x01;  // qh bit 16
+    for (int i = 0; i < 16; ++i) b[6 + i] = 0x72;
+    CHECK(ref::dequantize_row(DType::Q5_0, b, y.data(), 32));
+    CHECK(y[0] == 2.0f && y[1] == -14.0f && y[16] == 7.0f && y[17] == -9.0f);
+  }
+  {  // Q5_1: d=1, m=1, same nibbles, high bit 15 and 31 -> y[15] = 2+16+1 = 19, y[31] = 7+16+1 = 24
+    uint8_t b[24] = {};
+    std::memcpy(b, &one, 2);
+    std::memcpy(b + 2, &one, 2);
+    b[5] = 0x80;  // qh bit 15
+    b[7] = 0x80;  // qh bit 31
+    for (int i = 0; i < 16; ++i) b[8 + i] = 0x72;
+    CHECK(ref::dequantize_row(DType::Q5_1, b, y.data(), 32));
+    CHECK(y[0] == 3.0f && y[15] == 19.0f && y[16] == 8.0f && y[31] == 24.0f);
+  }
 }
 
 static void test_matmul() {
