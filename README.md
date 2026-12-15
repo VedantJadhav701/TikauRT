@@ -14,14 +14,17 @@ A C++17 engine for running small language models offline on budget and mid-range
 - **Phase 2 (fast kernels): speed and memory gate met** (decode >= 90% of llama.cpp, >= 70% of bandwidth, less private
   memory than llama.cpp). Quality checked: WikiText-2 perplexity of the fast path is within 0.16% (Q4_0) / 0.76% (Q4_K_M)
   of our exact path, and better than llama.cpp's (+1.3% / +1.7%). Q4_K_M prompt speed on 1.5B raised from 68% to
-  85-88% of llama.cpp. Still open: more models (Llama-3.2-1B, Gemma-3-1B), Android test app, Q6_K kernel.
+  85-88% of llama.cpp. Llama-3.2-1B and Gemma-3-1B added: identical to HF, phone = desktop; vs llama.cpp
+  decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)).
+  Still open: Android test app, Q6_K kernel.
 
 | Component | State |
 |---|---|
 | Tensor types (GGML-compatible ids), arena allocator, memory-mapped file, GGUF reader | done, tested |
 | Dequantization: F32, F16, Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q4_K, Q5_K, Q6_K | done; bit-exact vs gguf-py on real models for F32, Q8_0, Q4_0, Q4_1, Q5_0, Q4_K, Q6_K; hand-built unit tests for the rest |
-| Reference kernels: matmul, RMSNorm, RoPE (normal + NeoX), SiLU/SwiGLU, softmax | done, tested |
-| Byte-level BPE tokenizer (GPT-2, SmolLM, Qwen2 pre-tokenizers, special tokens) | done; 17/17 tricky strings identical to HF for SmolLM2 and Qwen2.5 |
+| Reference kernels: matmul, RMSNorm, RoPE (normal + NeoX, frequency factors), SiLU/SwiGLU, GELU-tanh/GeGLU, softmax | done, tested |
+| Tokenizers: byte-level BPE (GPT-2, SmolLM, Qwen2, Llama 3 pre-tokenizers) and SentencePiece-style BPE with byte fallback (Gemma 3); special and user-defined tokens | done; 20/20 tricky strings identical to HF for SmolLM2, Qwen2.5, Llama 3.2 and Gemma 3 |
+| Llama 3.2 and Gemma 3 (Q/K norms, post-norms, GeGLU, scaled embeddings, sliding-window attention with its own RoPE base) | done; vs HF on the GGUF's own weights (first 2 / 6 blocks, as the FP32 HF copy of the full model does not fit in this machine's memory; Gemma's window cut to 8 so the prompts cross it): max logits error 1.3e-5 / 1.9e-5, greedy output identical; full model: phone output identical to desktop on reference and fast paths |
 | Llama / Qwen2 forward pass with GQA and KV cache | done; vs an FP64 HF reference: SmolLM2 max logits error 3.4e-5, Qwen2.5-0.5B (Q4_K_M) 4.5e-5; also 5.3e-5 vs HF on SmolLM2's original FP32 weights; greedy output identical; phone output identical to desktop (SmolLM2, Qwen2.5-0.5B, Qwen2.5-1.5B) |
 | Fast path: int8 activations, NEON dotprod kernels for Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q4_K/Q5_K/Q6_K, thread pool | done. Bit-identical to the portable kernels; phone output = desktop output |
 | Packed weight formats (Q4_0x4, Q4_1x4, Q5_0x4, Q5_1x4, Q8_0x4, Q4_Kx4, Q5_Kx4, Q6_Kx4) written once by `mie_pack`, memory-mapped at run time | done. G54, 2 A78 threads vs llama.cpp: Qwen2.5-1.5B Q4_0 decode 10.2 tok/s (llama.cpp 10.3), pp512 25.9 (29.1), private memory **95 MB vs 1031 MB**; Qwen2.5-0.5B Q4_K_M decode **24.6 (21.5)**, pp512 **76.7 (44.2)**; Qwen2.5-1.5B Q4_K_M pp512 30.9 (35.2), decode at parity. See [phase 2 results](bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md), [quality](bench/results/2026-12-15_quality_perplexity.md) |

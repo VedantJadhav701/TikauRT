@@ -9,9 +9,15 @@ export MSYS_NO_PATHCONV=1
 
 MODEL="$1"
 N_NEW="${2:-32}"
+# Chat format from the model file name (Qwen-style ChatML unless it says Llama 3 or Gemma).
+case "$(echo "$MODEL" | tr A-Z a-z)" in
+  *llama-3*) U='<|start_header_id|>user<|end_header_id|>\n\n'; A='<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n' ;;
+  *gemma*)   U='<start_of_turn>user\n'; A='<end_of_turn>\n<start_of_turn>model\n' ;;
+  *)         U='<|im_start|>user\n'; A='<|im_end|>\n<|im_start|>assistant\n' ;;
+esac
 PROMPTS=(
-  '<|im_start|>user\nWhat is the capital of France?<|im_end|>\n<|im_start|>assistant\n'
-  '<|im_start|>user\nWrite a haiku about mobile phones.<|im_end|>\n<|im_start|>assistant\n'
+  "${U}What is the capital of France?${A}"
+  "${U}Write a haiku about mobile phones.${A}"
   'Once upon a time, in a small village,'
 )
 

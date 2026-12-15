@@ -41,6 +41,22 @@ bool norm_rows(const float* x, const Tensor& w, float* y, int64_t n, int64_t d, 
   return true;
 }
 
+// Per-head RMS norm (Gemma 3 Q/K norm): every head_dim slice of x [n_tok][n_heads * head_dim], in place.
+bool norm_heads(float* x, const Tensor* w, int64_t n_tok, int64_t n_heads, int64_t head_dim, float eps, float* wbuf) {
+  if (!w) return true;
+  return norm_rows(x, *w, x, n_tok * n_heads, head_dim, eps, wbuf);
+}
+
+// Optional RMS norm of rows in place (Gemma 3 post-attention / post-FFN norms).
+bool norm_opt(float* x, const Tensor* w, int64_t n, int64_t d, float eps, float* wbuf) {
+  return !w || norm_rows(x, *w, x, n, d, eps, wbuf);
+}
+
+void softcap(float* x, int64_t n, float cap) {
+  if (cap <= 0.0f) return;
+  for (int64_t i = 0; i < n; ++i) x[i] = cap * std::tanh(x[i] / cap);
+}
+
 bool add_bias(const Tensor* b, float* y, int64_t n, int64_t d, float* buf) {
   if (!b) return true;
   if (!ref::dequantize_row(b->type, b->data, buf, d)) return false;
@@ -56,9 +72,9 @@ bool Model::load(const GGUFFile& g, std::string* err) {
   cfg_.arch = g.get_string("general.architecture", "");
   const std::string& a = cfg_.arch;
   if (a == "llama") cfg_.rope_mode = ref::RopeMode::Normal;     // Q/K rows permuted by the converter
-  else if (a == "qwen2") cfg_.rope_mode = ref::RopeMode::NeoX;
+  else if (a == "qwen2" || a == "gemma3") cfg_.rope_mode = ref::RopeMode::NeoX;
   else {
-    *err = "unsupported architecture '" + a + "' (llama, qwen2 are implemented)";
+    *err = "unsupported architecture '" + a + "' (llama, qwen2, gemma3 are implemented)";
     return false;
   }
   cfg_.n_embd = g.get_int(a + ".embedding_length", 0);
@@ -83,6 +99,42 @@ bool Model::load(const GGUFFile& g, std::string* err) {
 
   const int64_t d = cfg_.n_embd, hd = cfg_.head_dim;
   const int64_t q_dim = cfg_.n_head * hd, kv_dim = cfg_.n_head_kv * hd;
+  if (g.get_int(a + ".attention.value_length", hd) != hd) {
+    *err = "key and value head sizes differ (not supported)";
+    return false;
+  }
+
+  if (const Tensor* rf = g.find_tensor("rope_freqs.weight")) {
+    cfg_.rope_freq_factors.resize(static_cast<size_t>(cfg_.n_rot / 2));
+    if (rf->ne[0] != cfg_.n_rot / 2 || !ref::dequantize_row(rf->type, rf->data, cfg_.rope_freq_factors.data(), rf->ne[0])) {
+      *err = "rope_freqs.weight: unexpected shape or type";
+      return false;
+    }
+  }
+
+  if (a == "gemma3") {
+    // As llama.cpp (src/models/gemma3.cpp): embeddings scaled by sqrt(n_embd); norm weights already include
+    // Gemma's +1 (added by the GGUF converter); GELU-tanh FFN; query scale 1/sqrt(head_dim); sliding-window
+    // attention on all layers but every 6th, those with their own rope base (default 10000).
+    cfg_.embd_scale = std::sqrt(static_cast<float>(d));
+    cfg_.gelu_ffn = true;
+    cfg_.attn_scale = 1.0f / std::sqrt(static_cast<float>(hd));
+    cfg_.n_swa = g.get_int(a + ".attention.sliding_window", 0);
+    cfg_.rope_theta_swa = static_cast<float>(g.get_float(a + ".rope.freq_base_swa", 10000.0));
+    cfg_.logit_softcap = static_cast<float>(g.get_float(a + ".final_logit_softcapping", 0.0));
+    cfg_.swa_layer.assign(static_cast<size_t>(cfg_.n_layer), 0);
+    int64_t pattern = g.get_int(a + ".attention.sliding_window_pattern", 6);
+    if (const GGUFKV* kv = g.find_kv(a + ".attention.sliding_window_pattern"); kv && kv->type == GGUFType::ARRAY) {
+      if (kv->arr_n != static_cast<uint64_t>(cfg_.n_layer) || kv->arr_type != GGUFType::BOOL) {
+        *err = "unsupported sliding_window_pattern array";
+        return false;
+      }
+      for (int64_t l = 0; l < cfg_.n_layer; ++l) cfg_.swa_layer[static_cast<size_t>(l)] = kv->arr_data[l] != 0;
+    } else {
+      for (int64_t l = 0; l < cfg_.n_layer; ++l)
+        cfg_.swa_layer[static_cast<size_t>(l)] = pattern == 0 || (l % pattern < pattern - 1);
+    }
+  }
 
   tok_embd = need(g, "token_embd.weight", err);
   output_norm = need(g, "output_norm.weight", err);
@@ -108,7 +160,18 @@ bool Model::load(const GGUFFile& g, std::string* err) {
     L.ffn_gate = need(g, p + "ffn_gate.weight", err);
     L.ffn_up = need(g, p + "ffn_up.weight", err);
     L.ffn_down = need(g, p + "ffn_down.weight", err);
+    if (a == "gemma3") {
+      L.attn_q_norm = need(g, p + "attn_q_norm.weight", err);
+      L.attn_k_norm = need(g, p + "attn_k_norm.weight", err);
+      L.attn_post_norm = need(g, p + "post_attention_norm.weight", err);
+      L.ffn_post_norm = need(g, p + "post_ffw_norm.weight", err);
+    }
     if (!err->empty()) return false;
+    for (const Tensor* nq : {L.attn_q_norm, L.attn_k_norm})
+      if (nq && nq->ne[0] != hd) {
+        *err = "tensor " + nq->name + ": expected " + std::to_string(hd) + " values";
+        return false;
+      }
     if (!check_shape(L.wq, d, q_dim, err) || !check_shape(L.wk, d, kv_dim, err) ||
         !check_shape(L.wv, d, kv_dim, err) || !check_shape(L.wo, q_dim, d, err) ||
         !check_shape(L.ffn_gate, d, cfg_.n_ff, err) || !check_shape(L.ffn_up, d, cfg_.n_ff, err) ||
@@ -197,6 +260,8 @@ bool Session::embed(const int32_t* tokens, int64_t n, float* x, std::string* err
       *err = "unsupported embedding type";
       return false;
     }
+    if (c.embd_scale != 1.0f)
+      for (int64_t i = 0; i < c.n_embd; ++i) x[t * c.n_embd + i] *= c.embd_scale;
   }
   return true;
 }
@@ -233,13 +298,16 @@ bool Session::eval_ref(const int32_t* tokens, int64_t n, bool all_logits, std::v
 
   if (!embed(tokens, n, x.data(), err)) return false;
 
-  const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
+  const float scale = c.attn_scale > 0.0f ? c.attn_scale : 1.0f / std::sqrt(static_cast<float>(hd));
+  const float* ff = c.rope_freq_factors.empty() ? nullptr : c.rope_freq_factors.data();
   for (int64_t l = 0; l < c.n_layer; ++l) {
     const LayerWeights& L = M.layers[static_cast<size_t>(l)];
     bool ok = norm_rows(x.data(), *L.attn_norm, h.data(), n, d, c.rms_eps, scr);
     ok = ok && ref::matmul(*L.wq, h.data(), q.data(), n, scr) && add_bias(L.bq, q.data(), n, q_dim, scr);
     ok = ok && ref::matmul(*L.wk, h.data(), k.data(), n, scr) && add_bias(L.bk, k.data(), n, kv_dim, scr);
     ok = ok && ref::matmul(*L.wv, h.data(), v.data(), n, scr) && add_bias(L.bv, v.data(), n, kv_dim, scr);
+    ok = ok && norm_heads(q.data(), L.attn_q_norm, n, nh, hd, c.rms_eps, scr) &&
+         norm_heads(k.data(), L.attn_k_norm, n, nkv, hd, c.rms_eps, scr);
     if (!ok) {
       *err = "unsupported weight type in attention of layer " + std::to_string(l);
       return false;
@@ -247,50 +315,56 @@ bool Session::eval_ref(const int32_t* tokens, int64_t n, bool all_logits, std::v
 
     float* kc = k_cache_.data() + static_cast<size_t>(l * n_ctx_ * kv_dim);
     float* vc = v_cache_.data() + static_cast<size_t>(l * n_ctx_ * kv_dim);
+    const float theta = c.layer_rope_theta(l);
     for (int64_t t = 0; t < n; ++t) {
       const int64_t pos = n_past_ + t;
-      ref::rope(q.data() + t * q_dim, nh, hd, c.n_rot, pos, c.rope_theta, c.rope_mode);
-      ref::rope(k.data() + t * kv_dim, nkv, hd, c.n_rot, pos, c.rope_theta, c.rope_mode);
+      ref::rope(q.data() + t * q_dim, nh, hd, c.n_rot, pos, theta, c.rope_mode, ff);
+      ref::rope(k.data() + t * kv_dim, nkv, hd, c.n_rot, pos, theta, c.rope_mode, ff);
       std::memcpy(kc + pos * kv_dim, k.data() + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
       std::memcpy(vc + pos * kv_dim, v.data() + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
     }
 
-    // Causal attention: token t attends to cache positions [0, n_past + t].
+    // Causal attention: token t attends to cache positions [p0, n_past + t], p0 = 0 or, for a sliding-window
+    // layer, the oldest of the last n_swa positions.
     for (int64_t t = 0; t < n; ++t) {
       const int64_t n_kv_pos = n_past_ + t + 1;
+      const int64_t p0 = c.is_swa(l) ? std::max<int64_t>(0, n_kv_pos - c.n_swa) : 0;
+      const int64_t cnt = n_kv_pos - p0;
       for (int64_t hh = 0; hh < nh; ++hh) {
         const float* qv = q.data() + t * q_dim + hh * hd;
         const int64_t kh = hh / group;
-        for (int64_t p = 0; p < n_kv_pos; ++p) {
+        for (int64_t p = p0; p < n_kv_pos; ++p) {
           const float* kv = kc + p * kv_dim + kh * hd;
           double s = 0.0;
           for (int64_t i = 0; i < hd; ++i) s += static_cast<double>(qv[i]) * kv[i];
-          scores[static_cast<size_t>(p)] = static_cast<float>(s) * scale;
+          scores[static_cast<size_t>(p - p0)] = static_cast<float>(s) * scale;
         }
-        ref::softmax_inplace(scores.data(), n_kv_pos);
+        ref::softmax_inplace(scores.data(), cnt);
         float* out = att.data() + t * q_dim + hh * hd;
         for (int64_t i = 0; i < hd; ++i) {
           double acc = 0.0;
-          for (int64_t p = 0; p < n_kv_pos; ++p) acc += static_cast<double>(scores[static_cast<size_t>(p)]) * vc[p * kv_dim + kh * hd + i];
+          for (int64_t p = p0; p < n_kv_pos; ++p)
+            acc += static_cast<double>(scores[static_cast<size_t>(p - p0)]) * vc[p * kv_dim + kh * hd + i];
           out[i] = static_cast<float>(acc);
         }
       }
     }
-    if (!ref::matmul(*L.wo, att.data(), o.data(), n, scr)) {
+    if (!ref::matmul(*L.wo, att.data(), o.data(), n, scr) || !norm_opt(o.data(), L.attn_post_norm, n, d, c.rms_eps, scr)) {
       *err = "unsupported attn_output type";
       return false;
     }
     for (size_t i = 0; i < x.size(); ++i) x[i] += o[i];
 
-    // SwiGLU feed-forward.
+    // Gated feed-forward: SwiGLU, or GeGLU (Gemma).
     ok = norm_rows(x.data(), *L.ffn_norm, h.data(), n, d, c.rms_eps, scr);
     ok = ok && ref::matmul(*L.ffn_gate, h.data(), g.data(), n, scr) && ref::matmul(*L.ffn_up, h.data(), u.data(), n, scr);
     if (!ok) {
       *err = "unsupported FFN weight type in layer " + std::to_string(l);
       return false;
     }
-    ref::swiglu(g.data(), u.data(), g.data(), n * c.n_ff);
-    if (!ref::matmul(*L.ffn_down, g.data(), o.data(), n, scr)) {
+    if (c.gelu_ffn) ref::geglu(g.data(), u.data(), g.data(), n * c.n_ff);
+    else ref::swiglu(g.data(), u.data(), g.data(), n * c.n_ff);
+    if (!ref::matmul(*L.ffn_down, g.data(), o.data(), n, scr) || !norm_opt(o.data(), L.ffn_post_norm, n, d, c.rms_eps, scr)) {
       *err = "unsupported ffn_down type";
       return false;
     }
@@ -309,6 +383,7 @@ bool Session::eval_ref(const int32_t* tokens, int64_t n, bool all_logits, std::v
     *err = "unsupported output weight type";
     return false;
   }
+  softcap(logits->data(), rows * c.n_vocab, c.logit_softcap);
   n_past_ += n;
   return true;
 }
@@ -444,8 +519,9 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
   float* g = sized(F.g, n * ff);
   float* u = sized(F.u, n * ff);
   float* wbuf = sized(F.wbuf, std::max(d, q_dim));
-  float* rc = sized(F.rope_cos, n * half);
-  float* rs = sized(F.rope_sin, n * half);
+  // Two angle tables: [0, n*half) for layers at rope_theta, [n*half, 2*n*half) for sliding-window layers.
+  float* rc = sized(F.rope_cos, 2 * n * half);
+  float* rs = sized(F.rope_sin, 2 * n * half);
 
   // Quantize the activations once, then run every matmul that reads them. Weight types without a quantized
   // kernel fall back to the reference matmul.
@@ -466,17 +542,20 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
   };
 
   // Rotation angles depend only on the position: compute them once per token, not per layer and head.
-  for (int64_t t = 0; t < n; ++t) {
-    const int64_t pos = n_past_ + t;
-    for (int64_t i = 0; i < half; ++i) {
-      const double freq = std::pow(static_cast<double>(c.rope_theta), -2.0 * i / static_cast<double>(c.n_rot));
-      const double angle = static_cast<double>(pos) * freq;
-      rc[t * half + i] = static_cast<float>(std::cos(angle));
-      rs[t * half + i] = static_cast<float>(std::sin(angle));
+  const float* ff_rope = c.rope_freq_factors.empty() ? nullptr : c.rope_freq_factors.data();
+  for (int tab = 0; tab < (c.n_swa > 0 ? 2 : 1); ++tab) {
+    const float theta = tab == 0 ? c.rope_theta : c.rope_theta_swa;
+    for (int64_t t = 0; t < n; ++t) {
+      const int64_t pos = n_past_ + t;
+      for (int64_t i = 0; i < half; ++i) {
+        const double angle = static_cast<double>(pos) * ref::rope_freq(i, c.n_rot, theta, ff_rope);
+        rc[(tab * n + t) * half + i] = static_cast<float>(std::cos(angle));
+        rs[(tab * n + t) * half + i] = static_cast<float>(std::sin(angle));
+      }
     }
   }
 
-  const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
+  const float scale = c.attn_scale > 0.0f ? c.attn_scale : 1.0f / std::sqrt(static_cast<float>(hd));
   for (int64_t l = 0; l < c.n_layer; ++l) {
     const LayerWeights& L = M.layers[static_cast<size_t>(l)];
     bool ok = norm_rows(x, *L.attn_norm, h, n, d, c.rms_eps, wbuf);
@@ -487,6 +566,8 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
     ok = ok && mm(*L.wk, h, k) && add_bias(L.bk, k, n, kv_dim, wbuf);
     ok = ok && mm(*L.wv, h, v) && add_bias(L.bv, v, n, kv_dim, wbuf);
     mark(1);
+    ok = ok && norm_heads(q, L.attn_q_norm, n, nh, hd, c.rms_eps, wbuf) &&
+         norm_heads(k, L.attn_k_norm, n, nkv, hd, c.rms_eps, wbuf);
     if (!ok) {
       *err = "unsupported weight type in attention of layer " + std::to_string(l);
       return false;
@@ -494,10 +575,13 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
 
     float* kc = k_cache_.data() + static_cast<size_t>(l * n_ctx_ * kv_dim);
     float* vc = v_cache_.data() + static_cast<size_t>(l * n_ctx_ * kv_dim);
+    const bool swa = c.is_swa(l);
+    const float* lrc = rc + (swa ? n * half : 0);
+    const float* lrs = rs + (swa ? n * half : 0);
     for (int64_t t = 0; t < n; ++t) {
       const int64_t pos = n_past_ + t;
-      rope_apply(q + t * q_dim, nh, hd, c.n_rot, rc + t * half, rs + t * half, c.rope_mode);
-      rope_apply(k + t * kv_dim, nkv, hd, c.n_rot, rc + t * half, rs + t * half, c.rope_mode);
+      rope_apply(q + t * q_dim, nh, hd, c.n_rot, lrc + t * half, lrs + t * half, c.rope_mode);
+      rope_apply(k + t * kv_dim, nkv, hd, c.n_rot, lrc + t * half, lrs + t * half, c.rope_mode);
       std::memcpy(kc + pos * kv_dim, k + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
       std::memcpy(vc + pos * kv_dim, v + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
     }
@@ -520,24 +604,27 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
         auto tok = [&](int64_t j) { return t0 + j / group; };
         auto head = [&](int64_t j) { return kh * group + j % group; };
         auto len = [&](int64_t j) { return n_past_ + tok(j) + 1; };
+        // First visible position: 0, or on a sliding-window layer the oldest of the last n_swa.
+        auto lo = [&](int64_t j) { return swa ? std::max<int64_t>(0, len(j) - c.n_swa) : int64_t{0}; };
+        const int64_t b_first = (lo(0) / kAttnBlock) * kAttnBlock;  // query 0 has the smallest window start
         const float* kb = kc + kh * hd;
         const float* vb = vc + kh * hd;
 
-        for (int64_t p0 = 0; p0 < kv_end; p0 += kAttnBlock)
+        for (int64_t p0 = b_first; p0 < kv_end; p0 += kAttnBlock)
           for (int64_t j = 0; j < nq; ++j) {
-            const int64_t cnt = std::min(kAttnBlock, len(j) - p0);
+            const int64_t a = std::max(p0, lo(j));
+            const int64_t cnt = std::min(p0 + kAttnBlock, len(j)) - a;
             if (cnt > 0)
-              dot4_rows(q + tok(j) * q_dim + head(j) * hd, kb + p0 * kv_dim, kv_dim, hd, cnt, scale,
-                        S + j * n_ctx_ + p0);
+              dot4_rows(q + tok(j) * q_dim + head(j) * hd, kb + a * kv_dim, kv_dim, hd, cnt, scale, S + j * n_ctx_ + a);
           }
 
         for (int64_t j = 0; j < nq; ++j) {
           float* s = S + j * n_ctx_;
           const int64_t m = len(j);
           float mx = -INFINITY;
-          for (int64_t p = 0; p < m; ++p) mx = std::max(mx, s[p]);
+          for (int64_t p = lo(j); p < m; ++p) mx = std::max(mx, s[p]);
           float sum = 0.0f;
-          for (int64_t p = 0; p < m; ++p) {
+          for (int64_t p = lo(j); p < m; ++p) {
             s[p] = std::exp(s[p] - mx);
             sum = sum + s[p];
           }
@@ -546,11 +633,12 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
           for (int64_t i = 0; i < hd; ++i) out[i] = 0.0f;
         }
 
-        for (int64_t p0 = 0; p0 < kv_end; p0 += kAttnBlock)
+        for (int64_t p0 = b_first; p0 < kv_end; p0 += kAttnBlock)
           for (int64_t j = 0; j < nq; ++j) {
-            const int64_t cnt = std::min(kAttnBlock, len(j) - p0);
+            const int64_t a = std::max(p0, lo(j));
+            const int64_t cnt = std::min(p0 + kAttnBlock, len(j)) - a;
             if (cnt > 0)
-              weighted_acc(S + j * n_ctx_ + p0, inv[static_cast<size_t>(j)], vb + p0 * kv_dim, kv_dim, cnt,
+              weighted_acc(S + j * n_ctx_ + a, inv[static_cast<size_t>(j)], vb + a * kv_dim, kv_dim, cnt,
                            att + tok(j) * q_dim + head(j) * hd, hd);
           }
       }
@@ -559,14 +647,14 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
     mark(2);
     quantize(att, q_dim);
     mark(0);
-    if (!mm(*L.wo, att, o)) {
+    if (!mm(*L.wo, att, o) || !norm_opt(o, L.attn_post_norm, n, d, c.rms_eps, wbuf)) {
       *err = "unsupported attn_output type";
       return false;
     }
     mark(3);
     for (int64_t i = 0; i < n * d; ++i) x[i] += o[i];
 
-    // SwiGLU feed-forward.
+    // Gated feed-forward: SwiGLU, or GeGLU (Gemma).
     ok = norm_rows(x, *L.ffn_norm, h, n, d, c.rms_eps, wbuf);
     mark(7);
     if (ok) quantize(h, d);
@@ -577,11 +665,12 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
       *err = "unsupported FFN weight type in layer " + std::to_string(l);
       return false;
     }
-    ref::swiglu(g, u, g, n * ff);
+    if (c.gelu_ffn) ref::geglu(g, u, g, n * ff);
+    else ref::swiglu(g, u, g, n * ff);
     mark(7);
     quantize(g, ff);
     mark(0);
-    if (!mm(*L.ffn_down, g, o)) {
+    if (!mm(*L.ffn_down, g, o) || !norm_opt(o, L.ffn_post_norm, n, d, c.rms_eps, wbuf)) {
       *err = "unsupported ffn_down type";
       return false;
     }
@@ -607,6 +696,7 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
     *err = "unsupported output weight type";
     return false;
   }
+  softcap(logits->data(), rows * c.n_vocab, c.logit_softcap);
   mark(6);
   n_past_ += n;
   return true;

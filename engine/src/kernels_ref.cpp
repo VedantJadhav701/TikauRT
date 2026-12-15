@@ -301,13 +301,31 @@ void rmsnorm(const float* x, const float* w, float* y, int64_t n, float eps) {
   for (int64_t i = 0; i < n; ++i) y[i] = x[i] * scale * (w ? w[i] : 1.0f);
 }
 
+double rope_freq(int64_t i, int64_t n_rot, float theta_base, const float* freq_factors) {
+  double f = std::pow(static_cast<double>(theta_base), -2.0 * i / static_cast<double>(n_rot));
+  if (freq_factors) f /= static_cast<double>(freq_factors[i]);
+  return f;
+}
+
+// tanh(y) = 1 - 2 / (exp(2y) + 1) with float exp: the same libm call the SiLU uses, which gives identical results
+// on the phone (bionic) and the desktop (glibc); a double tanh could differ in the last bit between the two.
+void geglu(const float* gate, const float* up, float* out, int64_t n) {
+  const float k = 0.7978845608028654f;  // sqrt(2 / pi)
+  for (int64_t i = 0; i < n; ++i) {
+    const float x = gate[i];
+    const float y = k * (x + 0.044715f * x * x * x);
+    const float t = 1.0f - 2.0f / (std::exp(2.0f * y) + 1.0f);
+    out[i] = 0.5f * x * (1.0f + t) * up[i];
+  }
+}
+
 void rope(float* x, int64_t n_heads, int64_t head_dim, int64_t n_rot, int64_t pos, float theta_base,
-          RopeMode mode) {
+          RopeMode mode, const float* freq_factors) {
   const int64_t half = n_rot / 2;
   for (int64_t h = 0; h < n_heads; ++h) {
     float* v = x + h * head_dim;
     for (int64_t i = 0; i < half; ++i) {
-      const double freq = std::pow(static_cast<double>(theta_base), -2.0 * i / static_cast<double>(n_rot));
+      const double freq = rope_freq(i, n_rot, theta_base, freq_factors);
       const double angle = static_cast<double>(pos) * freq;
       const float c = static_cast<float>(std::cos(angle));
       const float s = static_cast<float>(std::sin(angle));

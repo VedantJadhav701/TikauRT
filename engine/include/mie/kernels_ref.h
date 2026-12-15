@@ -38,8 +38,15 @@ enum class RopeMode {
 
 // Rotary position embedding, in place, on x laid out as [n_heads][head_dim].
 // Only the first n_rot dims of each head are rotated (n_rot even, <= head_dim).
+// freq_factors (n_rot / 2 values, may be null): frequency i is divided by freq_factors[i] (Llama 3 scaling).
 void rope(float* x, int64_t n_heads, int64_t head_dim, int64_t n_rot, int64_t pos, float theta_base,
-          RopeMode mode);
+          RopeMode mode, const float* freq_factors = nullptr);
+
+// Rotation frequency i of n_rot: theta_base^(-2i / n_rot) / freq_factors[i], in double. Shared by every path.
+double rope_freq(int64_t i, int64_t n_rot, float theta_base, const float* freq_factors);
+
+// out = gelu(gate) * up, GELU with the tanh approximation (PyTorch approximate="tanh", Gemma).
+void geglu(const float* gate, const float* up, float* out, int64_t n);
 
 void silu_inplace(float* x, int64_t n);
 

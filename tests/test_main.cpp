@@ -294,6 +294,16 @@ static void test_rope() {
   float p[6] = {1, 2, 3, 4, 5, 6};
   ref::rope(p, 1, 6, 4, 3, 10000.0f, ref::RopeMode::Normal);
   CHECK(p[4] == 5 && p[5] == 6);
+
+  // Frequency factors (Llama 3 rope_freqs) divide each pair's frequency: factor f at position pos rotates
+  // like factor 1 at position pos / f.
+  const float ff[2] = {1.0f, 4.0f};
+  CHECK_NEAR(ref::rope_freq(1, 4, 10000.0f, ff), 0.01 / 4.0, 1e-12);
+  float r1[4] = {1, 0, 1, 0}, r2[4] = {1, 0, 1, 0};
+  ref::rope(r1, 1, 4, 4, 8, 10000.0f, ref::RopeMode::Normal, ff);
+  ref::rope(r2, 1, 4, 4, 2, 10000.0f, ref::RopeMode::Normal);
+  CHECK_NEAR(r1[2], r2[2], 1e-6);
+  CHECK_NEAR(r1[3], r2[3], 1e-6);
 }
 
 static void test_activations() {
@@ -312,6 +322,16 @@ static void test_activations() {
   ref::swiglu(g, u, o, 2);
   CHECK_NEAR(o[0], 3.0 * 2.0 / (1.0 + std::exp(-2.0)), 1e-5);
   CHECK_NEAR(o[1], 4.0 * -1.0 / (1.0 + std::exp(1.0)), 1e-5);
+
+  // GeGLU (Gemma): GELU with the tanh approximation, times up.
+  const float gg[4] = {-3.0f, -0.5f, 0.0f, 2.0f}, uu[4] = {1.0f, 2.0f, 3.0f, -1.5f};
+  float go[4];
+  ref::geglu(gg, uu, go, 4);
+  for (int i = 0; i < 4; ++i) {
+    const double x = gg[i];
+    const double gelu = 0.5 * x * (1.0 + std::tanh(0.7978845608028654 * (x + 0.044715 * x * x * x)));
+    CHECK_NEAR(go[i], gelu * uu[i], 1e-6);
+  }
 }
 
 // ---------- GGUF ----------
@@ -491,6 +511,9 @@ static void test_pretokenize() {
   CHECK(split_is("abc123", P::Qwen2, {"abc", "1", "2", "3"}));
   CHECK(split_is("a.\nb", P::Qwen2, {"a", ".\n", "b"}));
   CHECK(split_is("(hello", P::Qwen2, {"(hello"}));
+  // Llama 3: the same rules, but digits in runs of up to three.
+  CHECK(split_is("abc1234567", P::Llama3, {"abc", "123", "456", "7"}));
+  CHECK(split_is("Hello\n\nworld", P::Llama3, {"Hello", "\n\n", "world"}));
   CHECK(split_is("", P::GPT2, {}));
 }
 

@@ -1,5 +1,6 @@
 #pragma once
-// Reference (correctness-first) decoder-only transformer for the Llama and Qwen2 architectures.
+// Reference (correctness-first) decoder-only transformer for the Llama (incl. Llama 3 rope scaling), Qwen2 and
+// Gemma 3 architectures.
 // Weights stay in the memory-mapped GGUF file and are dequantized one row at a time; activations and
 // the KV cache are FP32. This is the golden path that the fast kernels are checked against.
 #include <cstdint>
@@ -13,7 +14,7 @@
 namespace mie {
 
 struct ModelConfig {
-  std::string arch;      // "llama" or "qwen2"
+  std::string arch;      // "llama", "qwen2" or "gemma3"
   int64_t n_vocab = 0;
   int64_t n_embd = 0;    // hidden size
   int64_t n_layer = 0;
@@ -26,6 +27,20 @@ struct ModelConfig {
   float rms_eps = 1e-5f;
   float rope_theta = 10000.0f;
   ref::RopeMode rope_mode = ref::RopeMode::Normal;
+  // Llama 3 rope scaling: per-frequency divisors (GGUF rope_freqs.weight), empty if none.
+  std::vector<float> rope_freq_factors;
+
+  // Gemma 3 specifics (defaults are Llama / Qwen2 behaviour).
+  float embd_scale = 1.0f;     // token embeddings are multiplied by this (Gemma: sqrt(n_embd))
+  float attn_scale = 0.0f;     // query scale; 0 means 1 / sqrt(head_dim)
+  bool gelu_ffn = false;       // FFN gate activation: GELU (tanh approximation) instead of SiLU
+  int64_t n_swa = 0;           // sliding-window size for layers with swa_layer[l] (0: none)
+  std::vector<uint8_t> swa_layer;  // per layer: 1 = sliding-window attention
+  float rope_theta_swa = 10000.0f;  // rope base of the sliding-window layers
+  float logit_softcap = 0.0f;  // final logits: cap * tanh(logits / cap) if > 0
+
+  bool is_swa(int64_t l) const { return n_swa > 0 && swa_layer[static_cast<size_t>(l)] != 0; }
+  float layer_rope_theta(int64_t l) const { return is_swa(l) ? rope_theta_swa : rope_theta; }
 };
 
 struct LayerWeights {
@@ -41,6 +56,10 @@ struct LayerWeights {
   const Tensor* ffn_gate = nullptr;
   const Tensor* ffn_up = nullptr;
   const Tensor* ffn_down = nullptr;
+  const Tensor* attn_q_norm = nullptr;     // Gemma 3: per-head RMS norm of Q and K (before rope)
+  const Tensor* attn_k_norm = nullptr;
+  const Tensor* attn_post_norm = nullptr;  // Gemma 3: RMS norm of the attention / FFN output before the residual
+  const Tensor* ffn_post_norm = nullptr;
 };
 
 class Model {
