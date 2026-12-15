@@ -1,0 +1,481 @@
+package dev.mie.testapp;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * mie test app: load a model, chat with it, and run the sustained-load test from the phone itself (no adb process,
+ * so it keeps running when the cable is pulled). Models are read from the app's files directory:
+ *   adb push model.mie.gguf /sdcard/Android/data/dev.mie.testapp/files/
+ *
+ * Scriptable from adb (all extras optional):
+ *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --ei threads 2 \
+ *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128
+ *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi"
+ * Results: sustained_*.csv, exit_log.csv and app_log.txt in the files directory.
+ */
+public class MainActivity extends Activity {
+    private static final String TAG = "mie";
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    // Every engine call runs on this one thread: a handle is single-threaded, and the engine pins the thread that
+    // created the session (with the workers) to the chosen cores.
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+
+    private File dir;
+    private long handle;
+    private String loadedName = "";
+    private enum Mode { IDLE, LOADING, GENERATING, SUSTAINED }
+    private volatile Mode mode = Mode.IDLE;
+    private volatile boolean stopRequested;
+
+    private TextView status, output, sustainLog, exits;
+    private Spinner models;
+    private EditText threads, prompt, maxNew, minutes, delay, ppTokens, tgTokens;
+    private CheckBox chatFormat;
+    private Button loadBtn, genBtn, sustainBtn;
+
+    // ------------------------------------------------------------------------------------------------ lifecycle
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        dir = getExternalFilesDir(null);
+        buildUi();
+        refreshModels();
+        List<String> exitLines = ExitLog.collect(this, dir);
+        exits.setText(exitLines.isEmpty() ? "No earlier exits recorded since the last launch."
+                : "Earlier runs ended:\n" + String.join("\n", exitLines));
+        for (String l : exitLines) appLog("previous exit: " + l);
+        ExitLog.setState(this, "idle");
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopRequested = true;
+        if (handle != 0) Engine.stop(handle);
+        final long h = handle;
+        worker.execute(() -> { if (h != 0) Engine.free(h); });
+        worker.shutdown();
+        super.onDestroy();
+    }
+
+    /** am start extras: model, threads, action (generate | sustained | bench) and the action's parameters. */
+    private void handleIntent(Intent in) {
+        Bundle x = in.getExtras();
+        if (x == null || !x.containsKey("model")) return;
+        if (mode != Mode.IDLE) {
+            appLog("intent ignored: busy (" + mode + ")");
+            return;
+        }
+        String name = x.getString("model");
+        if (x.containsKey("threads")) threads.setText(String.valueOf(x.getInt("threads")));
+        if (x.containsKey("minutes")) minutes.setText(String.valueOf(x.getInt("minutes")));
+        if (x.containsKey("delay")) delay.setText(String.valueOf(x.getInt("delay")));
+        if (x.containsKey("pp")) ppTokens.setText(String.valueOf(x.getInt("pp")));
+        if (x.containsKey("tg")) tgTokens.setText(String.valueOf(x.getInt("tg")));
+        if (x.containsKey("n")) maxNew.setText(String.valueOf(x.getInt("n")));
+        if (x.containsKey("prompt")) prompt.setText(x.getString("prompt"));
+        String action = x.getString("action", "");
+        appLog("intent: model=" + name + " action=" + action);
+        refreshModels();  // the model may have been pushed after launch
+        selectModel(name);
+        load(() -> {
+            if (action.equals("sustained")) startSustained();
+            else if (action.equals("generate")) startGenerate();
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------ actions
+
+    private void load(Runnable then) {
+        Object sel = models.getSelectedItem();
+        if (sel == null) {
+            setStatus("No model. Push a .gguf to " + dir.getAbsolutePath());
+            return;
+        }
+        final String name = sel.toString();
+        final int nth = intOf(threads, 2);
+        setMode(Mode.LOADING);
+        setStatus("Loading " + name + " ...");
+        worker.execute(() -> {
+            try {
+                if (handle != 0) {
+                    Engine.free(handle);
+                    handle = 0;
+                }
+                int[] big = DeviceStats.bigCores();
+                // Pin to the fastest cores when the threads fit on them (2 A78 on the G54); otherwise leave the
+                // placement to the scheduler.
+                int[] cpus = nth <= big.length ? Arrays.copyOfRange(big, big.length - nth, big.length) : null;
+                long t0 = SystemClock.elapsedRealtime();
+                handle = Engine.load(new File(dir, name).getAbsolutePath(), nth, cpus, 2048);
+                loadedName = name;
+                String info = Engine.info(handle);
+                appLog("loaded " + name + " in " + (SystemClock.elapsedRealtime() - t0) + " ms: " + info);
+                ui.post(() -> setStatus(info));
+                ExitLog.setState(this, "loaded " + name);
+                ui.post(() -> {
+                    setMode(Mode.IDLE);
+                    if (then != null) then.run();
+                });
+            } catch (RuntimeException e) {
+                fail("load", e);
+            }
+        });
+    }
+
+    private void startGenerate() {
+        if (mode != Mode.IDLE) return;
+        if (handle == 0) {
+            setStatus("Load a model first.");
+            return;
+        }
+        final String user = prompt.getText().toString();
+        final int n = intOf(maxNew, 256);
+        final boolean chat = chatFormat.isChecked();
+        stopRequested = false;
+        setMode(Mode.GENERATING);
+        keepScreenOn(true);
+        output.setText("");
+        worker.execute(() -> {
+            try {
+                ExitLog.setState(this, "generating with " + loadedName);
+                String p = chat ? Engine.chatPrompt(handle, user) : user;
+                StringBuilder text = new StringBuilder();
+                double[] r = Engine.generate(handle, p, n, utf8 -> {
+                    String s = new String(utf8, StandardCharsets.UTF_8);
+                    text.append(s);
+                    ui.post(() -> output.append(s));
+                    return !stopRequested;
+                });
+                String stats = String.format(Locale.US, "prompt %d tok, %.1f tok/s | wrote %d tok, %.1f tok/s",
+                        (int) r[0], r[0] / r[1], (int) r[2], r[3] > 0 ? (r[2] - 1) / r[3] : 0.0);
+                appLog("output: " + text.toString().replace("\n", "\\n"));
+                appLog("generate: " + stats);
+                ui.post(() -> setStatus(Engine.info(handle) + "\n" + stats));
+            } catch (RuntimeException e) {
+                fail("generate", e);
+                return;
+            }
+            done();
+        });
+    }
+
+    /**
+     * Back-to-back rounds of {pp prompt tokens, tg generated tokens} for N minutes, one CSV row per round: speeds,
+     * the big cores' clock during the round, battery temperature, Android's thermal status and headroom, charging.
+     */
+    private void startSustained() {
+        if (mode != Mode.IDLE) return;
+        if (handle == 0) {
+            setStatus("Load a model first.");
+            return;
+        }
+        final int mins = intOf(minutes, 20), wait = intOf(delay, 0), pp = intOf(ppTokens, 128), tg = intOf(tgTokens, 128);
+        stopRequested = false;
+        setMode(Mode.SUSTAINED);
+        keepScreenOn(true);
+        sustainLog.setText("");
+        final int[] big = DeviceStats.bigCores();
+        final int clockCpu = big.length > 0 ? big[big.length - 1] : DeviceStats.cpuCount() - 1;
+        worker.execute(() -> {
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            File csv = new File(dir, "sustained_" + stamp + "_" + loadedName.replace(".gguf", "") + ".csv");
+            for (int s = wait; s > 0 && !stopRequested; s--) {
+                final int left = s;
+                ui.post(() -> setStatus("Sustained test starts in " + left + " s (unplug now if testing on battery)"));
+                SystemClock.sleep(1000);
+            }
+            // Clock sampler: the cpufreq value during the round, not between rounds.
+            final AtomicLong khzSum = new AtomicLong(), khzN = new AtomicLong(), khzMin = new AtomicLong(Long.MAX_VALUE);
+            final boolean[] sampling = {true};
+            Thread sampler = new Thread(() -> {
+                while (sampling[0]) {
+                    long f = DeviceStats.cpuKhz(clockCpu);
+                    if (f > 0) {
+                        khzSum.addAndGet(f);
+                        khzN.incrementAndGet();
+                        khzMin.accumulateAndGet(f, Math::min);
+                    }
+                    SystemClock.sleep(500);
+                }
+            }, "clock-sampler");
+            sampler.start();
+            List<double[]> rows = new ArrayList<>();
+            try (FileWriter w = new FileWriter(csv)) {
+                w.write("t_sec,tg_tps,pp_tps,thermal_status,thermal_headroom,battery_c,cpu" + clockCpu
+                        + "_khz_avg,cpu" + clockCpu + "_khz_min,plugged,battery_pct\n");
+                appLog("sustained start: " + loadedName + ", " + mins + " min, pp " + pp + " tg " + tg + " -> " + csv.getName());
+                long t0 = SystemClock.elapsedRealtime();
+                ui.post(() -> setStatus("Sustained test running: " + csv.getName()));
+                while (!stopRequested) {
+                    long el = (SystemClock.elapsedRealtime() - t0) / 1000;
+                    if (el >= mins * 60L) break;
+                    ExitLog.setState(this, "sustained " + loadedName + " t=" + el + "s");
+                    khzSum.set(0);
+                    khzN.set(0);
+                    khzMin.set(Long.MAX_VALUE);
+                    double[] r = Engine.bench(handle, pp, tg);
+                    DeviceStats.Battery b = DeviceStats.battery(this);
+                    int st = DeviceStats.thermalStatus(this);
+                    float head = DeviceStats.thermalHeadroom(this);
+                    long n = khzN.get();
+                    long avg = n > 0 ? khzSum.get() / n : -1, min = n > 0 ? khzMin.get() : -1;
+                    String line = String.format(Locale.US, "%d,%.2f,%.2f,%d,%.3f,%.1f,%d,%d,%s,%d", el, r[1], r[0], st, head,
+                            b.tempC, avg, min, b.plugged, b.pct);
+                    w.write(line + "\n");
+                    w.flush();
+                    rows.add(new double[] {r[1], r[0]});
+                    String shown = String.format(Locale.US, "%4ds  write %5.2f  prompt %6.2f tok/s  %4d MHz  bat %.1f C  status %d%s",
+                            el, r[1], r[0], avg / 1000, b.tempC, st, "no".equals(b.plugged) ? "  (battery)" : "");
+                    ui.post(() -> sustainLog.append(shown + "\n"));
+                }
+                String sum = summary(rows);
+                appLog("sustained end: " + sum);
+                ui.post(() -> setStatus("Sustained test done: " + csv.getName() + "\n" + sum));
+            } catch (IOException | RuntimeException e) {
+                sampling[0] = false;
+                fail("sustained", e);
+                return;
+            }
+            sampling[0] = false;
+            done();
+        });
+    }
+
+    /** First round vs the mean of the last third: how much speed the run lost. */
+    private static String summary(List<double[]> rows) {
+        if (rows.size() < 2) return rows.size() + " round(s)";
+        int k = Math.max(1, rows.size() / 3);
+        double tg = 0, pp = 0;
+        for (int i = rows.size() - k; i < rows.size(); i++) {
+            tg += rows.get(i)[0] / k;
+            pp += rows.get(i)[1] / k;
+        }
+        double[] f = rows.get(0);
+        return String.format(Locale.US, "%d rounds; write %.2f -> %.2f tok/s (%+.1f%%), prompt %.2f -> %.2f tok/s (%+.1f%%)",
+                rows.size(), f[0], tg, 100 * (tg / f[0] - 1), f[1], pp, 100 * (pp / f[1] - 1));
+    }
+
+    private void done() {
+        ExitLog.setState(this, "loaded " + loadedName);
+        ui.post(() -> {
+            keepScreenOn(false);
+            setMode(Mode.IDLE);
+        });
+    }
+
+    private void fail(String what, Throwable e) {
+        Log.e(TAG, what, e);
+        appLog(what + " failed: " + e.getMessage());
+        ui.post(() -> {
+            setStatus(what + " failed: " + e.getMessage());
+            keepScreenOn(false);
+            setMode(Mode.IDLE);
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------ helpers
+
+    private void appLog(String msg) {
+        Log.i(TAG, msg);
+        String when = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+        try (FileWriter w = new FileWriter(new File(dir, "app_log.txt"), true)) {
+            w.write(when + "  " + msg + "\n");
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void keepScreenOn(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void setStatus(String s) {
+        status.setText(s);
+    }
+
+    /** Buttons follow the mode: while something runs, only its own Stop button is live. Main thread only. */
+    private void setMode(Mode m) {
+        mode = m;
+        loadBtn.setEnabled(m == Mode.IDLE);
+        genBtn.setText(m == Mode.GENERATING ? "Stop" : "Generate");
+        genBtn.setEnabled(m == Mode.IDLE || m == Mode.GENERATING);
+        sustainBtn.setText(m == Mode.SUSTAINED ? "Stop test" : "Start sustained test");
+        sustainBtn.setEnabled(m == Mode.IDLE || m == Mode.SUSTAINED);
+    }
+
+    private void refreshModels() {
+        List<String> names = new ArrayList<>();
+        File[] files = dir.listFiles();
+        if (files != null)
+            for (File f : files)
+                if (f.getName().endsWith(".gguf")) names.add(f.getName());
+        names.sort(null);
+        models.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        if (names.isEmpty()) setStatus("No model. Push a .gguf to " + dir.getAbsolutePath());
+    }
+
+    private void selectModel(String name) {
+        for (int i = 0; i < models.getCount(); i++)
+            if (models.getItemAtPosition(i).toString().equals(name)) models.setSelection(i);
+    }
+
+    private static int intOf(EditText e, int def) {
+        try {
+            return Integer.parseInt(e.getText().toString().trim());
+        } catch (NumberFormatException ex) {
+            return def;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ layout
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView label(String s, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        if (bold) {
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setPadding(0, dp(16), 0, dp(4));
+        }
+        return t;
+    }
+
+    private EditText number(String hint, int value) {
+        EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setHint(hint);
+        e.setText(String.valueOf(value));
+        e.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return e;
+    }
+
+    private LinearLayout row(View... views) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        for (View v : views) r.addView(v);
+        return r;
+    }
+
+    private void buildUi() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(16), dp(16), dp(16));
+
+        status = label("", false);
+        status.setTextIsSelectable(true);
+        col.addView(status);
+
+        col.addView(label("Model", true));
+        models = new Spinner(this);
+        col.addView(models);
+        threads = number("threads", 2);
+        loadBtn = new Button(this);
+        loadBtn.setText("Load");
+        loadBtn.setOnClickListener(v -> load(null));
+        Button rescan = new Button(this);
+        rescan.setText("Rescan");
+        rescan.setOnClickListener(v -> refreshModels());
+        col.addView(row(label("Threads ", false), threads, loadBtn, rescan));
+
+        col.addView(label("Chat (greedy)", true));
+        prompt = new EditText(this);
+        prompt.setHint("Message");
+        prompt.setText("What is the capital of France?");
+        prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        col.addView(prompt);
+        chatFormat = new CheckBox(this);
+        chatFormat.setText("Chat format");
+        chatFormat.setChecked(true);
+        maxNew = number("max tokens", 256);
+        genBtn = new Button(this);
+        genBtn.setText("Generate");
+        genBtn.setOnClickListener(v -> {
+            if (mode == Mode.GENERATING) {
+                stopRequested = true;
+                if (handle != 0) Engine.stop(handle);
+            } else {
+                startGenerate();
+            }
+        });
+        col.addView(row(chatFormat, label(" max ", false), maxNew, genBtn));
+        output = label("", false);
+        output.setTextIsSelectable(true);
+        output.setTextSize(16);
+        col.addView(output);
+
+        col.addView(label("Sustained test", true));
+        minutes = number("minutes", 20);
+        delay = number("delay s", 0);
+        ppTokens = number("prompt tok", 128);
+        tgTokens = number("write tok", 128);
+        col.addView(row(label("min ", false), minutes, label(" delay s ", false), delay));
+        col.addView(row(label("prompt ", false), ppTokens, label(" write ", false), tgTokens));
+        sustainBtn = new Button(this);
+        sustainBtn.setText("Start sustained test");
+        sustainBtn.setOnClickListener(v -> {
+            if (mode == Mode.SUSTAINED) stopRequested = true;
+            else startSustained();
+        });
+        col.addView(sustainBtn);
+        sustainLog = label("", false);
+        sustainLog.setTypeface(Typeface.MONOSPACE);
+        sustainLog.setTextSize(11);
+        col.addView(sustainLog);
+
+        col.addView(label("Process exits (Android's record)", true));
+        exits = label("", false);
+        exits.setTextSize(12);
+        col.addView(exits);
+        col.addView(label("Files: " + dir.getAbsolutePath(), false));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(col);
+        setContentView(sv);
+    }
+}

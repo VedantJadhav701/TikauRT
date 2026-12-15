@@ -1,0 +1,58 @@
+# mie test app
+
+A minimal Android app around the engine, for the tests the command-line tools cannot do:
+
+- **Unplugged sustained runs.** Processes started from `adb shell` die when the USB cable is pulled (adbd restarts),
+  and Wi-Fi debugging on the test phone is unreliable. The app runs the test itself: start it, unplug, collect the CSV later.
+- **Low-memory-killer behaviour.** Android never kills `adb shell` processes. The app records how each of its runs
+  ended from Android's own record (`ApplicationExitInfo`: `LOW_MEMORY`, `CRASH_NATIVE`, `ANR`, ...) together with
+  what it was doing at the time.
+- A first look at the SDK surface: the JNI bridge (`app/src/main/cpp/mie_jni.cpp`) is the engine's whole API as an app sees it.
+
+Plain Java and platform widgets, no AndroidX: nothing but the engine between the user and the model. The native
+library is the engine built from the repository sources with the same flags as the command-line build, and it
+produces exactly the same text as `mie_run` (checked on Qwen2.5-0.5B, Llama-3.2-1B and Gemma-3-1B).
+
+## Build and install
+
+```bash
+tools/build_app.sh install        # needs the Android SDK/NDK from tools/env.sh and a JDK 17-21
+adb push model.mie.gguf /sdcard/Android/data/dev.mie.testapp/files/
+```
+
+## Use
+
+From the screen: pick a model, Load, then Generate (greedy, chat format applied from the model's vocabulary) or
+Start sustained test. Or from adb (all extras optional):
+
+```bash
+# sustained test: 60 s countdown (unplug during it), then 20 min of {128 prompt + 128 generated tokens} rounds
+adb shell am start -n dev.mie.testapp/.MainActivity --es model Llama-3.2-1B-Instruct-Q4_K_M.mie.gguf \
+    --ei threads 2 --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128
+# one generation
+adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate \
+    --es prompt "'What is the capital of France?'" --ei n 64
+adb pull /sdcard/Android/data/dev.mie.testapp/files/   # results
+```
+
+Files in that directory:
+
+| File | Content |
+|---|---|
+| `sustained_<time>_<model>.csv` | per round: `t_sec, tg_tps, pp_tps, thermal_status, thermal_headroom, battery_c, cpuN_khz_avg, cpuN_khz_min, plugged, battery_pct` (cpuN = the fastest core, sampled every 0.5 s during the round) |
+| `exit_log.csv` | every earlier exit of the app's process, once: time, reason, importance, PSS/RSS, what the app was doing |
+| `app_log.txt` | loads, generations (with the output text), test start/end and summaries |
+
+Threads are pinned to the fastest cores when they fit (cpu6,7 on the Moto G54). The screen is kept on while a test runs.
+
+## First results (Moto G54, 2026-12-15)
+
+- Output identical to `mie_run` on the phone for Qwen2.5-0.5B, Llama-3.2-1B, Gemma-3-1B.
+- Llama-3.2-1B, 2-minute run, charging: prompt 46.2 / write 12.7 tok/s in the app vs `mie_bench` 46.8 / 12.7.
+  Models read from the app's external files directory run at full speed once paged in (the first prompt after
+  loading pays the page-in).
+- The app can read the big cores' clock: during that run cpu7 sat at 1.65 GHz (max 2.2 GHz) with Android's thermal
+  status at 0 and the battery at 41 C: the unreported throttling from Phase 0, now visible from inside an app.
+
+Not yet: a foreground service (runs in the background are subject to the app freezer), the low-memory kill
+experiment itself, sampling and chat history.

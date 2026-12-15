@@ -1,0 +1,41 @@
+// mie test app: plain Java and platform widgets only (no AndroidX), so the app adds nothing between the user and
+// the engine and needs no libraries beyond the Android Gradle plugin.
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "dev.mie.testapp"
+    compileSdk = 36
+    ndkVersion = "27.2.12479018"
+
+    defaultConfig {
+        applicationId = "dev.mie.testapp"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1"
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild {
+            cmake { arguments += listOf("-DANDROID_STL=c++_static") }
+        }
+    }
+    buildTypes {
+        // The native code is built optimized in both types (the engine's CMake defaults to Release); debug only
+        // means the APK is signed with the debug key, which is all a test app needs.
+        debug {
+            externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release") } }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging { jniLibs { useLegacyPackaging = false } }
+}

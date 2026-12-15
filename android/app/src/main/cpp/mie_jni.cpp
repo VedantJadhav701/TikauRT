@@ -1,0 +1,256 @@
+// JNI bridge between the test app (dev.mie.testapp.Engine) and the mie engine.
+// One Handle per loaded model. The Java side calls a handle from one thread at a time; stop() is the only call that
+// may come from another thread.
+#include <jni.h>
+
+#include <android/log.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "mie/gguf.h"
+#include "mie/model.h"
+#include "mie/tokenizer.h"
+
+namespace {
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "mie", __VA_ARGS__)
+
+struct Handle {
+  mie::GGUFFile gguf;
+  mie::Model model;
+  mie::Tokenizer tok;
+  mie::Session session;
+  mie::SessionOptions opt;
+  std::string path;
+  std::atomic<bool> stop{false};
+};
+
+double now_s() {
+  using namespace std::chrono;
+  return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
+void throw_java(JNIEnv* env, const std::string& msg) {
+  jclass cls = env->FindClass("java/lang/RuntimeException");
+  env->ThrowNew(cls, msg.c_str());
+}
+
+std::string to_std(JNIEnv* env, jstring s) {
+  // GetStringUTFChars returns *modified* UTF-8 (surrogate pairs as two 3-byte sequences): convert through a
+  // byte array from String.getBytes("UTF-8") instead, so emoji and other non-BMP text reach the tokenizer intact.
+  jclass cls = env->GetObjectClass(s);
+  jmethodID get_bytes = env->GetMethodID(cls, "getBytes", "(Ljava/lang/String;)[B");
+  jstring enc = env->NewStringUTF("UTF-8");
+  auto bytes = static_cast<jbyteArray>(env->CallObjectMethod(s, get_bytes, enc));
+  const jsize n = env->GetArrayLength(bytes);
+  std::string out(static_cast<size_t>(n), '\0');
+  env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte*>(&out[0]));
+  env->DeleteLocalRef(bytes);
+  env->DeleteLocalRef(enc);
+  env->DeleteLocalRef(cls);
+  return out;
+}
+
+Handle* H(jlong h) { return reinterpret_cast<Handle*>(h); }
+
+// Length of the longest prefix of s that ends on a UTF-8 character boundary (a token can end mid-character).
+size_t complete_utf8(const std::string& s) {
+  size_t i = s.size();
+  size_t back = 0;
+  while (i > 0 && back < 4) {
+    const auto c = static_cast<unsigned char>(s[i - 1]);
+    if ((c & 0xC0) != 0x80) {  // lead byte (or ASCII) at i - 1
+      size_t need = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
+      return (back + 1 >= need) ? s.size() : i - 1;
+    }
+    --i;
+    ++back;
+  }
+  return s.size();  // no lead byte in the last 4: invalid anyway, pass it through
+}
+
+bool has_token(const mie::Tokenizer& tok, const std::string& text) {
+  std::vector<int32_t> ids = tok.encode(text, true);
+  if (!ids.empty() && tok.add_bos() && ids[0] == tok.bos_id()) ids.erase(ids.begin());
+  return ids.size() == 1 && tok.token_text(ids[0]) == text;
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jlong JNICALL Java_dev_mie_testapp_Engine_load(JNIEnv* env, jclass, jstring jpath, jint threads,
+                                                       jintArray jcpus, jint n_ctx) {
+  auto h = std::make_unique<Handle>();
+  h->path = to_std(env, jpath);
+  std::string err;
+  if (!h->gguf.load(h->path, &err) || !h->model.load(h->gguf, &err) || !h->tok.load(h->gguf, &err)) {
+    throw_java(env, "load " + h->path + ": " + err);
+    return 0;
+  }
+  h->opt.n_threads = threads > 0 ? threads : 1;
+  if (jcpus) {
+    const jsize n = env->GetArrayLength(jcpus);
+    std::vector<jint> c(static_cast<size_t>(n));
+    env->GetIntArrayRegion(jcpus, 0, n, c.data());
+    h->opt.cpus.assign(c.begin(), c.end());
+    h->opt.pin_caller = !c.empty();
+  }
+  if (!h->session.init(h->model, n_ctx, &err, h->opt)) {
+    throw_java(env, "session: " + err);
+    return 0;
+  }
+  LOGI("loaded %s: %d threads, %s", h->path.c_str(), h->opt.n_threads, h->session.isa_name());
+  return reinterpret_cast<jlong>(h.release());
+}
+
+JNIEXPORT void JNICALL Java_dev_mie_testapp_Engine_free(JNIEnv*, jclass, jlong h) { delete H(h); }
+
+JNIEXPORT void JNICALL Java_dev_mie_testapp_Engine_stop(JNIEnv*, jclass, jlong h) { H(h)->stop = true; }
+
+JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_info(JNIEnv* env, jclass, jlong jh) {
+  Handle* h = H(jh);
+  const mie::ModelConfig& c = h->model.config();
+  std::string s = h->gguf.get_string("general.name", h->gguf.get_string("general.architecture", "?"));
+  s += " | " + std::to_string(c.n_layer) + " layers, d=" + std::to_string(c.n_embd) + ", vocab " +
+       std::to_string(c.n_vocab) + " | " + h->session.isa_name() + ", " + std::to_string(h->opt.n_threads) +
+       " thread(s)";
+  if (!h->opt.cpus.empty()) {
+    s += " on cpu";
+    for (size_t i = 0; i < h->opt.cpus.size(); ++i) s += (i ? "," : "") + std::to_string(h->opt.cpus[i]);
+  }
+  s += " | ctx " + std::to_string(h->session.n_ctx());
+  return env->NewStringUTF(s.c_str());
+}
+
+// The user's message wrapped in the model's chat format (picked by which turn markers its vocabulary has).
+JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_chatPrompt(JNIEnv* env, jclass, jlong jh, jstring juser) {
+  const mie::Tokenizer& tok = H(jh)->tok;
+  const std::string user = to_std(env, juser);
+  std::string p;
+  if (has_token(tok, "<|start_header_id|>"))
+    p = "<|start_header_id|>user<|end_header_id|>\n\n" + user +
+        "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n";
+  else if (has_token(tok, "<start_of_turn>"))
+    p = "<start_of_turn>user\n" + user + "<end_of_turn>\n<start_of_turn>model\n";
+  else if (has_token(tok, "<|im_start|>"))
+    p = "<|im_start|>user\n" + user + "<|im_end|>\n<|im_start|>assistant\n";
+  else
+    p = user;
+  jbyteArray b = env->NewByteArray(static_cast<jsize>(p.size()));
+  env->SetByteArrayRegion(b, 0, static_cast<jsize>(p.size()), reinterpret_cast<const jbyte*>(p.data()));
+  jclass str = env->FindClass("java/lang/String");
+  jmethodID ctor = env->GetMethodID(str, "<init>", "([BLjava/lang/String;)V");
+  return static_cast<jstring>(env->NewObject(str, ctor, b, env->NewStringUTF("UTF-8")));
+}
+
+// Greedy generation from a fresh context. sink.onText(byte[]) receives UTF-8 text as it is produced (always whole
+// characters) and returns false to stop. Returns {prompt tokens, prefill s, generated tokens, decode s}.
+JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env, jclass, jlong jh, jstring jprompt,
+                                                                  jint n_new, jobject sink) {
+  Handle* h = H(jh);
+  h->stop = false;
+  std::string err;
+  const std::vector<int32_t> prompt = h->tok.encode(to_std(env, jprompt), true);
+  const int64_t n_vocab = h->model.config().n_vocab;
+  if (prompt.empty() || static_cast<int64_t>(prompt.size()) >= h->session.n_ctx()) {
+    throw_java(env, "prompt has " + std::to_string(prompt.size()) + " tokens; context is " +
+                        std::to_string(h->session.n_ctx()));
+    return nullptr;
+  }
+  const int64_t max_new = std::min<int64_t>(n_new, h->session.n_ctx() - static_cast<int64_t>(prompt.size()));
+  jmethodID on_text = env->GetMethodID(env->GetObjectClass(sink), "onText", "([B)Z");
+
+  std::vector<float> logits;
+  h->session.reset();
+  const double t0 = now_s();
+  if (!h->session.eval(prompt.data(), static_cast<int64_t>(prompt.size()), false, &logits, &err)) {
+    throw_java(env, "eval: " + err);
+    return nullptr;
+  }
+  const double t1 = now_s();
+  std::string pending;
+  int64_t n_gen = 0;
+  double t_dec = 0.0;
+  for (; n_gen < max_new && !h->stop; ++n_gen) {
+    const int32_t next = mie::argmax(logits.data(), n_vocab);
+    if (h->tok.is_eog(next)) break;
+    pending += h->tok.decode_token(next);
+    const size_t n = complete_utf8(pending);
+    if (n > 0) {
+      jbyteArray b = env->NewByteArray(static_cast<jsize>(n));
+      env->SetByteArrayRegion(b, 0, static_cast<jsize>(n), reinterpret_cast<const jbyte*>(pending.data()));
+      const bool go_on = env->CallBooleanMethod(sink, on_text, b);
+      env->DeleteLocalRef(b);
+      pending.erase(0, n);
+      if (env->ExceptionCheck() || !go_on) {
+        ++n_gen;
+        break;
+      }
+    }
+    const double td = now_s();
+    if (n_gen + 1 < max_new && !h->session.eval(&next, 1, false, &logits, &err)) {
+      throw_java(env, "eval: " + err);
+      return nullptr;
+    }
+    t_dec += now_s() - td;
+  }
+  const double r[4] = {static_cast<double>(prompt.size()), t1 - t0, static_cast<double>(n_gen), t_dec};
+  jdoubleArray out = env->NewDoubleArray(4);
+  env->SetDoubleArrayRegion(out, 0, 4, r);
+  return out;
+}
+
+// Throughput as mie_bench measures it: n_prompt random tokens in one batch, then n_gen tokens one at a time.
+// Returns {prompt tok/s, generation tok/s} (0 for a phase with no tokens).
+JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_bench(JNIEnv* env, jclass, jlong jh, jint n_prompt,
+                                                               jint n_gen) {
+  Handle* h = H(jh);
+  const int64_t n_vocab = h->model.config().n_vocab;
+  if (n_prompt >= h->session.n_ctx() || n_gen >= h->session.n_ctx()) {
+    throw_java(env, "bench sizes exceed the context");
+    return nullptr;
+  }
+  static uint32_t seed = 1234;
+  auto rnd_tok = [&]() {
+    seed = seed * 1664525u + 1013904223u;
+    return static_cast<int32_t>((seed >> 8) % static_cast<uint32_t>(n_vocab));
+  };
+  std::string err;
+  std::vector<float> logits;
+  double r[2] = {0.0, 0.0};
+  if (n_prompt > 0) {
+    std::vector<int32_t> toks(static_cast<size_t>(n_prompt));
+    for (auto& t : toks) t = rnd_tok();
+    h->session.reset();
+    const double t0 = now_s();
+    if (!h->session.eval(toks.data(), n_prompt, false, &logits, &err)) {
+      throw_java(env, "eval: " + err);
+      return nullptr;
+    }
+    r[0] = n_prompt / (now_s() - t0);
+  }
+  if (n_gen > 0) {
+    h->session.reset();
+    int32_t tok = rnd_tok();
+    const double t0 = now_s();
+    for (int i = 0; i < n_gen; ++i) {
+      if (!h->session.eval(&tok, 1, false, &logits, &err)) {
+        throw_java(env, "eval: " + err);
+        return nullptr;
+      }
+      tok = mie::argmax(logits.data(), n_vocab);
+    }
+    r[1] = n_gen / (now_s() - t0);
+  }
+  jdoubleArray out = env->NewDoubleArray(2);
+  env->SetDoubleArrayRegion(out, 0, 2, r);
+  return out;
+}
+
+}  // extern "C"

@@ -10,6 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(MIE_BUILD_TESTS "Build unit tests" ON)
+option(MIE_BUILD_TOOLS "Build the command-line tools (mie_run, mie_bench, ...)" ON)
 
 # Never use -ffast-math: the fp16 conversion and softmax rely on IEEE behaviour.
 # -ffp-contract=off: no fused multiply-add, so the scalar and NEON fast kernels (and desktop and phone)
@@ -48,6 +49,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR ANDROID_ABI STREQ
   target_compile_definitions(mie PRIVATE MIE_HAVE_NEON_DOTPROD=1)
 endif()
 
+if(MIE_BUILD_TOOLS)
 add_executable(mie_inspect tools/inspect.cpp)
 target_link_libraries(mie_inspect PRIVATE mie)
 
@@ -65,6 +67,7 @@ target_link_libraries(mie_kbench PRIVATE mie)
 
 add_executable(mie_bandwidth tools/bandwidth.cpp)
 target_link_libraries(mie_bandwidth PRIVATE Threads::Threads)
+endif()
 
 if(MIE_BUILD_TESTS)
   add_executable(mie_tests tests/test_main.cpp)

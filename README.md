@@ -16,7 +16,8 @@ A C++17 engine for running small language models offline on budget and mid-range
   of our exact path, and better than llama.cpp's (+1.3% / +1.7%). Q4_K_M prompt speed on 1.5B raised from 68% to
   85-88% of llama.cpp. Llama-3.2-1B and Gemma-3-1B added: identical to HF, phone = desktop; vs llama.cpp
   decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)).
-  Still open: Android test app, Q6_K kernel.
+  Android test app ([android/](android/README.md)): runs the sustained test unplugged and records how Android ended
+  each run (low-memory kill, crash, ...); output identical to `mie_run`. Still open: Q6_K kernel, the low-memory kill experiment.
 
 | Component | State |
 |---|---|
@@ -35,6 +36,7 @@ A C++17 engine for running small language models offline on budget and mid-range
 tools/build_desktop.sh                                       # unit tests on desktop (203 checks)
 tools/test_on_phone.sh                                       # unit tests on the phone
 tools/phone_golden.sh SmolLM2-135M-Instruct-Q8_0.gguf        # phone output must equal desktop output
+tools/build_app.sh install                                   # Android test app (see android/README.md)
 # in WSL with torch + transformers (see tools/golden/):
 python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model.gguf> --mie build/desktop/mie_run --weights-from-gguf --ref-fp64
 # --ref-fp64: Qwen2 logits reach ~23, where HF's own FP32 error (1.6e-4) exceeds the 1e-4 tolerance; FP64 is the exact reference
