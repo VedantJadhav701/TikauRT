@@ -69,6 +69,7 @@ build/desktop/mie_run generate models/SmolLM2-135M-Instruct-Q8_0.gguf '<|im_star
 
 Benchmark scripts (run against the connected phone): `tools/sustained_test.sh` (20-min heat test, llama.cpp or MNN),
 `tools/memory_test.sh` (private vs file-backed memory of any engine). Both document their limits in the header; note that a
-test started over USB adb dies if the cable is plugged or unplugged.
+test started over USB adb dies if the cable is plugged or unplugged. For unplugged runs, connect over Wi-Fi debugging with
+the cable already out (set `ANDROID_SERIAL` to the Wi-Fi device) and collect afterwards.
 
 Test model used during development: [bartowski/SmolLM2-135M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) (Apache-2.0).

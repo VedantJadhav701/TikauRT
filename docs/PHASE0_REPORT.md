@@ -20,7 +20,7 @@ before writing engine code."*
 | 20-min heavy sustained test, MNN | done | `2026-12-15_sustained_mnn_t4_p512_20min.md` |
 | Repeat of the llama.cpp heavy test | done (no stall; prompt -9%, clock to 1.85 GHz) | `2026-12-15_sustained_llama_t4_p512_20min_repeat.md` |
 | Memory bandwidth (STREAM-style) on A78 / A55 cores | done | `2026-12-15_bandwidth.md` |
-| Unplugged sustained run | **not done** (see §4) | |
+| Unplugged sustained run (on battery, via Wi-Fi debugging) | done (throttles too: prompt -7%, clock to 1.85 GHz, status 0) | `2026-12-15_sustained_llama_t4_p512_20min_unplugged.md` |
 | Background-app kill test, Llama-3.2-1B QAT | **not done** (needs an Android app; moved to Phase 2/3) | |
 | 10 customer calls | **not started** (founder task) | |
 
@@ -37,8 +37,8 @@ before writing engine code."*
 
 | Claim | Verdict on the G54 | Evidence |
 |---|---|---|
-| Phones throttle under sustained LLM load | **Confirmed, under heavy load, for both engines tested.** Light decode-only load held flat for 20 min. Under heavy load (4 threads, 512-token prompts) llama.cpp lost 13% prompt speed (clock 2.05 to 1.65 GHz; 9% and 1.85 GHz in a repeat that started cooler) and MNN lost 20% writing speed (clock 2.05 to 1.85 GHz). | sustained reports |
-| Android does not tell the app | **Confirmed, in all four 20-min runs.** Thermal status stayed 0 ("none") the whole time the clock was being cut. The throttling follows skin and battery temperature, not CPU temperature (CPU stayed under 68 C against an 85 C limit). | sustained reports |
+| Phones throttle under sustained LLM load | **Confirmed, under heavy load, for both engines tested.** Light decode-only load held flat for 20 min. Under heavy load (4 threads, 512-token prompts) llama.cpp lost 13% prompt speed (clock 2.05 to 1.65 GHz; 9% and 1.85 GHz in a repeat that started cooler) and MNN lost 20% writing speed (clock 2.05 to 1.85 GHz). On battery (unplugged) llama.cpp still lost 7% prompt speed (clock to 1.85 GHz), so charging heat is not the cause. | sustained reports |
+| Android does not tell the app | **Confirmed, in all five 20-min runs, plugged in and on battery.** Thermal status stayed 0 ("none") the whole time the clock was being cut. The throttling follows skin and battery temperature, not CPU temperature (CPU stayed under 68 C against an 85 C limit). | sustained reports |
 | Engines stall unpredictably | **Seen once, not reproduced.** One 117-second stall in the first heavy llama.cpp run (writing fell to 1.9 tok/s). The repeat (30 runs) and the MNN run had none. Likely a one-off; we guard against it (per-token watchdog) but do not claim it is common. | heavy sustained report |
 | Engines use too much private memory and get killed | **Partly.** llama.cpp holds about 1 GB private for a 0.94 GB model. MNN (mmap) and LiteRT-LM already keep weights file-backed. Kill behaviour could not be measured from `adb shell` (oom_score_adj -1000). | memory report |
 | Vendor GPU paths are unreliable on mid-range GPUs | **Confirmed for LiteRT-LM.** Its GPU backend hung with no error on the PowerVR GPU. An app cannot catch a hang that raises nothing. | comparison report |
@@ -47,10 +47,12 @@ before writing engine code."*
 
 ## 4. Gaps and honest limits
 
-- **Unplugged run:** Android restarts `adbd` on every USB plug or unplug and kills everything it started, so a test launched
-  from `adb shell` cannot survive the cable being pulled. The earlier claim that `setsid` fixed this was wrong; it was
-  verified against a PC-side disconnect, not a real unplug. An unplugged run needs Wi-Fi debugging, or our own app (Phase 2).
-  Until then, all sustained numbers are with the phone charging, which adds battery heat.
+- **Unplugged run: done, via Wi-Fi debugging.** `adb shell` processes die when `adbd` restarts on a USB event (and the earlier
+  `setsid` "fix" was wrong: it was verified against a PC-side disconnect, not a real unplug). The unplugged run was started
+  over Wi-Fi with the cable already out, so no USB event happened during it. It throttled too (prompt -7%, clock 2.05 to
+  1.85 GHz, thermal status 0), so throttling is not a charging artefact; charging adds 1-5 C of battery heat. One run,
+  started 1-3 C warmer than the plugged-in runs. Wi-Fi debugging on this phone is unstable, so routine unplugged tests
+  should run from our own app (Phase 2).
 - **No kill measurements:** processes started by `adb shell` are never killed by the low-memory killer. Real kill rates need an app.
 - **One device.** The gate asks about the G54; the market claim needs 4-6 GB devices as well.
 
