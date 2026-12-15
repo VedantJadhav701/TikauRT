@@ -1,0 +1,135 @@
+// mie_bench: prompt and generation speed, measured the way llama-bench does it so the numbers compare.
+//   mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--ref] [--csv]
+// pp: one batch of p random tokens into an empty context. tg: n single-token steps from an empty context.
+// Each test is repeated r times (after one untimed warm-up of each); mean and standard deviation are printed.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "mie/gguf.h"
+#include "mie/model.h"
+
+namespace {
+
+double now_s() {
+  using namespace std::chrono;
+  return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
+std::vector<int> parse_cpus(const char* s) {
+  std::vector<int> cpus;
+  for (const char* p = s; *p;) {
+    cpus.push_back(std::atoi(p));
+    while (*p && *p != ',') ++p;
+    if (*p == ',') ++p;
+  }
+  return cpus;
+}
+
+struct Stat {
+  double mean = 0, sd = 0;
+};
+Stat stat(const std::vector<double>& v) {
+  Stat s;
+  for (double x : v) s.mean += x;
+  s.mean /= static_cast<double>(v.size());
+  for (double x : v) s.sd += (x - s.mean) * (x - s.mean);
+  s.sd = v.size() > 1 ? std::sqrt(s.sd / static_cast<double>(v.size() - 1)) : 0.0;
+  return s;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::fprintf(stderr, "usage: mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--ref] [--csv]\n");
+    return 2;
+  }
+  int n_prompt = 512, n_gen = 128, reps = 3;
+  bool csv = false;
+  mie::SessionOptions opt;
+  for (int i = 2; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "-p" && i + 1 < argc) n_prompt = std::atoi(argv[++i]);
+    else if (a == "-n" && i + 1 < argc) n_gen = std::atoi(argv[++i]);
+    else if (a == "-r" && i + 1 < argc) reps = std::atoi(argv[++i]);
+    else if (a == "-t" && i + 1 < argc) opt.n_threads = std::atoi(argv[++i]);
+    else if (a == "--cpus" && i + 1 < argc) opt.cpus = parse_cpus(argv[++i]);
+    else if (a == "--ref") opt.fast = false;
+    else if (a == "--csv") csv = true;
+    else {
+      std::fprintf(stderr, "unknown option %s\n", a.c_str());
+      return 2;
+    }
+  }
+
+  std::string err;
+  mie::GGUFFile gguf;
+  mie::Model model;
+  if (!gguf.load(argv[1], &err) || !model.load(gguf, &err)) {
+    std::fprintf(stderr, "load failed: %s\n", err.c_str());
+    return 1;
+  }
+  const int64_t n_vocab = model.config().n_vocab;
+  mie::Session s;
+  if (!s.init(model, std::max(n_prompt, n_gen) + 1, &err, opt)) {
+    std::fprintf(stderr, "session: %s\n", err.c_str());
+    return 1;
+  }
+
+  uint32_t seed = 1234;
+  auto rnd_tok = [&]() {
+    seed = seed * 1664525u + 1013904223u;
+    return static_cast<int32_t>((seed >> 8) % static_cast<uint32_t>(n_vocab));
+  };
+  std::vector<float> logits;
+
+  auto run_pp = [&]() {
+    std::vector<int32_t> toks(static_cast<size_t>(n_prompt));
+    for (auto& t : toks) t = rnd_tok();
+    s.reset();
+    const double t0 = now_s();
+    if (!s.eval(toks.data(), n_prompt, false, &logits, &err)) return -1.0;
+    return n_prompt / (now_s() - t0);
+  };
+  auto run_tg = [&]() {
+    s.reset();
+    int32_t tok = rnd_tok();
+    const double t0 = now_s();
+    for (int i = 0; i < n_gen; ++i) {
+      if (!s.eval(&tok, 1, false, &logits, &err)) return -1.0;
+      tok = mie::argmax(logits.data(), n_vocab);
+    }
+    return n_gen / (now_s() - t0);
+  };
+
+  std::vector<double> pp, tg;
+  if (n_prompt > 0) {
+    run_pp();  // warm-up: page in the weights, spin up the threads
+    for (int r = 0; r < reps; ++r) pp.push_back(run_pp());
+  }
+  if (n_gen > 0) {
+    run_tg();
+    for (int r = 0; r < reps; ++r) tg.push_back(run_tg());
+  }
+  for (double x : pp)
+    if (x < 0) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }
+  for (double x : tg)
+    if (x < 0) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }
+
+  const int nth = opt.fast ? opt.n_threads : 1;
+  if (csv) {
+    std::printf("engine,isa,threads,test,tok_s,sd\n");
+    if (!pp.empty()) { Stat a = stat(pp); std::printf("mie,%s,%d,pp%d,%.3f,%.3f\n", s.isa_name(), nth, n_prompt, a.mean, a.sd); }
+    if (!tg.empty()) { Stat a = stat(tg); std::printf("mie,%s,%d,tg%d,%.3f,%.3f\n", s.isa_name(), nth, n_gen, a.mean, a.sd); }
+  } else {
+    std::printf("| model | isa | threads | test | t/s |\n|---|---|---|---|---|\n");
+    if (!pp.empty()) { Stat a = stat(pp); std::printf("| %s | %s | %d | pp%d | %.2f ± %.2f |\n", argv[1], s.isa_name(), nth, n_prompt, a.mean, a.sd); }
+    if (!tg.empty()) { Stat a = stat(tg); std::printf("| %s | %s | %d | tg%d | %.2f ± %.2f |\n", argv[1], s.isa_name(), nth, n_gen, a.mean, a.sd); }
+  }
+  return 0;
+}

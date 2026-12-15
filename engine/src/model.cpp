@@ -1,6 +1,13 @@
 #include "mie/model.h"
 
+#include "mie/kernels_fast.h"
+#include "mie/threadpool.h"
+
+#include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace mie {
@@ -106,13 +113,47 @@ bool Model::load(const GGUFFile& g, std::string* err) {
   return true;
 }
 
-bool Session::init(const Model& model, int64_t n_ctx, std::string* err) {
+struct Session::Fast {
+  std::unique_ptr<ThreadPool> pool;
+  fast::Isa isa = fast::Isa::Scalar;
+  fast::QuantAct qa;
+  std::vector<float> x, h, q, k, v, att, o, g, u, wbuf;
+  std::vector<float> rope_cos, rope_sin;  // [token][n_rot / 2]
+  std::vector<float> scores;              // [thread][n_ctx]
+  // MIE_PROFILE=1: seconds spent per stage, printed when the session is destroyed.
+  bool profile = false;
+  double t_stage[8] = {};
+};
+
+namespace {
+const char* const kStageNames[8] = {"quantize", "qkv", "attention", "attn_out", "ffn_gate_up", "ffn_down", "output", "other"};
+double prof_now() {
+  using namespace std::chrono;
+  return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+}  // namespace
+
+Session::Session() = default;
+Session::~Session() {
+  if (fast_ && fast_->profile) {
+    double total = 0;
+    for (double t : fast_->t_stage) total += t;
+    std::fprintf(stderr, "profile (%.3f s):", total);
+    for (int i = 0; i < 8; ++i) std::fprintf(stderr, " %s %.1f%%", kStageNames[i], total > 0 ? 100.0 * fast_->t_stage[i] / total : 0.0);
+    std::fprintf(stderr, "\n");
+  }
+}
+
+const char* Session::isa_name() const { return fast_ ? fast::isa_name(fast_->isa) : "reference"; }
+
+bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const SessionOptions& opt) {
   const ModelConfig& c = model.config();
   if (n_ctx <= 0) {
     *err = "n_ctx must be positive";
     return false;
   }
   model_ = &model;
+  opt_ = opt;
   n_ctx_ = n_ctx;
   n_past_ = 0;
   const size_t kv = static_cast<size_t>(c.n_layer * n_ctx * c.n_head_kv * c.head_dim);
@@ -122,12 +163,42 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err) {
   if (c.n_ff > widest) widest = c.n_ff;
   if (c.n_head * c.head_dim > widest) widest = c.n_head * c.head_dim;
   row_scratch_.assign(static_cast<size_t>(widest), 0.0f);
+  fast_.reset();
+  if (opt_.fast) {
+    fast_.reset(new Fast);
+    fast_->pool.reset(new ThreadPool(opt_.n_threads, opt_.cpus, opt_.pin_caller));
+    fast_->isa = fast::detect_isa();
+    fast_->scores.assign(static_cast<size_t>(fast_->pool->size() * n_ctx), 0.0f);
+    const char* p = std::getenv("MIE_PROFILE");
+    fast_->profile = p && p[0] == '1';
+  }
+  return true;
+}
+
+bool Session::embed(const int32_t* tokens, int64_t n, float* x, std::string* err) {
+  const Model& M = *model_;
+  const ModelConfig& c = M.config();
+  const size_t erb = M.tok_embd->row_bytes();
+  for (int64_t t = 0; t < n; ++t) {
+    const int32_t id = tokens[t];
+    if (id < 0 || id >= c.n_vocab) {
+      *err = "token id out of range: " + std::to_string(id);
+      return false;
+    }
+    const auto* row = static_cast<const uint8_t*>(M.tok_embd->data) + static_cast<size_t>(id) * erb;
+    if (!ref::dequantize_row(M.tok_embd->type, row, x + t * c.n_embd, c.n_embd)) {
+      *err = "unsupported embedding type";
+      return false;
+    }
+  }
   return true;
 }
 
 bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err) {
-  const Model& M = *model_;
-  const ModelConfig& c = M.config();
+  if (!model_) {
+    *err = "session not initialised";
+    return false;
+  }
   if (n <= 0) {
     *err = "no tokens";
     return false;
@@ -136,6 +207,13 @@ bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vecto
     *err = "context full: " + std::to_string(n_past_ + n) + " > " + std::to_string(n_ctx_);
     return false;
   }
+  return fast_ ? eval_fast(tokens, n, all_logits, logits, err) : eval_ref(tokens, n, all_logits, logits, err);
+}
+
+bool Session::eval_ref(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits,
+                       std::string* err) {
+  const Model& M = *model_;
+  const ModelConfig& c = M.config();
   const int64_t d = c.n_embd, hd = c.head_dim, nh = c.n_head, nkv = c.n_head_kv;
   const int64_t q_dim = nh * hd, kv_dim = nkv * hd, group = nh / nkv;
   float* scr = row_scratch_.data();
@@ -146,20 +224,7 @@ bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vecto
   std::vector<float> g(static_cast<size_t>(n * c.n_ff)), u(static_cast<size_t>(n * c.n_ff));
   std::vector<float> scores(static_cast<size_t>(n_past_ + n));
 
-  // Token embeddings.
-  const size_t erb = M.tok_embd->row_bytes();
-  for (int64_t t = 0; t < n; ++t) {
-    const int32_t id = tokens[t];
-    if (id < 0 || id >= c.n_vocab) {
-      *err = "token id out of range: " + std::to_string(id);
-      return false;
-    }
-    const auto* row = static_cast<const uint8_t*>(M.tok_embd->data) + static_cast<size_t>(id) * erb;
-    if (!ref::dequantize_row(M.tok_embd->type, row, x.data() + t * d, d)) {
-      *err = "unsupported embedding type";
-      return false;
-    }
-  }
+  if (!embed(tokens, n, x.data(), err)) return false;
 
   const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
   for (int64_t l = 0; l < c.n_layer; ++l) {
@@ -237,6 +302,204 @@ bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vecto
     *err = "unsupported output weight type";
     return false;
   }
+  n_past_ += n;
+  return true;
+}
+
+namespace {
+
+// Apply a precomputed rotation (cos/sin for each of n_rot/2 frequencies) to every head of x.
+void rope_apply(float* x, int64_t n_heads, int64_t head_dim, int64_t n_rot, const float* cs, const float* sn,
+                ref::RopeMode mode) {
+  const int64_t half = n_rot / 2;
+  for (int64_t hh = 0; hh < n_heads; ++hh) {
+    float* v = x + hh * head_dim;
+    for (int64_t i = 0; i < half; ++i) {
+      const int64_t a = mode == ref::RopeMode::Normal ? 2 * i : i;
+      const int64_t b = mode == ref::RopeMode::Normal ? 2 * i + 1 : i + half;
+      const float x0 = v[a], x1 = v[b];
+      v[a] = x0 * cs[i] - x1 * sn[i];
+      v[b] = x0 * sn[i] + x1 * cs[i];
+    }
+  }
+}
+
+// Dot product with four partial sums (fixed order, so results do not depend on the compiler).
+inline float dot4(const float* a, const float* b, int64_t n) {
+  float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+  int64_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    s0 = s0 + a[i] * b[i];
+    s1 = s1 + a[i + 1] * b[i + 1];
+    s2 = s2 + a[i + 2] * b[i + 2];
+    s3 = s3 + a[i + 3] * b[i + 3];
+  }
+  for (; i < n; ++i) s0 = s0 + a[i] * b[i];
+  return (s0 + s1) + (s2 + s3);
+}
+
+}  // namespace
+
+bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits,
+                        std::string* err) {
+  const Model& M = *model_;
+  const ModelConfig& c = M.config();
+  Fast& F = *fast_;
+  ThreadPool& pool = *F.pool;
+  const int64_t d = c.n_embd, hd = c.head_dim, nh = c.n_head, nkv = c.n_head_kv, ff = c.n_ff;
+  const int64_t q_dim = nh * hd, kv_dim = nkv * hd, group = nh / nkv, half = c.n_rot / 2;
+  float* scr = row_scratch_.data();
+
+  auto sized = [](std::vector<float>& b, int64_t count) {
+    if (b.size() < static_cast<size_t>(count)) b.resize(static_cast<size_t>(count));
+    return b.data();
+  };
+  float* x = sized(F.x, n * d);
+  float* h = sized(F.h, n * d);
+  float* q = sized(F.q, n * q_dim);
+  float* k = sized(F.k, n * kv_dim);
+  float* v = sized(F.v, n * kv_dim);
+  float* att = sized(F.att, n * q_dim);
+  float* o = sized(F.o, n * d);
+  float* g = sized(F.g, n * ff);
+  float* u = sized(F.u, n * ff);
+  float* wbuf = sized(F.wbuf, std::max(d, q_dim));
+  float* rc = sized(F.rope_cos, n * half);
+  float* rs = sized(F.rope_sin, n * half);
+
+  // Quantize the activations once, then run every matmul that reads them. Weight types without a quantized
+  // kernel fall back to the reference matmul.
+  auto quantize = [&](const float* X, int64_t n_in) { fast::quantize_act(X, n, n_in, &F.qa, F.isa); };
+  auto mm = [&](const Tensor& W, const float* X, float* Y) {
+    if (fast::matmul(W, F.qa, Y, pool, F.isa)) return true;
+    return ref::matmul(W, X, Y, n, scr);
+  };
+
+  if (!embed(tokens, n, x, err)) return false;
+  double tm = F.profile ? prof_now() : 0.0;
+  auto mark = [&](int s) {
+    if (!F.profile) return;
+    const double t = prof_now();
+    F.t_stage[s] += t - tm;
+    tm = t;
+  };
+
+  // Rotation angles depend only on the position: compute them once per token, not per layer and head.
+  for (int64_t t = 0; t < n; ++t) {
+    const int64_t pos = n_past_ + t;
+    for (int64_t i = 0; i < half; ++i) {
+      const double freq = std::pow(static_cast<double>(c.rope_theta), -2.0 * i / static_cast<double>(c.n_rot));
+      const double angle = static_cast<double>(pos) * freq;
+      rc[t * half + i] = static_cast<float>(std::cos(angle));
+      rs[t * half + i] = static_cast<float>(std::sin(angle));
+    }
+  }
+
+  const float scale = 1.0f / std::sqrt(static_cast<float>(hd));
+  for (int64_t l = 0; l < c.n_layer; ++l) {
+    const LayerWeights& L = M.layers[static_cast<size_t>(l)];
+    bool ok = norm_rows(x, *L.attn_norm, h, n, d, c.rms_eps, wbuf);
+    mark(7);
+    if (ok) quantize(h, d);
+    mark(0);
+    ok = ok && mm(*L.wq, h, q) && add_bias(L.bq, q, n, q_dim, wbuf);
+    ok = ok && mm(*L.wk, h, k) && add_bias(L.bk, k, n, kv_dim, wbuf);
+    ok = ok && mm(*L.wv, h, v) && add_bias(L.bv, v, n, kv_dim, wbuf);
+    mark(1);
+    if (!ok) {
+      *err = "unsupported weight type in attention of layer " + std::to_string(l);
+      return false;
+    }
+
+    float* kc = k_cache_.data() + static_cast<size_t>(l * n_ctx_ * kv_dim);
+    float* vc = v_cache_.data() + static_cast<size_t>(l * n_ctx_ * kv_dim);
+    for (int64_t t = 0; t < n; ++t) {
+      const int64_t pos = n_past_ + t;
+      rope_apply(q + t * q_dim, nh, hd, c.n_rot, rc + t * half, rs + t * half, c.rope_mode);
+      rope_apply(k + t * kv_dim, nkv, hd, c.n_rot, rc + t * half, rs + t * half, c.rope_mode);
+      std::memcpy(kc + pos * kv_dim, k + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
+      std::memcpy(vc + pos * kv_dim, v + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
+    }
+
+    mark(7);
+    // Causal attention, (token, head) pairs split across threads.
+    const int64_t n_pairs = n * nh;
+    pool.run([&](int tid, int nth) {
+      float* scores = F.scores.data() + static_cast<size_t>(tid) * static_cast<size_t>(n_ctx_);
+      for (int64_t pr = n_pairs * tid / nth; pr < n_pairs * (tid + 1) / nth; ++pr) {
+        const int64_t t = pr / nh, hh = pr % nh, kh = hh / group;
+        const int64_t n_kv_pos = n_past_ + t + 1;
+        const float* qv = q + t * q_dim + hh * hd;
+        float mx = -INFINITY;
+        for (int64_t p = 0; p < n_kv_pos; ++p) {
+          scores[p] = dot4(qv, kc + p * kv_dim + kh * hd, hd) * scale;
+          mx = std::max(mx, scores[p]);
+        }
+        float sum = 0.0f;
+        for (int64_t p = 0; p < n_kv_pos; ++p) {
+          scores[p] = std::exp(scores[p] - mx);
+          sum = sum + scores[p];
+        }
+        const float inv = 1.0f / sum;
+        float* out = att + t * q_dim + hh * hd;
+        for (int64_t i = 0; i < hd; ++i) out[i] = 0.0f;
+        for (int64_t p = 0; p < n_kv_pos; ++p) {
+          const float w = scores[p] * inv;
+          const float* vv = vc + p * kv_dim + kh * hd;
+          for (int64_t i = 0; i < hd; ++i) out[i] = out[i] + w * vv[i];
+        }
+      }
+    });
+
+    mark(2);
+    quantize(att, q_dim);
+    mark(0);
+    if (!mm(*L.wo, att, o)) {
+      *err = "unsupported attn_output type";
+      return false;
+    }
+    mark(3);
+    for (int64_t i = 0; i < n * d; ++i) x[i] += o[i];
+
+    // SwiGLU feed-forward.
+    ok = norm_rows(x, *L.ffn_norm, h, n, d, c.rms_eps, wbuf);
+    mark(7);
+    if (ok) quantize(h, d);
+    mark(0);
+    ok = ok && mm(*L.ffn_gate, h, g) && mm(*L.ffn_up, h, u);
+    mark(4);
+    if (!ok) {
+      *err = "unsupported FFN weight type in layer " + std::to_string(l);
+      return false;
+    }
+    ref::swiglu(g, u, g, n * ff);
+    mark(7);
+    quantize(g, ff);
+    mark(0);
+    if (!mm(*L.ffn_down, g, o)) {
+      *err = "unsupported ffn_down type";
+      return false;
+    }
+    mark(5);
+    for (int64_t i = 0; i < n * d; ++i) x[i] += o[i];
+  }
+
+  // Final norm and output projection (all rows, or just the last).
+  const int64_t first = all_logits ? 0 : n - 1;
+  const int64_t rows = n - first;
+  if (!norm_rows(x + first * d, *M.output_norm, h, rows, d, c.rms_eps, wbuf)) {
+    *err = "unsupported output_norm type";
+    return false;
+  }
+  logits->assign(static_cast<size_t>(rows * c.n_vocab), 0.0f);
+  mark(7);
+  fast::quantize_act(h, rows, d, &F.qa, F.isa);
+  if (!fast::matmul(*M.output, F.qa, logits->data(), pool, F.isa) &&
+      !ref::matmul(*M.output, h, logits->data(), rows, scr)) {
+    *err = "unsupported output weight type";
+    return false;
+  }
+  mark(6);
   n_past_ += n;
   return true;
 }

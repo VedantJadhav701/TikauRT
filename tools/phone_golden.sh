@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 1 gate on the phone: run the unit tests and greedy generation with the reference engine on
+# Phase 1 gate on the phone: run the unit tests and greedy generation (reference and fast paths) on
 # the device, and require the generated token ids to be identical to the desktop build's.
 #   tools/phone_golden.sh <model.gguf in models/> [n_new=32]
 # Needs: desktop build (tools/build_desktop.sh) and Android build (tools/build_android.sh).
@@ -35,14 +35,20 @@ echo "== unit tests on the phone"
 "$ADB" shell "cd $PHONE_DIR && ./mie_tests ." | tr -d '\r' | tail -1
 
 fail=0
+# Both paths: the reference path, and the fast path (scalar on the desktop, NEON dotprod with 2 pinned threads on
+# the phone). The fast kernels are bit-identical across the two, so the generated ids must match exactly.
+for mode in ref fast; do
+  if [ $mode = ref ]; then dflags="--ref"; pflags="--ref"; else dflags=""; pflags="-t 2 --cpus 6,7"; fi
+  echo "== $mode path"
 for p in "${PROMPTS[@]}"; do
-  want=$(desktop_run generate "$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$REPO_ROOT/models/$MODEL")" | tr -d '\r')" "$p" "$N_NEW" | tr -d '\r' | grep '^out_ids:')
-  phone=$("$ADB" shell "cd $PHONE_DIR && ./mie_run generate $MODEL '$p' $N_NEW" | tr -d '\r')
+  want=$(desktop_run generate $dflags "$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$REPO_ROOT/models/$MODEL")" | tr -d '\r')" "$p" "$N_NEW" | tr -d '\r' | grep '^out_ids:')
+  phone=$("$ADB" shell "cd $PHONE_DIR && ./mie_run generate $pflags $MODEL '$p' $N_NEW" | tr -d '\r')
   got=$(echo "$phone" | grep '^out_ids:')
-  speed=$(echo "$phone" | grep '^prefill:')
+  speed=$(echo "$phone" | grep 'prefill:')
   if [ "$want" = "$got" ]; then echo "OK   ${p:0:45}"; else echo "FAIL ${p:0:45}"; echo "  desktop $want"; echo "  phone   $got"; fail=1; fi
   echo "     $(echo "$phone" | grep '^text:' | cut -c1-110)"
   echo "     phone $speed"
+done
 done
 [ $fail -eq 0 ] && echo "== RESULT: PASS (phone output identical to desktop)" || echo "== RESULT: FAIL"
 exit $fail

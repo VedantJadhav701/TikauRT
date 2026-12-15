@@ -12,8 +12,10 @@ endif()
 option(MIE_BUILD_TESTS "Build unit tests" ON)
 
 # Never use -ffast-math: the fp16 conversion and softmax rely on IEEE behaviour.
+# -ffp-contract=off: no fused multiply-add, so the scalar and NEON fast kernels (and desktop and phone)
+# produce bit-identical results.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+  add_compile_options(-Wall -Wextra -Wno-unused-parameter -ffp-contract=off)
 endif()
 
 if(ANDROID)
@@ -21,16 +23,29 @@ if(ANDROID)
   add_link_options(-Wl,-z,max-page-size=16384)
 endif()
 
+find_package(Threads REQUIRED)
+
 add_library(mie STATIC
   engine/src/tensor.cpp
   engine/src/arena.cpp
   engine/src/mapped_file.cpp
   engine/src/gguf.cpp
   engine/src/kernels_ref.cpp
+  engine/src/kernels_fast.cpp
+  engine/src/threadpool.cpp
   engine/src/tokenizer.cpp
   engine/src/model.cpp
 )
 target_include_directories(mie PUBLIC engine/include)
+target_link_libraries(mie PUBLIC Threads::Threads)
+
+# arm64: NEON dotprod kernels in their own file, compiled for ARMv8.2+dotprod and only called when the CPU
+# reports ASIMDDP at run time; everything else stays baseline ARMv8.0.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR ANDROID_ABI STREQUAL "arm64-v8a")
+  target_sources(mie PRIVATE engine/src/kernels_neon.cpp)
+  set_source_files_properties(engine/src/kernels_neon.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+dotprod+fp16")
+  target_compile_definitions(mie PRIVATE MIE_HAVE_NEON_DOTPROD=1)
+endif()
 
 add_executable(mie_inspect tools/inspect.cpp)
 target_link_libraries(mie_inspect PRIVATE mie)
@@ -38,7 +53,9 @@ target_link_libraries(mie_inspect PRIVATE mie)
 add_executable(mie_run tools/run.cpp)
 target_link_libraries(mie_run PRIVATE mie)
 
-find_package(Threads REQUIRED)
+add_executable(mie_bench tools/bench.cpp)
+target_link_libraries(mie_bench PRIVATE mie)
+
 add_executable(mie_bandwidth tools/bandwidth.cpp)
 target_link_libraries(mie_bandwidth PRIVATE Threads::Threads)
 

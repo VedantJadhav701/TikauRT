@@ -1,4 +1,5 @@
 // Self-contained unit tests (no external framework, so they also run on the phone via adb).
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -8,7 +9,9 @@
 
 #include "mie/arena.h"
 #include "mie/gguf.h"
+#include "mie/kernels_fast.h"
 #include "mie/kernels_ref.h"
+#include "mie/threadpool.h"
 #include "mie/tensor.h"
 #include "mie/tokenizer.h"
 
@@ -490,6 +493,130 @@ static void test_pretokenize() {
   CHECK(split_is("", P::GPT2, {}));
 }
 
+// ---- fast kernels -------------------------------------------------------------------------------------------
+
+// Random but valid weight rows: random bytes, with every fp16 scale/offset field replaced by a sane value.
+static std::vector<uint8_t> make_weights(DType t, int64_t n_in, int64_t n_out, Rng& r) {
+  const size_t rb = row_size(t, n_in);
+  std::vector<uint8_t> w(rb * static_cast<size_t>(n_out));
+  for (auto& b : w) b = static_cast<uint8_t>(static_cast<int>((r.next() + 1.0f) * 128.0f) & 0xFF);
+  auto put = [&](size_t off, float v) {
+    const uint16_t h = ref::fp32_to_fp16(v);
+    std::memcpy(&w[off], &h, 2);
+  };
+  const TypeTraits& tt = type_traits(t);
+  const int64_t nblk = n_in / tt.block_size;
+  for (int64_t o = 0; o < n_out; ++o) {
+    for (int64_t b = 0; b < nblk; ++b) {
+      const size_t base = static_cast<size_t>(o) * rb + static_cast<size_t>(b) * tt.type_size;
+      switch (t) {
+        case DType::Q8_0: case DType::Q4_0: case DType::Q5_0: put(base, 0.02f * r.next()); break;
+        case DType::Q4_1: case DType::Q5_1: case DType::Q4_K: case DType::Q5_K:
+          put(base, 0.02f * r.next());
+          put(base + 2, 0.02f * r.next());
+          break;
+        case DType::Q6_K: put(base + 208, 0.02f * r.next()); break;
+        default: break;
+      }
+    }
+  }
+  return w;
+}
+
+static void test_fast_kernels() {
+  using namespace mie::fast;
+  const DType types[] = {DType::Q8_0, DType::Q4_0, DType::Q4_1, DType::Q5_0, DType::Q5_1,
+                         DType::Q4_K, DType::Q5_K, DType::Q6_K};
+  const int64_t n_in = 512, n_out = 13;  // 13 rows: three groups of 4 and a tail row
+  const Isa best = detect_isa();
+  Rng r;
+  for (DType t : types) {
+    std::vector<uint8_t> wb = make_weights(t, n_in, n_out, r);
+    Tensor W;
+    W.type = t;
+    W.n_dims = 2;
+    W.ne[0] = n_in;
+    W.ne[1] = n_out;
+    W.data = wb.data();
+    for (int64_t n_tok : {1, 3, 21}) {  // 21 tokens: a full 16-token tile and a partial one
+      std::vector<float> X(static_cast<size_t>(n_tok * n_in));
+      for (auto& v : X) v = r.next();
+      QuantAct qa;
+      quantize_act(X.data(), n_tok, n_in, &qa, Isa::Scalar);
+
+      // Expected: dequantized weights times dequantized activations, in double.
+      std::vector<float> wrow(static_cast<size_t>(n_in));
+      std::vector<float> Ys(static_cast<size_t>(n_tok * n_out));
+      matmul_rows(W, qa, Ys.data(), 0, n_out, Isa::Scalar);
+      double max_err = 0.0, max_ref = 0.0;
+      for (int64_t o = 0; o < n_out; ++o) {
+        CHECK(ref::dequantize_row(t, wb.data() + static_cast<size_t>(o) * W.row_bytes(), wrow.data(), n_in));
+        for (int64_t k = 0; k < n_tok; ++k) {
+          double acc = 0.0;
+          for (int64_t i = 0; i < n_in; ++i)
+            acc += static_cast<double>(wrow[i]) * qa.q[static_cast<size_t>(k * n_in + i)] * qa.d[static_cast<size_t>(k * (n_in / 32) + i / 32)];
+          max_err = std::max(max_err, std::fabs(acc - Ys[static_cast<size_t>(k * n_out + o)]));
+          max_ref = std::max(max_ref, std::fabs(acc));
+        }
+      }
+      if (!(max_err <= 1e-5 * std::max(1.0, max_ref)))
+        std::printf("  %s n_tok=%lld: max err %.3g (max |y| %.3g)\n", type_traits(t).name, static_cast<long long>(n_tok), max_err, max_ref);
+      CHECK(max_err <= 1e-5 * std::max(1.0, max_ref));
+
+      if (best != Isa::Scalar) {
+        // The NEON kernels must match the scalar ones bit for bit, including activation quantization.
+        QuantAct qn;
+        quantize_act(X.data(), n_tok, n_in, &qn, best);
+        CHECK(qn.q == qa.q && qn.d == qa.d && qn.sx == qa.sx);
+        std::vector<float> Yn(Ys.size());
+        matmul_rows(W, qa, Yn.data(), 0, n_out, best);
+        CHECK(std::memcmp(Yn.data(), Ys.data(), Ys.size() * sizeof(float)) == 0);
+        // Row ranges that do not start on a group of 4 (as a thread split can produce).
+        std::vector<float> Yp(Ys.size(), 0.0f);
+        matmul_rows(W, qa, Yp.data(), 0, 5, best);
+        matmul_rows(W, qa, Yp.data(), 5, n_out, best);
+        CHECK(std::memcmp(Yp.data(), Ys.data(), Ys.size() * sizeof(float)) == 0);
+      }
+    }
+  }
+  std::printf("  fast kernels: %s\n", isa_name(best));
+
+  // Threaded matmul must equal the single-threaded result exactly.
+  std::vector<uint8_t> wb = make_weights(DType::Q4_0, 256, 37, r);
+  Tensor W;
+  W.type = DType::Q4_0;
+  W.n_dims = 2;
+  W.ne[0] = 256;
+  W.ne[1] = 37;
+  W.data = wb.data();
+  std::vector<float> X(2 * 256);
+  for (auto& v : X) v = r.next();
+  QuantAct qa;
+  quantize_act(X.data(), 2, 256, &qa, best);
+  std::vector<float> y1(2 * 37), y3(2 * 37);
+  ThreadPool p1(1), p3(3);
+  CHECK(matmul(W, qa, y1.data(), p1, best));
+  CHECK(matmul(W, qa, y3.data(), p3, best));
+  CHECK(std::memcmp(y1.data(), y3.data(), y1.size() * sizeof(float)) == 0);
+  CHECK(!supported(DType::F32) && !supported(DType::Q2_K));
+}
+
+static void test_threadpool() {
+  for (int n : {1, 2, 4}) {
+    ThreadPool pool(n);
+    CHECK(pool.size() == n);
+    std::vector<int> hits(static_cast<size_t>(n), 0);
+    for (int rep = 0; rep < 200; ++rep)  // many short jobs, as in decode
+      pool.run([&](int tid, int nth) {
+        if (nth == n) hits[static_cast<size_t>(tid)]++;
+      });
+    bool all = true;
+    for (int h : hits) all = all && h == 200;
+    CHECK(all);
+  }
+}
+
+
 int main(int argc, char** argv) {
   const std::string dir = argc > 1 ? argv[1] : ".";
   struct {
@@ -499,6 +626,7 @@ int main(int argc, char** argv) {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
       {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
       {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
+      {"threadpool", test_threadpool},   {"fast_kernels", test_fast_kernels},
   };
   for (auto& t : tests) {
     const int before = g_failures;

@@ -1,0 +1,59 @@
+#pragma once
+// Fast quantized matmul: weights stay in their GGUF block format (read straight from the memory-mapped file,
+// never copied), activations are quantized to 8 bits in blocks of 32, and the inner products are integer.
+//
+// Determinism contract: the portable (Scalar) and the NEON dotprod (NeonDotprod) implementations return
+// bit-identical results. Integer block sums are exact, and the float steps are done in the same order with
+// no fused multiply-add (the build uses -ffp-contract=off). That keeps "phone output == desktop output" a
+// valid test for the fast path, as it is for the reference path.
+//
+// Per 32-element block, every weight format is reduced to: int8 q[32], integer multipliers m0 (elements
+// 0-15) and m1 (16-31), a float scale d and an optional float offset m. The integer products are summed
+// into 4 lanes the way NEON sdot does it: lane i covers elements 4i..4i+3 and 16+4i..16+4i+3, so
+//     lane[i] = m0 * dot(q[4i:4i+4], xq[4i:4i+4]) + m1 * dot(q[16+4i:16+4i+4], xq[16+4i:16+4i+4])
+// Each row keeps 4 float lane accumulators, acc[i] = acc[i] + float(lane[i]) * (d * dx), plus one offset
+// accumulator off = off + m * sx, where dx is the activation block scale and sx = dx * sum(xq).
+// The result is ((acc[0] + acc[1]) + (acc[2] + acc[3])) + off.
+#include <cstdint>
+#include <vector>
+
+#include "mie/tensor.h"
+#include "mie/threadpool.h"
+
+namespace mie {
+namespace fast {
+
+enum class Isa { Scalar, NeonDotprod };
+
+// Best implementation available on this CPU.
+Isa detect_isa();
+const char* isa_name(Isa isa);
+
+// Activations quantized to int8, blocks of 32 along n_in, one float scale per block.
+struct QuantAct {
+  int64_t n_in = 0;
+  int64_t n_tok = 0;
+  std::vector<int8_t> q;  // [n_tok][n_in]
+  std::vector<float> d;   // [n_tok][n_in / 32]   block scale
+  std::vector<float> sx;  // [n_tok][n_in / 32]   d * sum(q), used by formats with an offset
+};
+
+// Weight types the quantized matmul handles (n_in must also be a multiple of 32, or of 256 for K-quants).
+bool supported(DType t);
+
+// X is [n_tok][n_in] float, n_in % 32 == 0.
+void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa);
+
+// Y[t][o] = sum_i W[o][i] * X[t][i], for rows o in [o0, o1). Y is [n_tok][W.ne[1]].
+void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1, Isa isa);
+
+// The whole matmul, rows split across the pool. Returns false if W's type is not supported.
+bool matmul(const Tensor& W, const QuantAct& X, float* Y, ThreadPool& pool, Isa isa);
+
+// Rows per thread are rounded to this, so each thread works on whole row groups.
+constexpr int64_t kRowGroup = 4;
+// Tokens processed per pass over the weights during prefill.
+constexpr int64_t kTokTile = 16;
+
+}  // namespace fast
+}  // namespace mie

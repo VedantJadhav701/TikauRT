@@ -19,7 +19,7 @@ A C++17 engine for running small language models offline on budget and mid-range
 | Reference kernels: matmul, RMSNorm, RoPE (normal + NeoX), SiLU/SwiGLU, softmax | done, tested |
 | Byte-level BPE tokenizer (GPT-2, SmolLM, Qwen2 pre-tokenizers, special tokens) | done; 17/17 tricky strings identical to HF for SmolLM2 and Qwen2.5 |
 | Llama / Qwen2 forward pass with GQA and KV cache | done; vs an FP64 HF reference: SmolLM2 max logits error 3.4e-5, Qwen2.5-0.5B (Q4_K_M) 4.5e-5; also 5.3e-5 vs HF on SmolLM2's original FP32 weights; greedy output identical; phone output identical to desktop (SmolLM2, Qwen2.5-0.5B, Qwen2.5-1.5B) |
-| Fast NEON / dotprod kernels | Phase 2 (reference path decodes at ~4 tok/s on the phone) |
+| Fast path: int8 activations, NEON dotprod kernels for Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q4_K/Q5_K/Q6_K, thread pool | in progress (Phase 2). Bit-identical to the portable kernels; phone output = desktop output. G54, 2 threads: Qwen2.5-1.5B Q4_0 6.4 tok/s decode (llama.cpp 9.7-10.3), SmolLM2 ~54 tok/s |
 
 ## Checks
 

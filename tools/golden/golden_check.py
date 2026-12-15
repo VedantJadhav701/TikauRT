@@ -166,7 +166,7 @@ def main():
         ref = model(torch.tensor([ids])).logits[0].float().numpy()
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, "logits.f32")
-        run([args.mie, "logits", args.gguf, out] + [str(i) for i in ids])
+        run([args.mie, "--ref", "logits", args.gguf, out] + [str(i) for i in ids])
         got = np.fromfile(out, dtype=np.float32).reshape(len(ids), -1)
     if got.shape != ref.shape:
         print(f"  shape mismatch: hf {ref.shape} mie {got.shape}")
@@ -189,7 +189,7 @@ def main():
             gen = model.generate(torch.tensor([ids]), max_new_tokens=args.n_new, do_sample=False,
                                  eos_token_id=tok.eos_token_id, pad_token_id=tok.eos_token_id)
         want = gen[0, len(ids):].tolist()
-        lines = run([args.mie, "generate", args.gguf, escape(p), str(args.n_new)]).splitlines()
+        lines = run([args.mie, "--ref", "generate", args.gguf, escape(p), str(args.n_new)]).splitlines()
         got = [int(x) for x in next(l for l in lines if l.startswith("out_ids:")).split()[1:]]
         match = got == want
         ok &= match
