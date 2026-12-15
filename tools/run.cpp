@@ -1,6 +1,7 @@
 // mie_run: drive the engine from the command line.
 //   options (anywhere): --ref (reference FP32 path, as used by the golden checks; default is the fast path)
 //                       -t N (threads, default 1)   --cpus 6,7 (pin threads to these CPUs)
+//                       --adapt (follow the fastest allowed cores, at most N threads; see cpu_governor.h)
 //   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
 //   mie_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
 //   mie_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
@@ -70,6 +71,7 @@ int main(int argc_in, char** argv_in) {
     if (a == "--ref") opt.fast = false;
     else if ((a == "-t" || a == "--threads") && i + 1 < argc_in) opt.n_threads = std::atoi(argv_in[++i]);
     else if (a == "--cpus" && i + 1 < argc_in) { opt.cpus = parse_cpus(argv_in[++i]); opt.pin_caller = true; }
+    else if (a == "--adapt") opt.adapt_cpus = true;
     else pos.push_back(argv_in[i]);
   }
   const int argc = static_cast<int>(pos.size());
@@ -255,6 +257,7 @@ int main(int argc_in, char** argv_in) {
     std::printf("\nout_ids:");
     for (int32_t id : out) std::printf(" %d", id);
     std::printf("\ntext: %s\n", tok.decode(out).c_str());
+    if (!s.cpu_plan().empty()) std::printf("[cpu plan: %s, %d plan(s)] ", s.cpu_plan().c_str(), s.cpu_replans());
     std::printf("[%s, %d thread(s)] ", s.isa_name(), opt.fast ? opt.n_threads : 1);
     std::printf("prefill: %zu tokens in %.2f s (%.2f tok/s) | decode: %zu tokens in %.2f s (%.2f tok/s)\n",
                 prompt.size(), t1 - t0, static_cast<double>(prompt.size()) / (t1 - t0), out.size(), t2 - t1,

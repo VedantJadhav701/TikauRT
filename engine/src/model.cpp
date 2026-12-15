@@ -3,6 +3,7 @@
 #include "mie/kernels_fast.h"
 #include "mie/pack.h"
 #include "mie/threadpool.h"
+#include "mie/cpu_governor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -183,6 +184,7 @@ bool Model::load(const GGUFFile& g, std::string* err) {
 
 struct Session::Fast {
   std::unique_ptr<ThreadPool> pool;
+  std::unique_ptr<CpuGovernor> gov;
   fast::Isa isa = fast::Isa::Scalar;
   fast::QuantAct qa;
   std::vector<float> x, h, q, k, v, att, o, g, u, wbuf;
@@ -217,6 +219,8 @@ Session::~Session() {
 }
 
 const char* Session::isa_name() const { return fast_ ? fast::isa_name(fast_->isa) : "reference"; }
+std::string Session::cpu_plan() const { return fast_ && fast_->gov ? fast_->gov->describe() : std::string(); }
+int Session::cpu_replans() const { return fast_ && fast_->gov ? fast_->gov->replans() : 0; }
 
 bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const SessionOptions& opt) {
   const ModelConfig& c = model.config();
@@ -238,7 +242,12 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
   fast_.reset();
   if (opt_.fast) {
     fast_.reset(new Fast);
-    fast_->pool.reset(new ThreadPool(opt_.n_threads, opt_.cpus, opt_.pin_caller));
+    if (opt_.adapt_cpus) {
+      fast_->pool.reset(new ThreadPool(opt_.n_threads));
+      fast_->gov.reset(new CpuGovernor(opt_.n_threads));
+    } else {
+      fast_->pool.reset(new ThreadPool(opt_.n_threads, opt_.cpus, opt_.pin_caller));
+    }
     fast_->isa = fast::detect_isa();
     fast_->scores.assign(static_cast<size_t>(fast_->pool->size() * kAttnTile * (c.n_head / c.n_head_kv) * n_ctx), 0.0f);
     const char* p = std::getenv("MIE_PROFILE");
@@ -279,6 +288,7 @@ bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vecto
     *err = "context full: " + std::to_string(n_past_ + n) + " > " + std::to_string(n_ctx_);
     return false;
   }
+  if (fast_ && fast_->gov) fast_->gov->check(*fast_->pool);
   return fast_ ? eval_fast(tokens, n, all_logits, logits, err) : eval_ref(tokens, n, all_logits, logits, err);
 }
 

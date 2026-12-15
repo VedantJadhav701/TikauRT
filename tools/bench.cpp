@@ -1,5 +1,5 @@
 // mie_bench: prompt and generation speed, measured the way llama-bench does it so the numbers compare.
-//   mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--ref] [--csv]
+//   mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--ref] [--csv]
 // pp: one batch of p random tokens into an empty context. tg: n single-token steps from an empty context.
 // Each test is repeated r times (after one untimed warm-up of each); mean and standard deviation are printed.
 #include <algorithm>
@@ -46,7 +46,7 @@ Stat stat(const std::vector<double>& v) {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::fprintf(stderr, "usage: mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--ref] [--csv]\n");
+    std::fprintf(stderr, "usage: mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--ref] [--csv]\n");
     return 2;
   }
   int n_prompt = 512, n_gen = 128, reps = 3;
@@ -59,6 +59,7 @@ int main(int argc, char** argv) {
     else if (a == "-r" && i + 1 < argc) reps = std::atoi(argv[++i]);
     else if (a == "-t" && i + 1 < argc) opt.n_threads = std::atoi(argv[++i]);
     else if (a == "--cpus" && i + 1 < argc) { opt.cpus = parse_cpus(argv[++i]); opt.pin_caller = true; }
+    else if (a == "--adapt") opt.adapt_cpus = true;
     else if (a == "--ref") opt.fast = false;
     else if (a == "--csv") csv = true;
     else {
@@ -122,6 +123,7 @@ int main(int argc, char** argv) {
     if (x < 0) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }
 
   const int nth = opt.fast ? opt.n_threads : 1;
+  if (!s.cpu_plan().empty()) std::fprintf(stderr, "cpu plan: %s (%d plan(s))\n", s.cpu_plan().c_str(), s.cpu_replans());
   if (csv) {
     std::printf("engine,isa,threads,test,tok_s,sd\n");
     if (!pp.empty()) { Stat a = stat(pp); std::printf("mie,%s,%d,pp%d,%.3f,%.3f\n", s.isa_name(), nth, n_prompt, a.mean, a.sd); }

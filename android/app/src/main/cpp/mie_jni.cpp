@@ -85,7 +85,7 @@ bool has_token(const mie::Tokenizer& tok, const std::string& text) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL Java_dev_mie_testapp_Engine_load(JNIEnv* env, jclass, jstring jpath, jint threads,
-                                                       jintArray jcpus, jint n_ctx) {
+                                                       jintArray jcpus, jint n_ctx, jboolean adapt) {
   auto h = std::make_unique<Handle>();
   h->path = to_std(env, jpath);
   std::string err;
@@ -94,7 +94,8 @@ JNIEXPORT jlong JNICALL Java_dev_mie_testapp_Engine_load(JNIEnv* env, jclass, js
     return 0;
   }
   h->opt.n_threads = threads > 0 ? threads : 1;
-  if (jcpus) {
+  h->opt.adapt_cpus = adapt;
+  if (jcpus && !adapt) {
     const jsize n = env->GetArrayLength(jcpus);
     std::vector<jint> c(static_cast<size_t>(n));
     env->GetIntArrayRegion(jcpus, 0, n, c.data());
@@ -124,8 +125,20 @@ JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_info(JNIEnv* env, jclass, 
     s += " on cpu";
     for (size_t i = 0; i < h->opt.cpus.size(); ++i) s += (i ? "," : "") + std::to_string(h->opt.cpus[i]);
   }
+  if (h->opt.adapt_cpus) s += ", following the fast cores";
   s += " | ctx " + std::to_string(h->session.n_ctx());
   return env->NewStringUTF(s.c_str());
+}
+
+// The CPU governor's current plan and how many plans it has made ("" without adapt_cpus).
+JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_cpuPlan(JNIEnv* env, jclass, jlong jh) {
+  Handle* h = H(jh);
+  const std::string p = h->session.cpu_plan();
+  return env->NewStringUTF(p.empty() ? "" : (p + " | plans " + std::to_string(h->session.cpu_replans())).c_str());
+}
+
+JNIEXPORT jint JNICALL Java_dev_mie_testapp_Engine_cpuReplans(JNIEnv*, jclass, jlong jh) {
+  return H(jh)->session.cpu_replans();
 }
 
 // The user's message wrapped in the model's chat format (picked by which turn markers its vocabulary has).

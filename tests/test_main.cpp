@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "mie/arena.h"
+#include "mie/cpu_governor.h"
 #include "mie/gguf.h"
 #include "mie/kernels_fast.h"
 #include "mie/kernels_ref.h"
@@ -734,6 +735,66 @@ static void test_threadpool() {
   }
 }
 
+// set_active between runs: each run reaches exactly threads 0..active-1, once each, with nth == active. Switching
+// often (as the governor may) must never lose a job or hang.
+static void test_threadpool_active() {
+  ThreadPool pool(4);
+  const int pattern[] = {4, 1, 2, 4, 3, 1, 4, 2, 2, 3};
+  bool ok = true;
+  for (int rep = 0; rep < 300; ++rep) {
+    const int na = pattern[rep % 10];
+    pool.set_active(na);
+    ok = ok && pool.active() == na;
+    std::vector<int> hits(4, 0);
+    int bad_nth = 0;
+    for (int j = 0; j < 5; ++j)
+      pool.run([&](int tid, int nth) {
+        hits[static_cast<size_t>(tid)]++;
+        if (nth != na) bad_nth++;
+      });
+    for (int t = 0; t < 4; ++t) ok = ok && hits[static_cast<size_t>(t)] == (t < na ? 5 : 0);
+    ok = ok && bad_nth == 0;
+  }
+  CHECK(ok);
+  pool.set_active(0);  // clamped
+  CHECK(pool.active() == 1);
+  pool.set_active(9);
+  CHECK(pool.active() == 4);
+}
+
+static void test_cpu_plan() {
+  // Moto G54 (Dimensity 7020): cpu0-5 A55 (capacity 1024 * 2.0/2.2 * A55/A78 ~ 400), cpu6-7 A78 (1024).
+  std::vector<CpuCore> g54;
+  for (int i = 0; i < 6; ++i) g54.push_back({i, 400});
+  g54.push_back({6, 1024});
+  g54.push_back({7, 1024});
+  CHECK((plan_cpus(g54, 2) == std::vector<int>{7, 6}));  // top-app cpuset: both big cores
+  CHECK((plan_cpus(g54, 4) == std::vector<int>{7, 6}));  // never spill onto little cores
+  CHECK((plan_cpus(g54, 1) == std::vector<int>{7}));
+  std::vector<CpuCore> fg(g54.begin(), g54.begin() + 7);  // foreground cpuset 0-6 (background app)
+  CHECK((plan_cpus(fg, 2) == std::vector<int>{6}));
+  std::vector<CpuCore> little(g54.begin(), g54.begin() + 4);  // background cpuset 0-3
+  CHECK((plan_cpus(little, 2) == std::vector<int>{3, 2}));
+  // prime + big + little (e.g. 1x X1 @1024, 3x A78 @ 860, 4x A55 @ 250): prime and big form one tier (>= 80%)
+  std::vector<CpuCore> tri = {{0, 250}, {1, 250}, {2, 250}, {3, 250}, {4, 860}, {5, 860}, {6, 860}, {7, 1024}};
+  CHECK((plan_cpus(tri, 8) == std::vector<int>{7, 6, 5, 4}));
+  CHECK((plan_cpus(tri, 3) == std::vector<int>{7, 6, 5}));
+  CHECK(plan_cpus({}, 2).empty());
+  CHECK(plan_cpus(g54, 0).empty());
+#if defined(__linux__) || defined(__ANDROID__)
+  // Live: the governor plans on this machine and does not re-plan while nothing changes.
+  CHECK(!allowed_cores().empty());
+  ThreadPool pool(2);
+  CpuGovernor gov(2);
+  CHECK(gov.check(pool));
+  CHECK(!gov.cpus().empty() && pool.active() == static_cast<int>(gov.cpus().size()));
+  CHECK(!gov.check(pool));
+  CHECK(gov.replans() == 1);
+  int runs = 0;
+  pool.run([&](int, int) { __atomic_fetch_add(&runs, 1, __ATOMIC_RELAXED); });
+  CHECK(runs == pool.active());
+#endif
+}
 
 int main(int argc, char** argv) {
   const std::string dir = argc > 1 ? argv[1] : ".";
@@ -744,7 +805,7 @@ int main(int argc, char** argv) {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
       {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
       {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
-      {"threadpool", test_threadpool},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
+      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"cpu_plan", test_cpu_plan},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
   };
   for (auto& t : tests) {
     const int before = g_failures;

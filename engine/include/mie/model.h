@@ -84,6 +84,11 @@ struct SessionOptions {
   int n_threads = 1;
   std::vector<int> cpus;    // optional CPU ids to pin the worker threads to
   bool pin_caller = false;  // also pin the calling thread to cpus[0]
+  // Keep the threads on the fastest cores Android allows (see cpu_governor.h): before each eval, check that the
+  // calling thread is still where it was put and, if the OS moved it (app sent to the background), re-plan:
+  // threads = fast cores allowed (at most n_threads), pinned to them. Ignores cpus / pin_caller. Results do not
+  // depend on it.
+  bool adapt_cpus = false;
 };
 
 // One generation stream: owns the KV cache and scratch buffers.
@@ -94,6 +99,10 @@ class Session {
   bool init(const Model& model, int64_t n_ctx, std::string* err, const SessionOptions& opt = SessionOptions());
   const SessionOptions& options() const { return opt_; }
   const char* isa_name() const;
+  // With adapt_cpus: the current plan, e.g. "2 thread(s) on cpu7,6 (allowed 0-7)", and how often it changed
+  // (the first plan counts). Empty / 0 otherwise.
+  std::string cpu_plan() const;
+  int cpu_replans() const;
 
   // Run n tokens starting at position n_past(). If all_logits, writes n * n_vocab logits (one row per
   // token); otherwise only the last token's n_vocab logits. Returns false on overflow or bad weights.

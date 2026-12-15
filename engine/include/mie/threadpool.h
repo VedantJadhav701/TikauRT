@@ -25,14 +25,26 @@ class ThreadPool {
   ThreadPool& operator=(const ThreadPool&) = delete;
 
   int size() const { return n_; }
+  int active() const { return active_.load(std::memory_order_relaxed); }
 
-  // Every thread calls fn(thread_id, n_threads) once; returns when all have finished.
+  // Threads 0..active-1 call fn(thread_id, active) once; returns when all have finished.
   void run(const std::function<void(int, int)>& fn);
+
+  // Use only the first n threads (1..size()) from the next run() on; the others sleep until reactivated.
+  // Call between runs, from the thread that calls run().
+  void set_active(int n);
+
+  // Re-pin thread i (0 = the calling thread) to cpus[i % cpus.size()]. Best effort; call between runs from the
+  // thread that calls run(). Returns false if any pinning was refused.
+  bool repin(const std::vector<int>& cpus);
 
  private:
   void worker(int id);
 
   int n_;
+  std::atomic<int> active_{1};
+  uint64_t active_gen_ = 0;  // generation_ when set_active last ran (guarded by mu_)
+  std::vector<std::atomic<int>> tids_;  // kernel thread id of each worker (0 for the caller's slot)
   std::vector<std::thread> threads_;
   const std::function<void(int, int)>* job_ = nullptr;
   std::atomic<uint64_t> generation_{0};

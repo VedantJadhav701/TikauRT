@@ -35,6 +35,7 @@ add_library(mie STATIC
   engine/src/kernels_fast.cpp
   engine/src/pack.cpp
   engine/src/threadpool.cpp
+  engine/src/cpu_governor.cpp
   engine/src/tokenizer.cpp
   engine/src/model.cpp
 )

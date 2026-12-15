@@ -23,22 +23,50 @@ inline void cpu_relax() {
 }
 }  // namespace
 
-bool pin_current_thread(int cpu) {
+namespace {
+bool pin_thread(int tid, int cpu) {
 #if defined(__linux__) || defined(__ANDROID__)
   cpu_set_t set;
   CPU_ZERO(&set);
   CPU_SET(cpu, &set);
-  return sched_setaffinity(0, sizeof(set), &set) == 0;
+  return sched_setaffinity(tid, sizeof(set), &set) == 0;
 #else
+  (void)tid;
   (void)cpu;
   return false;
 #endif
 }
+}  // namespace
+
+bool pin_current_thread(int cpu) { return pin_thread(0, cpu); }
 
 ThreadPool::ThreadPool(int n_threads, const std::vector<int>& cpus, bool pin_caller)
-    : n_(n_threads < 1 ? 1 : n_threads), cpus_(cpus) {
+    : n_(n_threads < 1 ? 1 : n_threads), tids_(static_cast<size_t>(n_)), cpus_(cpus) {
+  active_.store(n_);
+  for (auto& t : tids_) t.store(0);
   if (pin_caller && !cpus_.empty()) pin_current_thread(cpus_[0]);
   for (int i = 1; i < n_; ++i) threads_.emplace_back(&ThreadPool::worker, this, i);
+  // Wait until every worker has published its thread id, so repin() can reach all of them.
+  for (int i = 1; i < n_; ++i)
+    while (tids_[static_cast<size_t>(i)].load(std::memory_order_acquire) == 0) std::this_thread::yield();
+}
+
+void ThreadPool::set_active(int n) {
+  n = n < 1 ? 1 : n > n_ ? n_ : n;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    active_.store(n, std::memory_order_release);
+    active_gen_ = generation_.load(std::memory_order_acquire);
+  }
+  cv_.notify_all();  // reactivated workers wake up; deactivated ones notice at their next wait
+}
+
+bool ThreadPool::repin(const std::vector<int>& cpus) {
+  if (cpus.empty()) return false;
+  cpus_ = cpus;
+  bool ok = pin_thread(0, cpus[0]);
+  for (int i = 1; i < n_; ++i) ok = pin_thread(tids_[static_cast<size_t>(i)].load(), cpus[static_cast<size_t>(i) % cpus.size()]) && ok;
+  return ok;
 }
 
 ThreadPool::~ThreadPool() {
@@ -52,27 +80,42 @@ ThreadPool::~ThreadPool() {
 }
 
 void ThreadPool::run(const std::function<void(int, int)>& fn) {
-  if (n_ == 1) {
+  const int na = active_.load(std::memory_order_relaxed);
+  if (na == 1) {
     fn(0, 1);
     return;
   }
   job_ = &fn;
-  pending_.store(n_ - 1, std::memory_order_relaxed);
+  pending_.store(na - 1, std::memory_order_relaxed);
   {
     // Publishing under the mutex guarantees a worker that is about to sleep sees the new generation.
     std::lock_guard<std::mutex> lock(mu_);
     generation_.fetch_add(1, std::memory_order_release);
   }
   cv_.notify_all();
-  fn(0, n_);
+  fn(0, na);
   while (pending_.load(std::memory_order_acquire) != 0) cpu_relax();
   job_ = nullptr;
 }
 
 void ThreadPool::worker(int id) {
+#if defined(__linux__) || defined(__ANDROID__)
+  const int tid = static_cast<int>(gettid());
+#else
+  const int tid = id;
+#endif
   if (!cpus_.empty()) pin_current_thread(cpus_[static_cast<size_t>(id) % cpus_.size()]);
-  uint64_t seen = 0;
+  uint64_t seen = generation_.load(std::memory_order_acquire);
+  tids_[static_cast<size_t>(id)].store(tid, std::memory_order_release);
   for (;;) {
+    if (id >= active_.load(std::memory_order_acquire)) {
+      // Inactive: sleep (no spinning on a core the active threads may need) until reactivated or stopped.
+      std::unique_lock<std::mutex> lock(mu_);
+      cv_.wait(lock, [&] { return stop_.load() || id < active_.load(std::memory_order_acquire); });
+      if (stop_.load()) return;
+      seen = active_gen_;  // jobs published after set_active are ours (one may already be out)
+      continue;
+    }
     // Spin for a while, then sleep until the generation changes.
     const auto spin_until = std::chrono::steady_clock::now() + kSpinFor;
     uint64_t g = generation_.load(std::memory_order_acquire);
@@ -84,12 +127,16 @@ void ThreadPool::worker(int id) {
     }
     if (g == seen) {
       std::unique_lock<std::mutex> lock(mu_);
-      cv_.wait(lock, [&] { return generation_.load(std::memory_order_acquire) != seen; });
+      cv_.wait(lock, [&] {
+        return generation_.load(std::memory_order_acquire) != seen || id >= active_.load(std::memory_order_acquire);
+      });
       g = generation_.load(std::memory_order_acquire);
     }
-    seen = g;
     if (stop_.load()) return;
-    (*job_)(id, n_);
+    if (g == seen) continue;  // woken by set_active: deactivated, or nothing new yet
+    seen = g;
+    if (id >= active_.load(std::memory_order_acquire)) continue;  // deactivated before this job: not ours
+    (*job_)(id, active_.load(std::memory_order_relaxed));
     pending_.fetch_sub(1, std::memory_order_acq_rel);
   }
 }

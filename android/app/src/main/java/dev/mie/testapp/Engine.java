@@ -13,8 +13,17 @@ final class Engine {
 
     private Engine() {}
 
-    /** Memory-maps the model and builds a session. cpus may be null (no pinning). Throws RuntimeException. */
-    static native long load(String path, int threads, int[] cpus, int nCtx);
+    /**
+     * Memory-maps the model and builds a session. cpus may be null (no pinning). adapt: let the engine's CPU
+     * governor keep the threads on the fastest cores Android allows (cpus is then ignored). Throws RuntimeException.
+     */
+    static native long load(String path, int threads, int[] cpus, int nCtx, boolean adapt);
+
+    /** The CPU governor's plan, e.g. "2 thread(s) on cpu7,6 (allowed 0-7) | plans 1"; "" without adapt. */
+    static native String cpuPlan(long h);
+
+    /** How many times the CPU governor has planned (the first plan counts). */
+    static native int cpuReplans(long h);
 
     static native void free(long h);
 

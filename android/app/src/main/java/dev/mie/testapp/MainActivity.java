@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Scriptable from adb (all extras optional):
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --ei threads 2 \
- *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128 [--ez background false]
+ *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128 [--ez background false] [--ez adapt false]
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi"
  * Results: sustained_*.csv, exit_log.csv and app_log.txt in the files directory.
  */
@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     private TextView status, output, sustainLog, exits;
     private Spinner models;
     private EditText threads, prompt, maxNew, minutes, delay, ppTokens, tgTokens;
-    private CheckBox chatFormat, background;
+    private CheckBox chatFormat, background, adapt;
     private Button loadBtn, genBtn, sustainBtn;
 
     // ------------------------------------------------------------------------------------------------ lifecycle
@@ -121,6 +121,7 @@ public class MainActivity extends Activity {
         if (x.containsKey("n")) maxNew.setText(String.valueOf(x.getInt("n")));
         if (x.containsKey("prompt")) prompt.setText(x.getString("prompt"));
         if (x.containsKey("background")) background.setChecked(x.getBoolean("background"));
+        if (x.containsKey("adapt")) adapt.setChecked(x.getBoolean("adapt"));
         String action = x.getString("action", "");
         appLog("intent: model=" + name + " action=" + action);
         refreshModels();  // the model may have been pushed after launch
@@ -141,6 +142,7 @@ public class MainActivity extends Activity {
         }
         final String name = sel.toString();
         final int nth = intOf(threads, 2);
+        final boolean follow = adapt.isChecked();
         setMode(Mode.LOADING);
         setStatus("Loading " + name + " ...");
         worker.execute(() -> {
@@ -154,7 +156,7 @@ public class MainActivity extends Activity {
                 // placement to the scheduler.
                 int[] cpus = nth <= big.length ? Arrays.copyOfRange(big, big.length - nth, big.length) : null;
                 long t0 = SystemClock.elapsedRealtime();
-                handle = Engine.load(new File(dir, name).getAbsolutePath(), nth, cpus, 2048);
+                handle = Engine.load(new File(dir, name).getAbsolutePath(), nth, cpus, 2048, follow);
                 loadedName = name;
                 String info = Engine.info(handle);
                 appLog("loaded " + name + " in " + (SystemClock.elapsedRealtime() - t0) + " ms: " + info);
@@ -251,9 +253,10 @@ public class MainActivity extends Activity {
             List<double[]> rows = new ArrayList<>();
             try (FileWriter w = new FileWriter(csv)) {
                 w.write("t_sec,tg_tps,pp_tps,thermal_status,thermal_headroom,battery_c,cpu" + clockCpu
-                        + "_khz_avg,cpu" + clockCpu + "_khz_min,plugged,battery_pct\n");
+                        + "_khz_avg,cpu" + clockCpu + "_khz_min,plugged,battery_pct,cpu_plans,cpu_plan\n");
                 appLog("sustained start: " + loadedName + ", " + mins + " min, pp " + pp + " tg " + tg + " -> " + csv.getName());
                 long t0 = SystemClock.elapsedRealtime();
+                int lastPlans = -1;
                 ui.post(() -> setStatus("Sustained test running: " + csv.getName()));
                 while (!stopRequested) {
                     long el = (SystemClock.elapsedRealtime() - t0) / 1000;
@@ -268,8 +271,14 @@ public class MainActivity extends Activity {
                     float head = DeviceStats.thermalHeadroom(this);
                     long n = khzN.get();
                     long avg = n > 0 ? khzSum.get() / n : -1, min = n > 0 ? khzMin.get() : -1;
-                    String line = String.format(Locale.US, "%d,%.2f,%.2f,%d,%.3f,%.1f,%d,%d,%s,%d", el, r[1], r[0], st, head,
-                            b.tempC, avg, min, b.plugged, b.pct);
+                    String plan = Engine.cpuPlan(handle);
+                    int plans = Engine.cpuReplans(handle);
+                    if (plans != lastPlans) {
+                        appLog("cpu plan at " + el + " s: " + plan);
+                        lastPlans = plans;
+                    }
+                    String line = String.format(Locale.US, "%d,%.2f,%.2f,%d,%.3f,%.1f,%d,%d,%s,%d,%d,\"%s\"", el, r[1], r[0], st, head,
+                            b.tempC, avg, min, b.plugged, b.pct, plans, plan.replace(" | plans " + plans, ""));
                     w.write(line + "\n");
                     w.flush();
                     rows.add(new double[] {r[1], r[0]});
@@ -430,6 +439,10 @@ public class MainActivity extends Activity {
         rescan.setText("Rescan");
         rescan.setOnClickListener(v -> refreshModels());
         col.addView(row(label("Threads ", false), threads, loadBtn, rescan));
+        adapt = new CheckBox(this);
+        adapt.setText("Follow the fast cores (re-plan threads when Android moves the app)");
+        adapt.setChecked(true);
+        col.addView(adapt);
 
         col.addView(label("Chat (greedy)", true));
         prompt = new EditText(this);

@@ -39,11 +39,14 @@ Files in that directory:
 
 | File | Content |
 |---|---|
-| `sustained_<time>_<model>.csv` | per round: `t_sec, tg_tps, pp_tps, thermal_status, thermal_headroom, battery_c, cpuN_khz_avg, cpuN_khz_min, plugged, battery_pct` (cpuN = the fastest core, sampled every 0.5 s during the round) |
+| `sustained_<time>_<model>.csv` | per round: `t_sec, tg_tps, pp_tps, thermal_status, thermal_headroom, battery_c, cpuN_khz_avg, cpuN_khz_min, plugged, battery_pct, cpu_plans, cpu_plan` (cpuN = the fastest core, sampled every 0.5 s during the round; cpu_plan = the CPU governor's current plan, cpu_plans = how many it has made) |
 | `exit_log.csv` | every earlier exit of the app's process, once: time, reason, importance, PSS/RSS, what the app was doing |
 | `app_log.txt` | loads, generations (with the output text), test start/end and summaries |
 
-Threads are pinned to the fastest cores when they fit (cpu6,7 on the Moto G54). The screen is kept on while a test runs.
+"Follow the fast cores" (on by default, `--ez adapt false` to turn off) lets the engine's CPU governor keep the threads
+on the fastest cores Android allows, re-planning when the app is moved between cpusets; app_log.txt records each plan.
+With it off, threads are pinned to the fastest cores when they fit (cpu6,7 on the Moto G54). The screen is kept on while
+a test runs.
 
 ## First results (Moto G54, 2026-12-15)
 
@@ -58,5 +61,9 @@ Threads are pinned to the fastest cores when they fit (cpu6,7 on the Moto G54). 
   engine's even split waits on a little core. Details: [bench/results/2026-12-15_app_background.md](../bench/results/2026-12-15_app_background.md).
   So tests run on screen by default (the screen is kept on); "Keep running with the screen off / app in background"
   (`--ez background false` to turn off) only guards against an accidental screen-off.
+- 2026-12-16: with the CPU governor, the same background test keeps 15.5 tok/s writing (7.4 without it, run back to
+  back), the one-big-core ceiling: [bench/results/2026-12-16_cpu_governor.md](../bench/results/2026-12-16_cpu_governor.md).
+- On battery with the app on screen, Llama-3.2-1B kept 12.0 / 45.4 tok/s for 8 min, same as plugged in:
+  [bench/results/2026-12-16_app_unplugged_llama1b.md](../bench/results/2026-12-16_app_unplugged_llama1b.md).
 
 Not yet: the low-memory kill experiment itself, sampling and chat history.
