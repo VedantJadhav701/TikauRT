@@ -604,8 +604,8 @@ static void test_fast_kernels() {
 
 static void test_packed_kernels() {
   using namespace mie::fast;
-  const DType bases[] = {DType::Q4_0, DType::Q4_1, DType::Q8_0, DType::Q6_K};
-  const int64_t n_in = 256, n_out = 12;
+  const DType bases[] = {DType::Q4_0, DType::Q4_1, DType::Q8_0, DType::Q6_K, DType::Q4_K, DType::Q5_K, DType::Q5_0, DType::Q5_1};
+  const int64_t n_in = 512, n_out = 12;  // two K-quant super-blocks per row
   const Isa best = detect_isa();
   Rng r;
   for (DType bt : bases) {
@@ -637,11 +637,42 @@ static void test_packed_kernels() {
     for (int64_t n_tok : {1, 3, 11}) {
       std::vector<float> X(static_cast<size_t>(n_tok * n_in));
       for (auto& v : X) v = r.next();
+      // Each packed type with the per-32 activations and, where it can use them, with the per-256 ones.
+      for (bool kact : {false, true}) {
+      if (kact && !uses_k_act(pt)) continue;
       QuantAct qa;
+      if (!kact && needs_k_act(pt)) {  // without the per-256 activations these must refuse, not read empty buffers
+        quantize_act(X.data(), n_tok, n_in, &qa, Isa::Scalar);
+        std::vector<float> Yx(static_cast<size_t>(n_tok * n_out));
+        ThreadPool pool1(1);
+        CHECK(!matmul(P, qa, Yx.data(), pool1, Isa::Scalar));
+        continue;
+      }
       quantize_act(X.data(), n_tok, n_in, &qa, Isa::Scalar);
+      if (kact) quantize_act_k(X.data(), &qa, Isa::Scalar);
+      if (best != Isa::Scalar) {  // both quantizers bit-identical
+        QuantAct qb;
+        quantize_act(X.data(), n_tok, n_in, &qb, best);
+        if (kact) quantize_act_k(X.data(), &qb, best);
+        CHECK(qb.q == qa.q && qb.d == qa.d && qb.sx == qa.sx && qb.s16 == qa.s16 && qb.qk == qa.qk &&
+              qb.dk == qa.dk && qb.sk16 == qa.sk16);
+      }
       std::vector<float> Yp(static_cast<size_t>(n_tok * n_out)), Yu(Yp.size());
       matmul_rows(P, qa, Yp.data(), 0, n_out, Isa::Scalar);
-      matmul_rows(W, qa, Yu.data(), 0, n_out, Isa::Scalar);
+      if (kact) {
+        // Reference: double dot product of the dequantized weights and the dequantized per-256 activations.
+        for (int64_t t = 0; t < n_tok; ++t)
+          for (int64_t o = 0; o < n_out; ++o) {
+            CHECK(dequantize_tensor_row(W, o, fb.data()));
+            double s = 0.0;
+            for (int64_t i = 0; i < n_in; ++i)
+              s += static_cast<double>(fb[static_cast<size_t>(i)]) * qa.qk[static_cast<size_t>(t * n_in + i)] *
+                   qa.dk[static_cast<size_t>(t * (n_in / 256) + i / 256)];
+            Yu[static_cast<size_t>(t * n_out + o)] = static_cast<float>(s);
+          }
+      } else {
+        matmul_rows(W, qa, Yu.data(), 0, n_out, Isa::Scalar);
+      }
       double max_err = 0.0, max_ref = 0.0;
       for (size_t i = 0; i < Yp.size(); ++i) {
         max_err = std::max(max_err, static_cast<double>(std::fabs(Yp[i] - Yu[i])));
@@ -658,6 +689,7 @@ static void test_packed_kernels() {
           CHECK(matmul(P, qa, Yt.data(), pool, best));
           CHECK(std::memcmp(Yt.data(), Yp.data(), Yp.size() * sizeof(float)) == 0);
         }
+      }
       }
     }
   }

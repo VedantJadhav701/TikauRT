@@ -22,6 +22,10 @@ const TypeTraits& type_traits(DType t) {
   static const TypeTraits kQ4_1x4{32, 20, "Q4_1x4"};
   static const TypeTraits kQ8_0x4{32, 34, "Q8_0x4"};
   static const TypeTraits kQ6_Kx4{256, 210, "Q6_Kx4"};
+  static const TypeTraits kQ4_Kx4{256, 144, "Q4_Kx4"};
+  static const TypeTraits kQ5_Kx4{256, 176, "Q5_Kx4"};
+  static const TypeTraits kQ5_0x4{32, 22, "Q5_0x4"};
+  static const TypeTraits kQ5_1x4{32, 24, "Q5_1x4"};
   static const TypeTraits kUnknown{0, 0, "UNKNOWN"};
 
   switch (t) {
@@ -44,12 +48,17 @@ const TypeTraits& type_traits(DType t) {
     case DType::Q4_1x4: return kQ4_1x4;
     case DType::Q8_0x4: return kQ8_0x4;
     case DType::Q6_Kx4: return kQ6_Kx4;
+    case DType::Q4_Kx4: return kQ4_Kx4;
+    case DType::Q5_Kx4: return kQ5_Kx4;
+    case DType::Q5_0x4: return kQ5_0x4;
+    case DType::Q5_1x4: return kQ5_1x4;
   }
   return kUnknown;
 }
 
 int packed_rows(DType t) {
-  return (t == DType::Q4_0x4 || t == DType::Q4_1x4 || t == DType::Q8_0x4 || t == DType::Q6_Kx4) ? 4 : 1;
+  return (t == DType::Q4_0x4 || t == DType::Q4_1x4 || t == DType::Q8_0x4 || t == DType::Q6_Kx4 ||
+          t == DType::Q4_Kx4 || t == DType::Q5_Kx4 || t == DType::Q5_0x4 || t == DType::Q5_1x4) ? 4 : 1;
 }
 
 DType base_type(DType t) {
@@ -58,6 +67,10 @@ DType base_type(DType t) {
     case DType::Q4_1x4: return DType::Q4_1;
     case DType::Q8_0x4: return DType::Q8_0;
     case DType::Q6_Kx4: return DType::Q6_K;
+    case DType::Q4_Kx4: return DType::Q4_K;
+    case DType::Q5_Kx4: return DType::Q5_K;
+    case DType::Q5_0x4: return DType::Q5_0;
+    case DType::Q5_1x4: return DType::Q5_1;
     default: return t;
   }
 }

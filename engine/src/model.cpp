@@ -451,6 +451,7 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
   // kernel fall back to the reference matmul.
   auto quantize = [&](const float* X, int64_t n_in) { fast::quantize_act(X, n, n_in, &F.qa, F.isa); };
   auto mm = [&](const Tensor& W, const float* X, float* Y) {
+    if (fast::uses_k_act(W.type) && !F.qa.has_k()) fast::quantize_act_k(X, &F.qa, F.isa);  // first K-quant reader
     if (fast::matmul(W, F.qa, Y, pool, F.isa)) return true;
     return ref::matmul(W, X, Y, n, scr);
   };
@@ -598,6 +599,9 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
   logits->assign(static_cast<size_t>(rows * c.n_vocab), 0.0f);
   mark(7);
   fast::quantize_act(h, rows, d, &F.qa, F.isa);
+  // The output layer gets the per-256 activations only if its type requires them: logits are the most sensitive
+  // to activation rounding (per-256 here cost +0.2% perplexity on Qwen2.5-1.5B Q4_0, top-1 match 97.9% -> 95.3%).
+  if (fast::needs_k_act(M.output->type)) fast::quantize_act_k(h, &F.qa, F.isa);
   if (!fast::matmul(*M.output, F.qa, logits->data(), pool, F.isa) &&
       !ref::matmul(*M.output, h, logits->data(), rows, scr)) {
     *err = "unsupported output weight type";

@@ -29,6 +29,10 @@ enum class DType : uint32_t {
   Q4_1x4 = 1025,
   Q8_0x4 = 1026,
   Q6_Kx4 = 1027,
+  Q4_Kx4 = 1028,
+  Q5_Kx4 = 1029,
+  Q5_0x4 = 1030,
+  Q5_1x4 = 1031,
 };
 
 // Rows interleaved per group for packed types (4), 1 for ordinary types.

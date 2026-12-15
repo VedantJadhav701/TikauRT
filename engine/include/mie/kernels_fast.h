@@ -36,14 +36,32 @@ struct QuantAct {
   std::vector<int8_t> q;  // [n_tok][n_in]
   std::vector<float> d;   // [n_tok][n_in / 32]   block scale
   std::vector<float> sx;  // [n_tok][n_in / 32]   d * sum(q), used by formats with an offset
-  std::vector<int32_t> s16;  // [n_tok][n_in / 16] sum(q) over each 16 elements (Q6_Kx4's -32 offset)
+  std::vector<int32_t> s16;  // [n_tok][n_in / 16] sum(q) over each 16 elements (Q5_0x4's -16 offset)
+
+  // Second quantization with one scale per 256 elements (like ggml's Q8_K), made on demand by quantize_act_k
+  // (n_in % 256 == 0); quantize_act invalidates it. The packed K-quant kernels (Q4_Kx4, Q5_Kx4, Q6_Kx4) use it: with one activation scale per
+  // super-block, the 8 sub-block products combine exactly in integers and only one float step per 256 elements
+  // remains. Quantization: dk = amax / 127, qk = clamp(nearbyint(x / dk), -127, 127).
+  bool k_valid = false;
+  std::vector<int8_t> qk;     // [n_tok][n_in]
+  std::vector<float> dk;      // [n_tok][n_in / 256]
+  std::vector<int32_t> sk16;  // [n_tok][n_in / 16]  sum(qk) over each 16 elements
+  bool has_k() const { return k_valid; }
 };
+
+// Packed K-quant types that can use QuantAct's per-256 quantization (faster), and those that require it.
+// Q6_Kx4 falls back to the per-32 activations when no per-256 quantization was made; the model does that for
+// the output layer, whose logits are the most sensitive to activation rounding.
+inline bool uses_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_Kx4 || t == DType::Q6_Kx4; }
+inline bool needs_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_Kx4; }
 
 // Weight types the quantized matmul handles (n_in must also be a multiple of 32, or of 256 for K-quants).
 bool supported(DType t);
 
 // X is [n_tok][n_in] float, n_in % 32 == 0.
 void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa);
+// Add the per-256 quantization of the same X (same n_tok, n_in as the last quantize_act; n_in % 256 == 0).
+void quantize_act_k(const float* X, QuantAct* out, Isa isa);
 
 // Y[t][o] = sum_i W[o][i] * X[t][i], for rows o in [o0, o1). Y is [n_tok][W.ne[1]].
 void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1, Isa isa);
