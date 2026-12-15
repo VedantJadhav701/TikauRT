@@ -46,6 +46,9 @@ struct QuantAct {
   std::vector<int8_t> qk;     // [n_tok][n_in]
   std::vector<float> dk;      // [n_tok][n_in / 256]
   std::vector<int32_t> sk16;  // [n_tok][n_in / 16]  sum(qk) over each 16 elements
+  // [n_tok][n_in / 256][16]: per super-block, the 8 sub-block sums b_j = sum(qk) over 32 elements, split as
+  // b_j = 128 * kb[8 + j] + kb[j] with kb[j] in [0, 127] (so both fit int8 and the min term is a dot product).
+  std::vector<int8_t> kb;
   bool has_k() const { return k_valid; }
 };
 

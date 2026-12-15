@@ -506,14 +506,22 @@ void quantize_act_k(const float* X, QuantAct* out, Isa isa) {
   out->dk.resize(static_cast<size_t>(n_tok * (n_in / QK_K)));
   out->sk16.resize(static_cast<size_t>(n_tok * (n_in / 16)));
   out->k_valid = true;
+  out->kb.resize(static_cast<size_t>(n_tok * (n_in / QK_K) * 16));
 #if defined(MIE_HAVE_NEON_DOTPROD)
-  if (isa == Isa::NeonDotprod) {
-    neon::quantize_act_k(X, n_tok, n_in, out);
-    return;
-  }
+  if (isa == Isa::NeonDotprod) neon::quantize_act_k(X, n_tok, n_in, out);
+  else
 #endif
+    quantize_act_k_scalar(X, n_tok, n_in, out);
   (void)isa;
-  quantize_act_k_scalar(X, n_tok, n_in, out);
+  // Sub-block sums b (|b| <= 32 * 127 < 2^12) split exactly into b = 128 * hi + lo, lo in [0, 127].
+  const int32_t* s16 = out->sk16.data();
+  for (size_t g = 0; g < out->kb.size() / 16; ++g) {
+    for (int j = 0; j < 8; ++j) {
+      const int32_t b = s16[16 * g + 2 * j] + s16[16 * g + 2 * j + 1];
+      out->kb[16 * g + j] = static_cast<int8_t>(b & 127);
+      out->kb[16 * g + 8 + j] = static_cast<int8_t>((b - (b & 127)) / 128);
+    }
+  }
 }
 
 void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1, Isa isa) {

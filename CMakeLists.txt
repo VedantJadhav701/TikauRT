@@ -60,6 +60,9 @@ target_link_libraries(mie_pack PRIVATE mie)
 add_executable(mie_bench tools/bench.cpp)
 target_link_libraries(mie_bench PRIVATE mie)
 
+add_executable(mie_kbench tools/kbench.cpp)
+target_link_libraries(mie_kbench PRIVATE mie)
+
 add_executable(mie_bandwidth tools/bandwidth.cpp)
 target_link_libraries(mie_bandwidth PRIVATE Threads::Threads)
 

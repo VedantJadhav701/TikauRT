@@ -13,8 +13,8 @@ A C++17 engine for running small language models offline on budget and mid-range
   on the phone.
 - **Phase 2 (fast kernels): speed and memory gate met** (decode >= 90% of llama.cpp, >= 70% of bandwidth, less private
   memory than llama.cpp). Quality checked: WikiText-2 perplexity of the fast path is within 0.16% (Q4_0) / 0.76% (Q4_K_M)
-  of our exact path, and better than llama.cpp's (+1.3% / +1.7%). Still open: Q4_K prompt speed on 1.5B (68% of
-  llama.cpp), more models (Llama-3.2-1B, Gemma-3-1B), Android test app.
+  of our exact path, and better than llama.cpp's (+1.3% / +1.7%). Q4_K_M prompt speed on 1.5B raised from 68% to
+  85-88% of llama.cpp. Still open: more models (Llama-3.2-1B, Gemma-3-1B), Android test app, Q6_K kernel.
 
 | Component | State |
 |---|---|
@@ -24,7 +24,7 @@ A C++17 engine for running small language models offline on budget and mid-range
 | Byte-level BPE tokenizer (GPT-2, SmolLM, Qwen2 pre-tokenizers, special tokens) | done; 17/17 tricky strings identical to HF for SmolLM2 and Qwen2.5 |
 | Llama / Qwen2 forward pass with GQA and KV cache | done; vs an FP64 HF reference: SmolLM2 max logits error 3.4e-5, Qwen2.5-0.5B (Q4_K_M) 4.5e-5; also 5.3e-5 vs HF on SmolLM2's original FP32 weights; greedy output identical; phone output identical to desktop (SmolLM2, Qwen2.5-0.5B, Qwen2.5-1.5B) |
 | Fast path: int8 activations, NEON dotprod kernels for Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q4_K/Q5_K/Q6_K, thread pool | done. Bit-identical to the portable kernels; phone output = desktop output |
-| Packed weight formats (Q4_0x4, Q4_1x4, Q5_0x4, Q5_1x4, Q8_0x4, Q4_Kx4, Q5_Kx4, Q6_Kx4) written once by `mie_pack`, memory-mapped at run time | done. G54, 2 A78 threads vs llama.cpp: Qwen2.5-1.5B Q4_0 decode 10.2 tok/s (llama.cpp 10.3), pp512 25.9 (29.1), private memory **95 MB vs 1031 MB**; Qwen2.5-0.5B Q4_K_M decode **24.6 (21.5)**, pp512 **76.7 (44.2)**; Qwen2.5-1.5B Q4_K_M pp512 23.7 (35.0). See [phase 2 results](bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md), [quality](bench/results/2026-12-15_quality_perplexity.md) |
+| Packed weight formats (Q4_0x4, Q4_1x4, Q5_0x4, Q5_1x4, Q8_0x4, Q4_Kx4, Q5_Kx4, Q6_Kx4) written once by `mie_pack`, memory-mapped at run time | done. G54, 2 A78 threads vs llama.cpp: Qwen2.5-1.5B Q4_0 decode 10.2 tok/s (llama.cpp 10.3), pp512 25.9 (29.1), private memory **95 MB vs 1031 MB**; Qwen2.5-0.5B Q4_K_M decode **24.6 (21.5)**, pp512 **76.7 (44.2)**; Qwen2.5-1.5B Q4_K_M pp512 30.9 (35.2), decode at parity. See [phase 2 results](bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md), [quality](bench/results/2026-12-15_quality_perplexity.md) |
 
 ## Checks
 
@@ -72,6 +72,7 @@ build/desktop/mie_inspect models/SmolLM2-135M-Instruct-Q8_0.gguf
 build/desktop/mie_run generate models/SmolLM2-135M-Instruct-Q8_0.gguf '<|im_start|>user\nHi!<|im_end|>\n<|im_start|>assistant\n' 32
 build/desktop/mie_pack models/X.gguf models/X.mie.gguf          # rewrite weights in the fast 4-row layout (lossless, verified)
 mie_bench X.mie.gguf -p 512 -n 128 -t 2 --cpus 6,7              # on the phone: llama-bench style table; MIE_PROFILE=1 for a stage profile
+mie_kbench X.mie.gguf blk.0.ffn_gate.weight -t 64 --cpu 7         # one kernel on one core, GMAC/s; `mie_kbench --peak` = sdot peak
 mie_run perplexity X.mie.gguf wiki.test.raw 512 20                # WikiText-2 perplexity, same method as llama-perplexity
 tools/ppl_compare.sh <base per-token files> -- <test files>       # token-by-token comparison of two perplexity runs
 ```
