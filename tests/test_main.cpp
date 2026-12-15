@@ -657,7 +657,7 @@ static void test_packed_kernels() {
       same = same && dequantize_tensor_row(P, o, fa.data()) && dequantize_tensor_row(W, o, fb.data()) && fa == fb;
     }
     CHECK(same);
-    for (int64_t n_tok : {1, 3, 13}) {
+    for (int64_t n_tok : {1, 3, 13, 21}) {
       std::vector<float> X(static_cast<size_t>(n_tok * n_in));
       for (auto& v : X) v = r.next();
       // Each packed type with the per-32 activations and, where it can use them, with the per-256 ones.

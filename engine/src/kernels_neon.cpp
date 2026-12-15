@@ -514,6 +514,67 @@ inline void q6k_half8(const uint8_t* v, const int8_t* x, int64_t n_in, int32x4_t
 #undef MIE_Q6_HALF
 #undef MIE_Q6_STEP
 
+// Q6_K, 8 tokens, from weights already unpacked to int8 (see unpack_q6k_group): one 16-element half is 4 weight
+// vectors of 16 bytes at w. The same dot products and integer sums as q6k_half8, without the per-tile unpacking.
+#define MIE_Q6U_STEP(off, lane, R) "ldr " R ", [%[w], #" #off "]\n" MIE_SDOT8(lane)
+inline void q6u_half8(const int8_t* w, const int8_t* x, int64_t n_in, int32x4_t sc, int32x4_t isum[8]) {
+  int32x4_t D[8];
+  asm volatile(MIE_ZERO8 "mov x9, %[x]\n" MIE_LOADX8
+               MIE_Q6U_STEP(0, 0, "q24") MIE_Q6U_STEP(16, 1, "q24") MIE_Q6U_STEP(32, 2, "q24")
+               MIE_Q6U_STEP(48, 3, "q24") MIE_MLA8
+               : MIE_ACC8_OUT
+               : [w] "r"(w), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc)
+               : MIE_CLOBBER8);
+}
+#undef MIE_Q6U_STEP
+
+// The signed 6-bit weights of one Q6_Kx4 row group as int8, in the order q6u_half8 reads them: per super-block
+// 1024 bytes, per sub-block j 128 bytes, per half A 64 bytes, per weight vector i 16 bytes.
+void unpack_q6k_group(const uint8_t* grp, int64_t n_sb, int8_t* out) {
+  const uint8x16_t m0f = vdupq_n_u8(0x0F), m30 = vdupq_n_u8(0x30);
+  const int8x16_t k32 = vdupq_n_s8(32);
+  for (int64_t s = 0; s < n_sb; ++s) {
+    const uint8_t* sb = grp + static_cast<size_t>(s) * 840;
+    for (int j = 0; j < 8; ++j) {
+      const uint8_t* v = sb + 72 + 96 * j;
+      int8_t* o = out + s * 1024 + j * 128;
+      for (int a = 0; a < 2; ++a) {
+        const uint8x16_t h = vld1q_u8(v + 64 + 16 * a);
+        const uint8x16_t hb[4] = {vshlq_n_u8(h, 4), vshlq_n_u8(h, 2), h, vshrq_n_u8(h, 2)};
+        for (int i = 0; i < 4; ++i) {
+          const uint8x16_t b = vld1q_u8(v + 16 * i);
+          const uint8x16_t lo = a == 0 ? vandq_u8(b, m0f) : vshrq_n_u8(b, 4);
+          vst1q_s8(o + 64 * a + 16 * i, vsubq_s8(vreinterpretq_s8_u8(vbslq_u8(m30, hb[i], lo)), k32));
+        }
+      }
+    }
+  }
+}
+
+// 8 tokens of one row group from its unpacked weights wu (scales and d still read from the packed group).
+inline void q6k_tile8_u(const int8_t* wu, const uint8_t* grp, int64_t n_sb, int64_t n_in, const int8_t* xq,
+                        const float* dk, float* y, int64_t n_out) {
+  float acc[8][4] = {};
+  for (int64_t s = 0; s < n_sb; ++s) {
+    const uint8_t* sb = grp + static_cast<size_t>(s) * 840;
+    const int8_t* xs = xq + s * 256;
+    const int8_t* ws = wu + s * 1024;
+    int32x4_t isum[8];
+    for (int t = 0; t < 8; ++t) isum[t] = vdupq_n_s32(0);
+    for (int j = 0; j < 8; ++j) {
+      const int16x8_t sc16 = vmovl_s8(vld1_s8(reinterpret_cast<const int8_t*>(sb + 8 + 8 * j)));
+      q6u_half8(ws + 128 * j, xs + 32 * j, n_in, vmovl_s16(vget_low_s16(sc16)), isum);
+      q6u_half8(ws + 128 * j + 64, xs + 32 * j + 16, n_in, vmovl_s16(vget_high_s16(sc16)), isum);
+    }
+    const float32x4_t d = load_h4(sb);
+    for (int t = 0; t < 8; ++t) {
+      const float32x4_t r = vaddq_f32(vld1q_f32(acc[t]), vmulq_f32(vcvtq_f32_s32(isum[t]), vmulq_n_f32(d, dk[t * n_sb + s])));
+      vst1q_f32(acc[t], r);
+    }
+  }
+  for (int t = 0; t < 8; ++t) vst1q_f32(y + t * n_out, vld1q_f32(acc[t]));
+}
+
 // Q4_K, 8 tokens: sub-block 2p + A of the pair at v (weight vector G = low (A = 0) or high (A = 1) nibbles of
 // v[16G..]) times the 32 activations at x, x + n_in, ...; isum[t] += sc * dot.
 #define MIE_Q4K_STEP(off, lane, UNPACK) "ldr q25, [%[v], #" #off "]\n" UNPACK MIE_SDOT8(lane)
@@ -772,6 +833,38 @@ void mm_q6kx4(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t 
   const int64_t n_in = W.ne[0], n_out = W.ne[1], n_sb = n_in / 256;
   const size_t rb = W.row_bytes();
   const auto* base = static_cast<const uint8_t*>(W.data);
+  if (X.n_tok >= 16) {
+    // Prompt: each 8-token tile would unpack the same weights again. Unpack a chunk of row groups once into
+    // int8 (thread-local, ~1.2x the packed size) and run every 8-token tile from it; the remainder tiles use the
+    // packed path. Same integer sums either way.
+    thread_local std::vector<int8_t> wu;
+    const int64_t chunk = std::max<int64_t>(4, static_cast<int64_t>(65536 / rb) / 4 * 4);
+    const size_t gbytes = static_cast<size_t>(n_sb) * 1024;
+    for (int64_t c0 = o0; c0 < o1; c0 += chunk) {
+      const int64_t c1 = std::min(o1, c0 + chunk);
+      if (wu.size() < static_cast<size_t>((c1 - c0) / 4) * gbytes) wu.resize(static_cast<size_t>((c1 - c0) / 4) * gbytes);
+      for (int64_t o = c0; o < c1; o += 4)
+        unpack_q6k_group(base + static_cast<size_t>(o / 4) * 4 * rb, n_sb, wu.data() + static_cast<size_t>((o - c0) / 4) * gbytes);
+      for (int64_t t0 = 0; t0 < X.n_tok;) {
+        const int64_t left = X.n_tok - t0;
+        const int nt = left >= 8 ? 8 : left >= 4 ? 4 : left >= 2 ? 2 : 1;
+        const int8_t* xq = X.qk.data() + t0 * n_in;
+        const float* dk = X.dk.data() + t0 * n_sb;
+        for (int64_t o = c0; o < c1; o += 4) {
+          const uint8_t* grp = base + static_cast<size_t>(o / 4) * 4 * rb;
+          float* y = Y + t0 * n_out + o;
+          switch (nt) {
+            case 8: q6k_tile8_u(wu.data() + static_cast<size_t>((o - c0) / 4) * gbytes, grp, n_sb, n_in, xq, dk, y, n_out); break;
+            case 4: q6k_tile<4>(grp, n_sb, n_in, xq, dk, y, n_out); break;
+            case 2: q6k_tile<2>(grp, n_sb, n_in, xq, dk, y, n_out); break;
+            default: q6k_tile<1>(grp, n_sb, n_in, xq, dk, y, n_out); break;
+          }
+        }
+        t0 += nt;
+      }
+    }
+    return;
+  }
   mm_k_driver(W, X, Y, o0, o1, [&](int nt, int64_t o, int64_t t0, int64_t) {
     const uint8_t* grp = base + static_cast<size_t>(o / 4) * 4 * rb;
     const int8_t* xq = X.qk.data() + t0 * n_in;

@@ -17,7 +17,8 @@ A C++17 engine for running small language models offline on budget and mid-range
   85-88% of llama.cpp. Llama-3.2-1B and Gemma-3-1B added: identical to HF, phone = desktop; vs llama.cpp
   decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)).
   Android test app ([android/](android/README.md)): runs the sustained test unplugged and records how Android ended
-  each run (low-memory kill, crash, ...); output identical to `mie_run`. Still open: Q6_K kernel, the low-memory kill experiment.
+  each run (low-memory kill, crash, ...); output identical to `mie_run`. Q6_K prompt kernel +31-40% (now at Q4_K's rate).
+  Still open: the unplugged sustained run and the low-memory kill experiment from the app.
 
 | Component | State |
 |---|---|

@@ -53,7 +53,6 @@ Threads are pinned to the fastest cores when they fit (cpu6,7 on the Moto G54). 
   loading pays the page-in).
 - The app can read the big cores' clock: during that run cpu7 sat at 1.65 GHz (max 2.2 GHz) with Android's thermal
   status at 0 and the battery at 41 C: the unreported throttling from Phase 0, now visible from inside an app.
-
 - With the app in the background (foreground service + wake lock keep it running, screen off), writing fell from
   23 to 8.4 tok/s on Qwen2.5-0.5B: Android moves the process to a cpuset without one of the two big cores and the
   engine's even split waits on a little core. Details: [bench/results/2026-12-15_app_background.md](../bench/results/2026-12-15_app_background.md).
