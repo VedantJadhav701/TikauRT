@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Scriptable from adb (all extras optional):
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --ei threads 2 \
- *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128 [--ez background false] [--ez adapt false]
+ *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128 [--ez background false] [--ez adapt false] [--ez kv16 false]
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi"
  * Results: sustained_*.csv, exit_log.csv and app_log.txt in the files directory.
  */
@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     private TextView status, output, sustainLog, exits;
     private Spinner models;
     private EditText threads, prompt, maxNew, minutes, delay, ppTokens, tgTokens;
-    private CheckBox chatFormat, background, adapt;
+    private CheckBox chatFormat, background, adapt, kv16;
     private Button loadBtn, genBtn, sustainBtn;
 
     // ------------------------------------------------------------------------------------------------ lifecycle
@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
         if (x.containsKey("prompt")) prompt.setText(x.getString("prompt"));
         if (x.containsKey("background")) background.setChecked(x.getBoolean("background"));
         if (x.containsKey("adapt")) adapt.setChecked(x.getBoolean("adapt"));
+        if (x.containsKey("kv16")) kv16.setChecked(x.getBoolean("kv16"));
         String action = x.getString("action", "");
         appLog("intent: model=" + name + " action=" + action);
         refreshModels();  // the model may have been pushed after launch
@@ -157,6 +158,7 @@ public class MainActivity extends Activity {
         final String name = sel.toString();
         final int nth = intOf(threads, 2);
         final boolean follow = adapt.isChecked();
+        final boolean half = kv16.isChecked();
         setMode(Mode.LOADING);
         setStatus("Loading " + name + " ...");
         worker.execute(() -> {
@@ -170,7 +172,7 @@ public class MainActivity extends Activity {
                 // placement to the scheduler.
                 int[] cpus = nth <= big.length ? Arrays.copyOfRange(big, big.length - nth, big.length) : null;
                 long t0 = SystemClock.elapsedRealtime();
-                handle = Engine.load(new File(dir, name).getAbsolutePath(), nth, cpus, 2048, follow);
+                handle = Engine.load(new File(dir, name).getAbsolutePath(), nth, cpus, 2048, follow, half);
                 loadedName = name;
                 String info = Engine.info(handle);
                 appLog("loaded " + name + " in " + (SystemClock.elapsedRealtime() - t0) + " ms: " + info);
@@ -475,6 +477,10 @@ public class MainActivity extends Activity {
         adapt.setText("Follow the fast cores (re-plan threads when Android moves the app)");
         adapt.setChecked(true);
         col.addView(adapt);
+        kv16 = new CheckBox(this);
+        kv16.setText("KV cache in FP16 (half the memory)");
+        kv16.setChecked(true);
+        col.addView(kv16);
 
         col.addView(label("Chat (greedy)", true));
         prompt = new EditText(this);

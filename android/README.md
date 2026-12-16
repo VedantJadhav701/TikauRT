@@ -48,6 +48,9 @@ on the fastest cores Android allows, re-planning when the app is moved between c
 With it off, threads are pinned to the fastest cores when they fit (cpu6,7 on the Moto G54). The screen is kept on while
 a test runs.
 
+"KV cache in FP16" (on by default, `--ez kv16 false` to turn off) halves the cache's memory; see
+[the results](../bench/results/2026-12-16_kv_fp16.md).
+
 ## First results (Moto G54, 2026-12-15)
 
 - Output identical to `mie_run` on the phone for Qwen2.5-0.5B, Llama-3.2-1B, Gemma-3-1B.

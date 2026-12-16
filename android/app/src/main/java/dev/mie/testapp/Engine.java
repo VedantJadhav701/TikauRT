@@ -15,9 +15,10 @@ final class Engine {
 
     /**
      * Memory-maps the model and builds a session. cpus may be null (no pinning). adapt: let the engine's CPU
-     * governor keep the threads on the fastest cores Android allows (cpus is then ignored). Throws RuntimeException.
+     * governor keep the threads on the fastest cores Android allows (cpus is then ignored). kvF16: keep the KV cache
+     * in FP16 (half the memory). Throws RuntimeException.
      */
-    static native long load(String path, int threads, int[] cpus, int nCtx, boolean adapt);
+    static native long load(String path, int threads, int[] cpus, int nCtx, boolean adapt, boolean kvF16);
 
     /** The CPU governor's plan, e.g. "2 thread(s) on cpu7,6 (allowed 0-7) | plans 1"; "" without adapt. */
     static native String cpuPlan(long h);

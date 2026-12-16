@@ -2,6 +2,7 @@
 //   options (anywhere): --ref (reference FP32 path, as used by the golden checks; default is the fast path)
 //                       -t N (threads, default 1)   --cpus 6,7 (pin threads to these CPUs)
 //                       --adapt (follow the fastest allowed cores, at most N threads; see cpu_governor.h)
+//                       --kv-f16 (fast path: FP16 KV cache)
 //   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
 //   mie_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
 //   mie_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
@@ -72,6 +73,7 @@ int main(int argc_in, char** argv_in) {
     else if ((a == "-t" || a == "--threads") && i + 1 < argc_in) opt.n_threads = std::atoi(argv_in[++i]);
     else if (a == "--cpus" && i + 1 < argc_in) { opt.cpus = parse_cpus(argv_in[++i]); opt.pin_caller = true; }
     else if (a == "--adapt") opt.adapt_cpus = true;
+    else if (a == "--kv-f16") opt.kv_f16 = true;
     else pos.push_back(argv_in[i]);
   }
   const int argc = static_cast<int>(pos.size());

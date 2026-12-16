@@ -92,6 +92,10 @@ struct SessionOptions {
   // threads = fast cores allowed (at most n_threads), pinned to them. Ignores cpus / pin_caller. Results do not
   // depend on it.
   bool adapt_cpus = false;
+  // Fast path: keep the KV cache in FP16 (half the memory, and long-context attention reads half the bytes). The
+  // reference path always uses FP32. Conversion is round-to-nearest-even on write (the same scalar code on every
+  // platform) and exact on read, so phone and desktop still agree bit for bit.
+  bool kv_f16 = false;
 };
 
 // One generation stream: owns the KV cache and scratch buffers.
@@ -139,6 +143,7 @@ class Session {
   ZeroBuffer k_cache_;  // [layer][pos][n_head_kv * head_dim]; pages taken from the system as positions are written
   ZeroBuffer v_cache_;
   int64_t kv_hwm_ = 0;  // highest n_past since the last reset (positions with pages in use)
+  bool kv16_ = false;   // cache holds FP16 (fast path with kv_f16)
   std::vector<float> row_scratch_;
   MemoryMonitor mem_;
   struct Fast;                   // fast-path state (thread pool, quantized activations, buffers)

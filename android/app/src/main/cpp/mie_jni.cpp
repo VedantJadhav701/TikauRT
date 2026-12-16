@@ -85,7 +85,8 @@ bool has_token(const mie::Tokenizer& tok, const std::string& text) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL Java_dev_mie_testapp_Engine_load(JNIEnv* env, jclass, jstring jpath, jint threads,
-                                                       jintArray jcpus, jint n_ctx, jboolean adapt) {
+                                                       jintArray jcpus, jint n_ctx, jboolean adapt,
+                                                       jboolean kv_f16) {
   auto h = std::make_unique<Handle>();
   h->path = to_std(env, jpath);
   std::string err;
@@ -95,6 +96,7 @@ JNIEXPORT jlong JNICALL Java_dev_mie_testapp_Engine_load(JNIEnv* env, jclass, js
   }
   h->opt.n_threads = threads > 0 ? threads : 1;
   h->opt.adapt_cpus = adapt;
+  h->opt.kv_f16 = kv_f16;
   if (jcpus && !adapt) {
     const jsize n = env->GetArrayLength(jcpus);
     std::vector<jint> c(static_cast<size_t>(n));
@@ -126,6 +128,7 @@ JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_info(JNIEnv* env, jclass, 
     for (size_t i = 0; i < h->opt.cpus.size(); ++i) s += (i ? "," : "") + std::to_string(h->opt.cpus[i]);
   }
   if (h->opt.adapt_cpus) s += ", following the fast cores";
+  s += h->opt.kv_f16 ? ", KV FP16" : ", KV FP32";
   s += " | ctx " + std::to_string(h->session.n_ctx());
   return env->NewStringUTF(s.c_str());
 }

@@ -41,10 +41,15 @@ echo "== unit tests on the phone"
 "$ADB" shell "cd $PHONE_DIR && ./mie_tests ." | tr -d '\r' | tail -1
 
 fail=0
-# Both paths: the reference path, and the fast path (scalar on the desktop, NEON dotprod with 2 pinned threads on
-# the phone). The fast kernels are bit-identical across the two, so the generated ids must match exactly.
-for mode in ref fast; do
-  if [ $mode = ref ]; then dflags="--ref"; pflags="--ref"; else dflags=""; pflags="-t 2 --cpus 6,7"; fi
+# Three runs: the reference path, the fast path (scalar on the desktop, NEON dotprod with 2 pinned threads on the
+# phone) and the fast path with the FP16 KV cache. The fast kernels are bit-identical across the two machines, so the
+# generated ids must match exactly.
+for mode in ref fast fast-kv16; do
+  case $mode in
+    ref)      dflags="--ref"; pflags="--ref" ;;
+    fast)     dflags=""; pflags="-t 2 --cpus 6,7" ;;
+    fast-kv16) dflags="--kv-f16"; pflags="-t 2 --cpus 6,7 --kv-f16" ;;
+  esac
   echo "== $mode path"
 for p in "${PROMPTS[@]}"; do
   want=$(desktop_run generate $dflags "$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$REPO_ROOT/models/$MODEL")" | tr -d '\r')" "$p" "$N_NEW" | tr -d '\r' | grep '^out_ids:')

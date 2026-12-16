@@ -6,6 +6,7 @@
 // (what Android's low-memory killer judges) from the moment the model loads. Here the memory comes from an anonymous
 // mapping: the kernel backs a page only when it is first written, and release() hands pages back.
 #include <cstddef>
+#include <cstdint>
 
 namespace mie {
 
@@ -22,6 +23,9 @@ class ZeroBuffer {
   void release();
   float* data() { return p_; }
   const float* data() const { return p_; }
+  // The same memory as 16-bit values (2 * size() of them), e.g. an FP16 cache.
+  uint16_t* data_u16() { return reinterpret_cast<uint16_t*>(p_); }
+  const uint16_t* data_u16() const { return reinterpret_cast<const uint16_t*>(p_); }
   size_t size() const { return n_; }
 
  private:

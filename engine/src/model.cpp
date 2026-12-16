@@ -240,7 +240,7 @@ void Session::reset() {
 int64_t Session::kv_bytes_in_use() const {
   if (!model_) return 0;
   const ModelConfig& c = model_->config();
-  return 2 * c.n_layer * kv_hwm_ * c.n_head_kv * c.head_dim * static_cast<int64_t>(sizeof(float));
+  return 2 * c.n_layer * kv_hwm_ * c.n_head_kv * c.head_dim * (kv16_ ? 2 : 4);
 }
 
 int64_t Session::own_bytes() const {
@@ -267,8 +267,10 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
   n_ctx_ = n_ctx;
   n_past_ = 0;
   const size_t kv = static_cast<size_t>(c.n_layer * n_ctx * c.n_head_kv * c.head_dim);
-  if (!k_cache_.allocate(kv) || !v_cache_.allocate(kv)) {
-    *err = "cannot reserve the KV cache (" + std::to_string(2 * kv * sizeof(float) >> 20) + " MB)";
+  kv16_ = opt_.fast && opt_.kv_f16;
+  const size_t kv_floats = kv16_ ? (kv + 1) / 2 : kv;  // FP16: two values per float slot
+  if (!k_cache_.allocate(kv_floats) || !v_cache_.allocate(kv_floats)) {
+    *err = "cannot reserve the KV cache (" + std::to_string(2 * kv_floats * sizeof(float) >> 20) + " MB)";
     return false;
   }
   kv_hwm_ = 0;
@@ -472,33 +474,41 @@ void rope_apply(float* x, int64_t n_heads, int64_t head_dim, int64_t n_rot, cons
 // Dot product with four partial sums (fixed order, so results do not depend on the compiler).
 // The NEON versions below keep exactly these semantics: lane j of the accumulator is s_j, multiply and add are
 // separate (no fused multiply-add), and the final sum is (s0 + s1) + (s2 + s3). So scalar and NEON agree bit for bit.
-inline float dot4(const float* a, const float* b, int64_t n);
+// KV cache elements are float or FP16 (uint16_t); FP16 widens to float exactly, so the arithmetic is the same.
+inline float kv_at(const float* p, int64_t i) { return p[i]; }
+inline float kv_at(const uint16_t* p, int64_t i) { return ref::fp16_to_fp32(p[i]); }
+
+template <class T>
+inline float dot4(const float* a, const T* b, int64_t n);
 
 #if defined(__ARM_NEON)
 inline float hsum4(float32x4_t s) {
   return (vgetq_lane_f32(s, 0) + vgetq_lane_f32(s, 1)) + (vgetq_lane_f32(s, 2) + vgetq_lane_f32(s, 3));
 }
+inline float32x4_t kv_load4(const float* p) { return vld1q_f32(p); }
+inline float32x4_t kv_load4(const uint16_t* p) { return vcvt_f32_f16(vreinterpret_f16_u16(vld1_u16(p))); }
 #endif
 
 // scores[j] = dot4(q, k + j * stride, n) * scale for j in [0, count). With NEON four keys run at once so the
 // additions of different keys overlap (one key alone is a single chain of dependent adds).
-inline void dot4_rows(const float* q, const float* k, int64_t stride, int64_t n, int64_t count, float scale,
+template <class T>
+inline void dot4_rows(const float* q, const T* k, int64_t stride, int64_t n, int64_t count, float scale,
                       float* scores) {
   int64_t j = 0;
 #if defined(__ARM_NEON)
   if (n % 4 == 0) {
     for (; j + 4 <= count; j += 4) {
-      const float* k0 = k + j * stride;
-      const float* k1 = k0 + stride;
-      const float* k2 = k1 + stride;
-      const float* k3 = k2 + stride;
+      const T* k0 = k + j * stride;
+      const T* k1 = k0 + stride;
+      const T* k2 = k1 + stride;
+      const T* k3 = k2 + stride;
       float32x4_t a0 = vdupq_n_f32(0.0f), a1 = a0, a2 = a0, a3 = a0;
       for (int64_t i = 0; i < n; i += 4) {
         const float32x4_t qv = vld1q_f32(q + i);
-        a0 = vaddq_f32(a0, vmulq_f32(qv, vld1q_f32(k0 + i)));
-        a1 = vaddq_f32(a1, vmulq_f32(qv, vld1q_f32(k1 + i)));
-        a2 = vaddq_f32(a2, vmulq_f32(qv, vld1q_f32(k2 + i)));
-        a3 = vaddq_f32(a3, vmulq_f32(qv, vld1q_f32(k3 + i)));
+        a0 = vaddq_f32(a0, vmulq_f32(qv, kv_load4(k0 + i)));
+        a1 = vaddq_f32(a1, vmulq_f32(qv, kv_load4(k1 + i)));
+        a2 = vaddq_f32(a2, vmulq_f32(qv, kv_load4(k2 + i)));
+        a3 = vaddq_f32(a3, vmulq_f32(qv, kv_load4(k3 + i)));
       }
       scores[j] = hsum4(a0) * scale;
       scores[j + 1] = hsum4(a1) * scale;
@@ -511,29 +521,31 @@ inline void dot4_rows(const float* q, const float* k, int64_t stride, int64_t n,
 }
 
 // out[i] = out[i] + w * v[i] (separate multiply and add).
-inline void axpy(float w, const float* v, float* out, int64_t n) {
+template <class T>
+inline void axpy(float w, const T* v, float* out, int64_t n) {
   int64_t i = 0;
 #if defined(__ARM_NEON)
   const float32x4_t wv = vdupq_n_f32(w);
-  for (; i + 4 <= n; i += 4) vst1q_f32(out + i, vaddq_f32(vld1q_f32(out + i), vmulq_f32(wv, vld1q_f32(v + i))));
+  for (; i + 4 <= n; i += 4) vst1q_f32(out + i, vaddq_f32(vld1q_f32(out + i), vmulq_f32(wv, kv_load4(v + i))));
 #endif
-  for (; i < n; ++i) out[i] = out[i] + w * v[i];
+  for (; i < n; ++i) out[i] = out[i] + w * kv_at(v, i);
 }
 
 // out[i] = out[i] + (w[p] * inv) * v[p * stride + i] for p = 0, 1, ..., count - 1 in that order.
 // Same additions in the same order as calling axpy per p; with NEON a 32-float slice of out stays in registers
 // across all p instead of being loaded and stored once per position.
-inline void weighted_acc(const float* w, float inv, const float* v, int64_t stride, int64_t count, float* out,
+template <class T>
+inline void weighted_acc(const float* w, float inv, const T* v, int64_t stride, int64_t count, float* out,
                          int64_t n) {
 #if defined(__ARM_NEON)
   if (n % 32 == 0) {
     for (int64_t c = 0; c < n; c += 32) {
       float32x4_t a[8];
       for (int r = 0; r < 8; ++r) a[r] = vld1q_f32(out + c + 4 * r);
-      const float* vp = v + c;
+      const T* vp = v + c;
       for (int64_t p = 0; p < count; ++p, vp += stride) {
         const float32x4_t wv = vdupq_n_f32(w[p] * inv);
-        for (int r = 0; r < 8; ++r) a[r] = vaddq_f32(a[r], vmulq_f32(wv, vld1q_f32(vp + 4 * r)));
+        for (int r = 0; r < 8; ++r) a[r] = vaddq_f32(a[r], vmulq_f32(wv, kv_load4(vp + 4 * r)));
       }
       for (int r = 0; r < 8; ++r) vst1q_f32(out + c + 4 * r, a[r]);
     }
@@ -543,16 +555,17 @@ inline void weighted_acc(const float* w, float inv, const float* v, int64_t stri
   for (int64_t p = 0; p < count; ++p) axpy(w[p] * inv, v + p * stride, out, n);
 }
 
-inline float dot4(const float* a, const float* b, int64_t n) {
+template <class T>
+inline float dot4(const float* a, const T* b, int64_t n) {
   float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
   int64_t i = 0;
   for (; i + 4 <= n; i += 4) {
-    s0 = s0 + a[i] * b[i];
-    s1 = s1 + a[i + 1] * b[i + 1];
-    s2 = s2 + a[i + 2] * b[i + 2];
-    s3 = s3 + a[i + 3] * b[i + 3];
+    s0 = s0 + a[i] * kv_at(b, i);
+    s1 = s1 + a[i + 1] * kv_at(b, i + 1);
+    s2 = s2 + a[i + 2] * kv_at(b, i + 2);
+    s3 = s3 + a[i + 3] * kv_at(b, i + 3);
   }
-  for (; i < n; ++i) s0 = s0 + a[i] * b[i];
+  for (; i < n; ++i) s0 = s0 + a[i] * kv_at(b, i);
   return (s0 + s1) + (s2 + s3);
 }
 
@@ -636,8 +649,11 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
       return false;
     }
 
-    float* kc = k_cache_.data() + static_cast<size_t>(l * n_ctx_ * kv_dim);
-    float* vc = v_cache_.data() + static_cast<size_t>(l * n_ctx_ * kv_dim);
+    const size_t layer_off = static_cast<size_t>(l * n_ctx_ * kv_dim);
+    float* kc = kv16_ ? nullptr : k_cache_.data() + layer_off;
+    float* vc = kv16_ ? nullptr : v_cache_.data() + layer_off;
+    uint16_t* kc16 = kv16_ ? k_cache_.data_u16() + layer_off : nullptr;
+    uint16_t* vc16 = kv16_ ? v_cache_.data_u16() + layer_off : nullptr;
     const bool swa = c.is_swa(l);
     const float* lrc = rc + (swa ? n * half : 0);
     const float* lrs = rs + (swa ? n * half : 0);
@@ -645,8 +661,15 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
       const int64_t pos = n_past_ + t;
       rope_apply(q + t * q_dim, nh, hd, c.n_rot, lrc + t * half, lrs + t * half, c.rope_mode);
       rope_apply(k + t * kv_dim, nkv, hd, c.n_rot, lrc + t * half, lrs + t * half, c.rope_mode);
-      std::memcpy(kc + pos * kv_dim, k + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
-      std::memcpy(vc + pos * kv_dim, v + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
+      if (kv16_) {
+        for (int64_t i = 0; i < kv_dim; ++i) {
+          kc16[pos * kv_dim + i] = ref::fp32_to_fp16(k[t * kv_dim + i]);
+          vc16[pos * kv_dim + i] = ref::fp32_to_fp16(v[t * kv_dim + i]);
+        }
+      } else {
+        std::memcpy(kc + pos * kv_dim, k + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
+        std::memcpy(vc + pos * kv_dim, v + t * kv_dim, sizeof(float) * static_cast<size_t>(kv_dim));
+      }
     }
 
     mark(7);
@@ -662,6 +685,21 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
     pool.run([&](int tid, int nth) {
       float* S = F.scores.data() + static_cast<size_t>(tid * n_q_max * n_ctx_);
       std::vector<float> inv(static_cast<size_t>(n_q_max));
+      // FP16 cache: each block of keys / values is widened to FP32 once here and then read by every query of the item
+      // (up to kAttnTile * group of them) instead of each query converting it again. Widening is exact, so the
+      // results are the same either way.
+      std::vector<float> blk(kv16_ ? static_cast<size_t>(kAttnBlock * hd) : 0);
+      auto widen = [&](const uint16_t* src, int64_t p0, int64_t p1) {
+        for (int64_t p = p0; p < p1; ++p) {
+          const uint16_t* r = src + p * kv_dim;
+          float* o = blk.data() + (p - p0) * hd;
+          int64_t i = 0;
+#if defined(__ARM_NEON)
+          for (; i + 4 <= hd; i += 4) vst1q_f32(o + i, kv_load4(r + i));
+#endif
+          for (; i < hd; ++i) o[i] = ref::fp16_to_fp32(r[i]);
+        }
+      };
       // Items are taken from a shared counter, largest (latest tiles) first, so a slow thread takes fewer and no
       // thread is left with a big item at the end; for one-token decode (or MIE_SPLIT=static): round-robin.
       for (int64_t k = dyn ? next_item.fetch_add(1, std::memory_order_relaxed) : tid; k < n_items;
@@ -676,16 +714,23 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
         // First visible position: 0, or on a sliding-window layer the oldest of the last n_swa.
         auto lo = [&](int64_t j) { return swa ? std::max<int64_t>(0, len(j) - c.n_swa) : int64_t{0}; };
         const int64_t b_first = (lo(0) / kAttnBlock) * kAttnBlock;  // query 0 has the smallest window start
-        const float* kb = kc + kh * hd;
-        const float* vb = vc + kh * hd;
+        const float* kb = kv16_ ? nullptr : kc + kh * hd;
+        const float* vb = kv16_ ? nullptr : vc + kh * hd;
+        const uint16_t* kb16 = kv16_ ? kc16 + kh * hd : nullptr;
+        const uint16_t* vb16 = kv16_ ? vc16 + kh * hd : nullptr;
 
-        for (int64_t p0 = b_first; p0 < kv_end; p0 += kAttnBlock)
+        for (int64_t p0 = b_first; p0 < kv_end; p0 += kAttnBlock) {
+          if (kv16_) widen(kb16, p0, std::min(p0 + kAttnBlock, kv_end));
           for (int64_t j = 0; j < nq; ++j) {
             const int64_t a = std::max(p0, lo(j));
             const int64_t cnt = std::min(p0 + kAttnBlock, len(j)) - a;
-            if (cnt > 0)
-              dot4_rows(q + tok(j) * q_dim + head(j) * hd, kb + a * kv_dim, kv_dim, hd, cnt, scale, S + j * n_ctx_ + a);
+            if (cnt > 0) {
+              const float* qj = q + tok(j) * q_dim + head(j) * hd;
+              if (kv16_) dot4_rows(qj, blk.data() + (a - p0) * hd, hd, hd, cnt, scale, S + j * n_ctx_ + a);
+              else dot4_rows(qj, kb + a * kv_dim, kv_dim, hd, cnt, scale, S + j * n_ctx_ + a);
+            }
           }
+        }
 
         for (int64_t j = 0; j < nq; ++j) {
           float* s = S + j * n_ctx_;
@@ -702,14 +747,18 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
           for (int64_t i = 0; i < hd; ++i) out[i] = 0.0f;
         }
 
-        for (int64_t p0 = b_first; p0 < kv_end; p0 += kAttnBlock)
+        for (int64_t p0 = b_first; p0 < kv_end; p0 += kAttnBlock) {
+          if (kv16_) widen(vb16, p0, std::min(p0 + kAttnBlock, kv_end));
           for (int64_t j = 0; j < nq; ++j) {
             const int64_t a = std::max(p0, lo(j));
             const int64_t cnt = std::min(p0 + kAttnBlock, len(j)) - a;
-            if (cnt > 0)
-              weighted_acc(S + j * n_ctx_ + a, inv[static_cast<size_t>(j)], vb + a * kv_dim, kv_dim, cnt,
-                           att + tok(j) * q_dim + head(j) * hd, hd);
+            if (cnt > 0) {
+              float* oj = att + tok(j) * q_dim + head(j) * hd;
+              if (kv16_) weighted_acc(S + j * n_ctx_ + a, inv[static_cast<size_t>(j)], blk.data() + (a - p0) * hd, hd, cnt, oj, hd);
+              else weighted_acc(S + j * n_ctx_ + a, inv[static_cast<size_t>(j)], vb + a * kv_dim, kv_dim, cnt, oj, hd);
+            }
           }
+        }
       }
     });
 
