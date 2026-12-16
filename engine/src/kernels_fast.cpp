@@ -3,6 +3,7 @@
 #include "mie/kernels_fast.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -533,6 +534,16 @@ void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64
   else matmul_rows_scalar(W, X, Y, o0, o1);
 }
 
+bool dynamic_split(int64_t n_tok) {
+  static const int mode = [] {  // 0 auto, 1 static, 2 dynamic
+    const char* e = std::getenv("MIE_SPLIT");
+    if (e && std::strcmp(e, "static") == 0) return 1;
+    if (e && std::strcmp(e, "dynamic") == 0) return 2;
+    return 0;
+  }();
+  return mode == 2 || (mode == 0 && n_tok > 1);
+}
+
 bool matmul(const Tensor& W, const QuantAct& X, float* Y, ThreadPool& pool, Isa isa) {
   if (!supported(W.type) || W.ne[0] != X.n_in) return false;
   if (needs_k_act(W.type) && !X.has_k()) return false;  // caller did not make the per-256 activations
@@ -541,10 +552,37 @@ bool matmul(const Tensor& W, const QuantAct& X, float* Y, ThreadPool& pool, Isa 
   if (W.ne[0] % blk != 0) return false;
   const int64_t n_out = W.ne[1];
   const int64_t groups = (n_out + kRowGroup - 1) / kRowGroup;
-  pool.run([&](int tid, int nth) {
-    const int64_t g0 = groups * tid / nth, g1 = groups * (tid + 1) / nth;
-    const int64_t o0 = g0 * kRowGroup, o1 = std::min(n_out, g1 * kRowGroup);
-    if (o0 < o1) matmul_rows(W, X, Y, o0, o1, isa);
+  const int nth_run = pool.active();
+  if (nth_run <= 1) {
+    matmul_rows(W, X, Y, 0, n_out, isa);
+    return true;
+  }
+  if (!dynamic_split(X.n_tok)) {
+    pool.run([&](int tid, int nth) {
+      const int64_t g0 = groups * tid / nth, g1 = groups * (tid + 1) / nth;
+      const int64_t o0 = g0 * kRowGroup, o1 = std::min(n_out, g1 * kRowGroup);
+      if (o0 < o1) matmul_rows(W, X, Y, o0, o1, isa);
+    });
+    return true;
+  }
+  // Prompt: threads take chunks of row groups from a shared counter, so a thread on a slower or busier core simply
+  // does fewer chunks instead of holding the others up (an even split waits for the slowest thread). Rows are
+  // independent, so the result is the same however they are dealt out. Chunks match the kernels' own ~64 KB weight
+  // chunks. (Measured on the G54, Qwen2.5-0.5B: prompt +6% on 2 A78, +25% with one A78 busy, 2x on A78+A55.
+  // For one-token decode the even split stays: one contiguous stream per thread keeps the prefetchers going, and
+  // chunks lost 17% there.)
+  const size_t rb = std::max<size_t>(1, W.row_bytes());
+  const int64_t target = static_cast<int64_t>((X.n_tok > 1 ? 65536 : 16384) / rb) / kRowGroup;
+  const int64_t even = (groups + 4 * nth_run - 1) / (4 * nth_run);  // at least ~4 chunks per thread
+  const int64_t chunk = std::max<int64_t>(1, std::min(target, even));
+  std::atomic<int64_t> next{0};
+  pool.run([&](int, int) {
+    for (;;) {
+      const int64_t g0 = next.fetch_add(chunk, std::memory_order_relaxed);
+      if (g0 >= groups) break;
+      const int64_t o0 = g0 * kRowGroup, o1 = std::min(n_out, (g0 + chunk) * kRowGroup);
+      matmul_rows(W, X, Y, o0, o1, isa);
+    }
   });
   return true;
 }

@@ -1,5 +1,7 @@
 #include "mie/model.h"
 
+#include <atomic>
+
 #include "mie/kernels_fast.h"
 #include "mie/pack.h"
 #include "mie/threadpool.h"
@@ -288,7 +290,13 @@ bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vecto
     *err = "context full: " + std::to_string(n_past_ + n) + " > " + std::to_string(n_ctx_);
     return false;
   }
-  if (fast_ && fast_->gov) fast_->gov->check(*fast_->pool);
+  if (fast_ && fast_->gov) {
+    fast_->gov->check(*fast_->pool, n);
+    const double t0 = prof_now();
+    const bool ok = eval_fast(tokens, n, all_logits, logits, err);
+    if (ok && n == 1) fast_->gov->decode_done(*fast_->pool, prof_now() - t0);
+    return ok;
+  }
   return fast_ ? eval_fast(tokens, n, all_logits, logits, err) : eval_ref(tokens, n, all_logits, logits, err);
 }
 
@@ -604,10 +612,16 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
     // more positions, so items are dealt out round-robin to balance the threads.
     const int64_t n_tiles = (n + kAttnTile - 1) / kAttnTile, n_items = n_tiles * nkv;
     const int64_t n_q_max = kAttnTile * group;
+    std::atomic<int64_t> next_item{0};
+    const bool dyn = fast::dynamic_split(n);
     pool.run([&](int tid, int nth) {
       float* S = F.scores.data() + static_cast<size_t>(tid * n_q_max * n_ctx_);
       std::vector<float> inv(static_cast<size_t>(n_q_max));
-      for (int64_t it = tid; it < n_items; it += nth) {
+      // Items are taken from a shared counter, largest (latest tiles) first, so a slow thread takes fewer and no
+      // thread is left with a big item at the end; for one-token decode (or MIE_SPLIT=static): round-robin.
+      for (int64_t k = dyn ? next_item.fetch_add(1, std::memory_order_relaxed) : tid; k < n_items;
+           k = dyn ? next_item.fetch_add(1, std::memory_order_relaxed) : k + nth) {
+        const int64_t it = dyn ? n_items - 1 - k : k;
         const int64_t t0 = (it / nkv) * kAttnTile, kh = it % nkv;
         const int64_t nq = std::min(kAttnTile, n - t0) * group;
         const int64_t kv_end = n_past_ + t0 + nq / group;  // positions seen by the tile's last token

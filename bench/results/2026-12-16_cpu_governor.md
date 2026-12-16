@@ -41,6 +41,47 @@ the A55s and the slower one sets the pace.
 
 ## Not covered yet
 
-- `background` cpuset (0-5, littles only, seen after the foreground service stopped): the governor then plans 2 threads
-  on two A55; not measured.
-- The rate-based side (a core that is allowed but slow, e.g. throttled or busy with another app) is the next step.
+- `background` cpuset (0-5, littles only, seen after the foreground service stopped or with the screen off): the
+  governor then plans 2 threads on two A55; one data point below (4.4 tok/s), not compared.
+- A core that is allowed but busy: step 2 below.
+
+## Step 2: a core that is allowed but busy (same day)
+
+A core can stay allowed yet give us only part of its time (another app spinning on it) or run slower (throttled).
+Test: a spin loop of ours pinned to one A78 (`taskset 80` or `40`), `mie_bench` Qwen2.5-0.5B, 2 threads,
+pp256 + tg128, 3 reps, shell. Measured first, before any change:
+
+| Split | Normal: pp / tg | cpu7 busy: pp / tg | A78+A55 mixed (`-t 3 --cpus 5,6,7`): pp / tg |
+|---|---|---|---|
+| Even split (old) | 93-101 / 24.2-27.1 | 53-59 / 13.2-13.6 | 32 / 9.4 |
+| Chunks from a shared counter, prompt and decode | 99-106 / **20.2-21.8** | 68-72 / **9.2-11.1** | 63 / 16.5 |
+| One thread on the free A78 | | 49 / **16.8-17.8** | |
+
+- **Prompt (compute-bound): deal the work out in chunks** from a shared counter, so a slow core simply takes fewer
+  (chunks = the kernels' own ~64 KB weight chunks; attention items largest first). Kept: +8% normal, +35% with a
+  busy core, 2x mixed; Llama-3.2-1B pp512 unchanged (41.0 / 41.1 vs 42.0 / 36.7).
+- **Decode (memory-bound): chunks lose 17%** (one contiguous stream per thread keeps the prefetchers going), so decode
+  keeps the even split. And with a busy core no split helps: a decode matmul takes ~0.2 ms, so whenever the OS
+  pauses our thread on the shared core every step waits. One thread on the free core is faster than two.
+- **Decode tuner** (`DecodeTuner`, part of the governor): the pool times each thread's equal share; when the same
+  thread is slowest by >25% in two 16-token windows in a row, decode tries the plan without that core for a window
+  and keeps it only if tokens are >5% faster; while reduced it re-tries the full set every 256 tokens; a failed trial
+  backs off 8 windows. Prompt keeps all planned cores but puts the calling thread on a core the tuner trusts.
+
+Result (`-t 2 --cpus 6,7` = fixed pinning vs `-t 2 --adapt`; tg128 tok/s):
+
+| | Fixed pinning | Governor | Plan reported |
+|---|---|---|---|
+| No competing load (3 pairs) | 22.2 / 21.7 / 20.8 | 22.8 / 21.6 / 22.6 | both cores kept |
+| cpu7 busy (2 pairs) | 12.0 / 11.6 | **15.4 / 14.3** | decode on cpu6 |
+| cpu6 busy (2 pairs) | 11.4 / 10.7 | **16.1 / 14.8** | decode on cpu7 |
+
+- First version triggered on one window and once dropped a core with no load (21.5 vs 25.9): fixed by the
+  two-window rule and judging the trial against the better of the two windows; no false trigger since.
+- Prompt with a busy core depends on where the calling thread sits until the tuner has seen decode: `mie_bench` runs
+  all prompt reps first, so pinned vs governor swap places (cpu7 busy: 60-61 vs 52-53; cpu6 busy: 53-54 vs 57-62).
+  In a chat the first answer teaches the tuner.
+- Output: Llama-3.2-1B, 96 tokens with cpu7 busy and the tuner switching mid-generation: same ids as `-t 1`.
+  Unit tests: tuner logic with synthetic timings (drop, keep, undo, back-off, restore). Phone: 2742 checks pass.
+- App: with the screen off the process was in `background` (cpu 0-5, A55 only): Qwen2.5-0.5B wrote 4.4 tok/s on
+  two A55, output correct.

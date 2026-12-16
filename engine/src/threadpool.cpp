@@ -24,6 +24,10 @@ inline void cpu_relax() {
 }  // namespace
 
 namespace {
+double now_s() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 bool pin_thread(int tid, int cpu) {
 #if defined(__linux__) || defined(__ANDROID__)
   cpu_set_t set;
@@ -41,7 +45,7 @@ bool pin_thread(int tid, int cpu) {
 bool pin_current_thread(int cpu) { return pin_thread(0, cpu); }
 
 ThreadPool::ThreadPool(int n_threads, const std::vector<int>& cpus, bool pin_caller)
-    : n_(n_threads < 1 ? 1 : n_threads), tids_(static_cast<size_t>(n_)), cpus_(cpus) {
+    : n_(n_threads < 1 ? 1 : n_threads), tids_(static_cast<size_t>(n_)), cpus_(cpus), busy_(static_cast<size_t>(n_), 0.0) {
   active_.store(n_);
   for (auto& t : tids_) t.store(0);
   if (pin_caller && !cpus_.empty()) pin_current_thread(cpus_[0]);
@@ -82,7 +86,13 @@ ThreadPool::~ThreadPool() {
 void ThreadPool::run(const std::function<void(int, int)>& fn) {
   const int na = active_.load(std::memory_order_relaxed);
   if (na == 1) {
-    fn(0, 1);
+    if (timing_) {
+      const double t = now_s();
+      fn(0, 1);
+      busy_[0] += now_s() - t;
+    } else {
+      fn(0, 1);
+    }
     return;
   }
   job_ = &fn;
@@ -93,7 +103,13 @@ void ThreadPool::run(const std::function<void(int, int)>& fn) {
     generation_.fetch_add(1, std::memory_order_release);
   }
   cv_.notify_all();
-  fn(0, na);
+  if (timing_) {
+    const double t = now_s();
+    fn(0, na);
+    busy_[0] += now_s() - t;
+  } else {
+    fn(0, na);
+  }
   while (pending_.load(std::memory_order_acquire) != 0) cpu_relax();
   job_ = nullptr;
 }
@@ -136,7 +152,13 @@ void ThreadPool::worker(int id) {
     if (g == seen) continue;  // woken by set_active: deactivated, or nothing new yet
     seen = g;
     if (id >= active_.load(std::memory_order_acquire)) continue;  // deactivated before this job: not ours
-    (*job_)(id, active_.load(std::memory_order_relaxed));
+    if (timing_) {
+      const double t = now_s();
+      (*job_)(id, active_.load(std::memory_order_relaxed));
+      busy_[static_cast<size_t>(id)] += now_s() - t;
+    } else {
+      (*job_)(id, active_.load(std::memory_order_relaxed));
+    }
     pending_.fetch_sub(1, std::memory_order_acq_rel);
   }
 }

@@ -256,7 +256,7 @@ public class MainActivity extends Activity {
                         + "_khz_avg,cpu" + clockCpu + "_khz_min,plugged,battery_pct,cpu_plans,cpu_plan\n");
                 appLog("sustained start: " + loadedName + ", " + mins + " min, pp " + pp + " tg " + tg + " -> " + csv.getName());
                 long t0 = SystemClock.elapsedRealtime();
-                int lastPlans = -1;
+                String lastPlan = null;
                 ui.post(() -> setStatus("Sustained test running: " + csv.getName()));
                 while (!stopRequested) {
                     long el = (SystemClock.elapsedRealtime() - t0) / 1000;
@@ -273,9 +273,9 @@ public class MainActivity extends Activity {
                     long avg = n > 0 ? khzSum.get() / n : -1, min = n > 0 ? khzMin.get() : -1;
                     String plan = Engine.cpuPlan(handle);
                     int plans = Engine.cpuReplans(handle);
-                    if (plans != lastPlans) {
+                    if (!plan.equals(lastPlan)) {  // a re-plan, or the decode tuner dropped or restored a core
                         appLog("cpu plan at " + el + " s: " + plan);
-                        lastPlans = plans;
+                        lastPlan = plan;
                     }
                     String line = String.format(Locale.US, "%d,%.2f,%.2f,%d,%.3f,%.1f,%d,%d,%s,%d,%d,\"%s\"", el, r[1], r[0], st, head,
                             b.tempC, avg, min, b.plugged, b.pct, plans, plan.replace(" | plans " + plans, ""));

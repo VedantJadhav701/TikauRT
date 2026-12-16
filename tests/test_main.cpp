@@ -796,6 +796,46 @@ static void test_cpu_plan() {
 #endif
 }
 
+// Decode tuner with synthetic timings: core 0 of {0, 1} gets half its time (another app is busy on it).
+static void test_decode_tuner() {
+  const int W = DecodeTuner::kWindow;
+  DecodeTuner t;
+  t.reset(2);
+  CHECK((t.cores() == std::vector<int>{0, 1}));
+  // Balanced: nothing changes over many windows.
+  for (int i = 0; i < 20 * W; ++i) CHECK(!t.record(0.040, {0.030, 0.029}));
+  CHECK((t.cores() == std::vector<int>{0, 1}) && t.changes() == 0);
+  // One disturbed window: no trial.
+  for (int i = 0; i < W; ++i) CHECK(!t.record(0.075, {0.060, 0.030}));
+  for (int i = 0; i < W; ++i) CHECK(!t.record(0.040, {0.030, 0.029}));
+  CHECK((t.cores() == std::vector<int>{0, 1}));
+  // Core 0 slow (its share takes 2x) two windows in a row: the tuner tries core 1 alone.
+  bool changed = false;
+  for (int i = 0; i < 2 * W; ++i) changed = t.record(0.075, {0.060, 0.030}) || changed;
+  CHECK(changed && (t.cores() == std::vector<int>{1}));
+  // Core 1 alone is faster (0.056 < 0.95 * 0.075): kept.
+  for (int i = 0; i < W; ++i) t.record(0.056, {0.055});
+  CHECK((t.cores() == std::vector<int>{1}) && t.changes() == 1);
+  // After kRetryFull tokens it re-tries both; the other app has gone, both are faster now: back to {0, 1}.
+  for (int i = 0; i < DecodeTuner::kRetryFull; ++i) t.record(0.056, {0.055});
+  CHECK((t.cores() == std::vector<int>{0, 1}));
+  for (int i = 0; i < W; ++i) t.record(0.040, {0.030, 0.029});
+  CHECK((t.cores() == std::vector<int>{0, 1}) && t.changes() == 2);
+  // A trial that does not help is undone, and no new trial starts during the back-off.
+  DecodeTuner u;
+  u.reset(2);
+  for (int i = 0; i < 2 * W; ++i) u.record(0.050, {0.045, 0.030});  // thread 0 slow -> trial {1}
+  CHECK((u.cores() == std::vector<int>{1}));
+  for (int i = 0; i < W; ++i) u.record(0.070, {0.069});  // slower alone -> back to both
+  CHECK((u.cores() == std::vector<int>{0, 1}) && u.changes() == 0);
+  for (int i = 0; i < DecodeTuner::kBackoff * W; ++i) u.record(0.050, {0.045, 0.030});
+  CHECK((u.cores() == std::vector<int>{0, 1}));
+  // One core: nothing to tune.
+  DecodeTuner one;
+  one.reset(1);
+  for (int i = 0; i < 4 * W; ++i) CHECK(!one.record(0.05, {0.05}));
+}
+
 int main(int argc, char** argv) {
   const std::string dir = argc > 1 ? argv[1] : ".";
   struct {
@@ -805,7 +845,7 @@ int main(int argc, char** argv) {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
       {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
       {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
-      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"cpu_plan", test_cpu_plan},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
+      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"cpu_plan", test_cpu_plan}, {"decode_tuner", test_decode_tuner},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
   };
   for (auto& t : tests) {
     const int before = g_failures;

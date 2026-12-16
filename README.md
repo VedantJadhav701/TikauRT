@@ -23,7 +23,10 @@ A C++17 engine for running small language models offline on budget and mid-range
 - **Phase 3 (reliability layer): started.** CPU governor: when Android moves the app off a big core (sent to the
   background), the engine notices before the next step, re-plans threads onto the fastest cores still allowed and
   returns to both big cores when the app comes back. Background speed 2.1x writing / 1.9x prompt, at the one-core
-  ceiling; output unchanged ([results](bench/results/2026-12-16_cpu_governor.md)).
+  ceiling; output unchanged. A core that stays allowed but is busy with another app: prompt work is now dealt out in
+  chunks (a slow core takes fewer; +8% normally, +35% with a busy core), and a decode tuner drops a core that keeps
+  holding the others back, if that is measurably faster (busy A78: 11-12 -> 14-16 tok/s; no false trigger with no
+  load) ([results](bench/results/2026-12-16_cpu_governor.md)).
 
 | Component | State |
 |---|---|

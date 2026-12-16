@@ -70,6 +70,10 @@ void quantize_act_k(const float* X, QuantAct* out, Isa isa);
 void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1, Isa isa);
 
 // The whole matmul, rows split across the pool. Returns false if W's type is not supported.
+// Whether work for n_tok tokens is dealt out in chunks from a shared counter (prompt) rather than split evenly
+// (one-token decode). MIE_SPLIT=static / MIE_SPLIT=dynamic force one scheme, for comparisons.
+bool dynamic_split(int64_t n_tok);
+
 bool matmul(const Tensor& W, const QuantAct& X, float* Y, ThreadPool& pool, Isa isa);
 
 // Rows per thread are rounded to this, so each thread works on whole row groups.

@@ -38,6 +38,12 @@ class ThreadPool {
   // thread that calls run(). Returns false if any pinning was refused.
   bool repin(const std::vector<int>& cpus);
 
+  // Per-thread time spent inside jobs (seconds), accumulated across runs while timing is on. Read and reset between
+  // runs, from the thread that calls run().
+  void set_timing(bool on) { timing_ = on; }
+  const std::vector<double>& busy() const { return busy_; }
+  void reset_busy() { busy_.assign(busy_.size(), 0.0); }
+
  private:
   void worker(int id);
 
@@ -53,6 +59,8 @@ class ThreadPool {
   std::mutex mu_;
   std::condition_variable cv_;
   std::vector<int> cpus_;
+  bool timing_ = false;
+  std::vector<double> busy_;  // slot i written only by thread i during a run
 };
 
 // Best-effort: pin the calling thread to one CPU. Returns false if unsupported or refused.
