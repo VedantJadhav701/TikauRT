@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "mie/clock_monitor.h"
 #include "mie/gguf.h"
 #include "mie/kernels_ref.h"
 
@@ -103,6 +104,9 @@ class Session {
   // (the first plan counts). Empty / 0 otherwise.
   std::string cpu_plan() const;
   int cpu_replans() const;
+  // With adapt_cpus: the real clock of the cluster the session runs on, over the last ~2 s window (see
+  // clock_monitor.h). status.valid is false before the first window or where the counters are not readable.
+  ClockStatus clock_status() const;
 
   // Run n tokens starting at position n_past(). If all_logits, writes n * n_vocab logits (one row per
   // token); otherwise only the last token's n_vocab logits. Returns false on overflow or bad weights.

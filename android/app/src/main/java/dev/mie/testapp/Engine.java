@@ -22,6 +22,9 @@ final class Engine {
     /** The CPU governor's plan, e.g. "2 thread(s) on cpu7,6 (allowed 0-7) | plans 1"; "" without adapt. */
     static native String cpuPlan(long h);
 
+    /** Real clock of the cluster the engine runs on (last ~2 s): {top kHz, hardware max kHz, mean kHz}; 0 if unknown. */
+    static native long[] clock(long h);
+
     /** How many times the CPU governor has planned (the first plan counts). */
     static native int cpuReplans(long h);
 

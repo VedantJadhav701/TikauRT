@@ -124,6 +124,7 @@ int main(int argc, char** argv) {
 
   const int nth = opt.fast ? opt.n_threads : 1;
   if (!s.cpu_plan().empty()) std::fprintf(stderr, "cpu plan: %s (%d plan(s))\n", s.cpu_plan().c_str(), s.cpu_replans());
+  if (s.clock_status().valid) std::fprintf(stderr, "clock: %s\n", s.clock_status().describe().c_str());
   if (csv) {
     std::printf("engine,isa,threads,test,tok_s,sd\n");
     if (!pp.empty()) { Stat a = stat(pp); std::printf("mie,%s,%d,pp%d,%.3f,%.3f\n", s.isa_name(), nth, n_prompt, a.mean, a.sd); }

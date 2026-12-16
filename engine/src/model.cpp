@@ -187,6 +187,8 @@ bool Model::load(const GGUFFile& g, std::string* err) {
 struct Session::Fast {
   std::unique_ptr<ThreadPool> pool;
   std::unique_ptr<CpuGovernor> gov;
+  ClockMonitor clock;
+  int clock_cpu = -1;
   fast::Isa isa = fast::Isa::Scalar;
   fast::QuantAct qa;
   std::vector<float> x, h, q, k, v, att, o, g, u, wbuf;
@@ -223,6 +225,7 @@ Session::~Session() {
 const char* Session::isa_name() const { return fast_ ? fast::isa_name(fast_->isa) : "reference"; }
 std::string Session::cpu_plan() const { return fast_ && fast_->gov ? fast_->gov->describe() : std::string(); }
 int Session::cpu_replans() const { return fast_ && fast_->gov ? fast_->gov->replans() : 0; }
+ClockStatus Session::clock_status() const { return fast_ ? fast_->clock.status() : ClockStatus(); }
 
 bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const SessionOptions& opt) {
   const ModelConfig& c = model.config();
@@ -295,6 +298,14 @@ bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vecto
     const double t0 = prof_now();
     const bool ok = eval_fast(tokens, n, all_logits, logits, err);
     if (ok && n == 1) fast_->gov->decode_done(*fast_->pool, prof_now() - t0);
+    // Follow the cluster of the fastest planned core (re-initialised when a re-plan moves it).
+    const std::vector<int>& cp = fast_->gov->cpus();
+    if (!cp.empty() && cp[0] != fast_->clock_cpu) {
+      fast_->clock_cpu = cp[0];
+      fast_->clock.init(cp[0]);
+    } else {
+      fast_->clock.poll();
+    }
     return ok;
   }
   return fast_ ? eval_fast(tokens, n, all_logits, logits, err) : eval_ref(tokens, n, all_logits, logits, err);

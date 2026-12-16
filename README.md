@@ -27,6 +27,10 @@ A C++17 engine for running small language models offline on budget and mid-range
   chunks (a slow core takes fewer; +8% normally, +35% with a busy core), and a decode tuner drops a core that keeps
   holding the others back, if that is measurably faster (busy A78: 11-12 -> 14-16 tok/s; no false trigger with no
   load) ([results](bench/results/2026-12-16_cpu_governor.md)).
+  Thermal: on this phone Android's thermal API is blind to the throttling (thresholds 80-85 C; the SoC cuts the big
+  cores to 1.85 / 1.65 GHz at ~48 C skin), so instead of the planned headroom-driven rate cap the engine reports the
+  real clock from the kernel's per-frequency counters (validated against sampling); prompt loses 10% when cut, decode
+  nothing ([results](bench/results/2026-12-16_thermal_signals.md)).
 
 | Component | State |
 |---|---|

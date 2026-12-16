@@ -39,7 +39,7 @@ Files in that directory:
 
 | File | Content |
 |---|---|
-| `sustained_<time>_<model>.csv` | per round: `t_sec, tg_tps, pp_tps, thermal_status, thermal_headroom, battery_c, cpuN_khz_avg, cpuN_khz_min, plugged, battery_pct, cpu_plans, cpu_plan` (cpuN = the fastest core, sampled every 0.5 s during the round; cpu_plan = the CPU governor's current plan, cpu_plans = how many it has made) |
+| `sustained_<time>_<model>.csv` | per round: `t_sec, tg_tps, pp_tps, thermal_status, thermal_headroom, battery_c, cpuN_khz_avg, cpuN_khz_min, plugged, battery_pct, cpu_plans, cpu_plan, engine_top_khz, engine_max_khz` (cpuN = the fastest core, sampled every 0.5 s during the round; cpu_plan = the CPU governor's current plan, cpu_plans = how many it has made; engine_top/max_khz = the real clock of the cluster the engine runs on, from the clock monitor) |
 | `exit_log.csv` | every earlier exit of the app's process, once: time, reason, importance, PSS/RSS, what the app was doing |
 | `app_log.txt` | loads, generations (with the output text), test start/end and summaries |
 

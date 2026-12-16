@@ -137,6 +137,15 @@ JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_cpuPlan(JNIEnv* env, jclas
   return env->NewStringUTF(p.empty() ? "" : (p + " | plans " + std::to_string(h->session.cpu_replans())).c_str());
 }
 
+// The real clock of the cluster the engine runs on: {top kHz, hardware max kHz, mean kHz}; zeros if not known yet.
+JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_clock(JNIEnv* env, jclass, jlong jh) {
+  const mie::ClockStatus c = H(jh)->session.clock_status();
+  const jlong v[3] = {c.valid ? c.top_khz : 0, c.valid ? c.max_khz : 0, c.valid ? c.avg_khz : 0};
+  jlongArray a = env->NewLongArray(3);
+  env->SetLongArrayRegion(a, 0, 3, v);
+  return a;
+}
+
 JNIEXPORT jint JNICALL Java_dev_mie_testapp_Engine_cpuReplans(JNIEnv*, jclass, jlong jh) {
   return H(jh)->session.cpu_replans();
 }

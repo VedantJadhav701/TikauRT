@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "mie/arena.h"
+#include "mie/clock_monitor.h"
 #include "mie/cpu_governor.h"
 #include "mie/gguf.h"
 #include "mie/kernels_fast.h"
@@ -836,6 +837,28 @@ static void test_decode_tuner() {
   for (int i = 0; i < 4 * W; ++i) CHECK(!one.record(0.05, {0.05}));
 }
 
+static void test_clock_from_diff() {
+  // G54 big cluster: 2.05 GHz until the cut, then 1.85 GHz for most of the window, idle steps between evals.
+  std::vector<std::pair<int64_t, int64_t>> a = {{2200000, 100}, {2050000, 1000}, {1850000, 500}, {500000, 9000}};
+  std::vector<std::pair<int64_t, int64_t>> b = {{2200000, 101}, {2050000, 1010}, {1850000, 650}, {500000, 9040}};
+  int64_t top = 0, avg = 0;
+  CHECK(clock_from_diff(a, b, 0.10, &top, &avg));
+  CHECK(top == 1850000);  // 2.2 GHz (1 tick) and 2.05 GHz (10 ticks of 201) are under 10%
+  CHECK(avg > 500000 && avg < 1850000);
+  CHECK(!clock_from_diff(a, a, 0.10, &top, &avg));  // nothing elapsed
+  CHECK(clock_from_diff({}, b, 0.10, &top, &avg) && top == 500000);  // counts since boot: mostly idle
+#if defined(__linux__)
+  ClockMonitor m;
+  if (m.init(0)) {  // counters readable on this machine: a first window is reported
+    CHECK(!m.poll(1e9));
+    volatile double x = 0;
+    for (int i = 0; i < 20000000; ++i) x = x + 1.0;
+    m.poll(0.0);
+    CHECK(!m.status().valid || m.status().top_khz > 0);
+  }
+#endif
+}
+
 int main(int argc, char** argv) {
   const std::string dir = argc > 1 ? argv[1] : ".";
   struct {
@@ -845,7 +868,7 @@ int main(int argc, char** argv) {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
       {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
       {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
-      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"cpu_plan", test_cpu_plan}, {"decode_tuner", test_decode_tuner},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
+      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"cpu_plan", test_cpu_plan}, {"decode_tuner", test_decode_tuner}, {"clock_from_diff", test_clock_from_diff},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
   };
   for (auto& t : tests) {
     const int before = g_failures;

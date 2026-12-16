@@ -253,7 +253,7 @@ public class MainActivity extends Activity {
             List<double[]> rows = new ArrayList<>();
             try (FileWriter w = new FileWriter(csv)) {
                 w.write("t_sec,tg_tps,pp_tps,thermal_status,thermal_headroom,battery_c,cpu" + clockCpu
-                        + "_khz_avg,cpu" + clockCpu + "_khz_min,plugged,battery_pct,cpu_plans,cpu_plan\n");
+                        + "_khz_avg,cpu" + clockCpu + "_khz_min,plugged,battery_pct,cpu_plans,cpu_plan,engine_top_khz,engine_max_khz\n");
                 appLog("sustained start: " + loadedName + ", " + mins + " min, pp " + pp + " tg " + tg + " -> " + csv.getName());
                 long t0 = SystemClock.elapsedRealtime();
                 String lastPlan = null;
@@ -277,8 +277,9 @@ public class MainActivity extends Activity {
                         appLog("cpu plan at " + el + " s: " + plan);
                         lastPlan = plan;
                     }
-                    String line = String.format(Locale.US, "%d,%.2f,%.2f,%d,%.3f,%.1f,%d,%d,%s,%d,%d,\"%s\"", el, r[1], r[0], st, head,
-                            b.tempC, avg, min, b.plugged, b.pct, plans, plan.replace(" | plans " + plans, ""));
+                    long[] clk = Engine.clock(handle);
+                    String line = String.format(Locale.US, "%d,%.2f,%.2f,%d,%.3f,%.1f,%d,%d,%s,%d,%d,\"%s\",%d,%d", el, r[1], r[0], st, head,
+                            b.tempC, avg, min, b.plugged, b.pct, plans, plan.replace(" | plans " + plans, ""), clk[0], clk[1]);
                     w.write(line + "\n");
                     w.flush();
                     rows.add(new double[] {r[1], r[0]});
