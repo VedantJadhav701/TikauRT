@@ -87,6 +87,20 @@ public class MainActivity extends Activity {
         handleIntent(getIntent());
     }
 
+    /** Android's memory warnings (from Android 14 only UI_HIDDEN and BACKGROUND reach apps); logged with our state. */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        long[] sys = DeviceStats.systemMemory(this);
+        String eng = "";
+        if (handle != 0) {
+            long[] m = Engine.memory(handle);
+            eng = String.format(Locale.US, ", engine anon %d MB file %d MB swap %d MB", m[0] >> 10, m[1] >> 10, m[2] >> 10);
+        }
+        appLog("onTrimMemory " + DeviceStats.trimLevelName(level) + ": system avail " + sys[0] + " MB (threshold "
+                + sys[1] + ", low " + (sys[2] == 1) + ")" + eng + ", mode " + mode);
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -160,6 +174,7 @@ public class MainActivity extends Activity {
                 loadedName = name;
                 String info = Engine.info(handle);
                 appLog("loaded " + name + " in " + (SystemClock.elapsedRealtime() - t0) + " ms: " + info);
+                appLog("memory after load: " + memoryLine());
                 ui.post(() -> setStatus(info));
                 ExitLog.setState(this, "loaded " + name);
                 ui.post(() -> {
@@ -200,6 +215,7 @@ public class MainActivity extends Activity {
                         (int) r[0], r[0] / r[1], (int) r[2], r[3] > 0 ? (r[2] - 1) / r[3] : 0.0);
                 appLog("output: " + text.toString().replace("\n", "\\n"));
                 appLog("generate: " + stats);
+                appLog("memory after generate: " + memoryLine());
                 ui.post(() -> setStatus(Engine.info(handle) + "\n" + stats));
             } catch (RuntimeException e) {
                 fail("generate", e);
@@ -253,7 +269,8 @@ public class MainActivity extends Activity {
             List<double[]> rows = new ArrayList<>();
             try (FileWriter w = new FileWriter(csv)) {
                 w.write("t_sec,tg_tps,pp_tps,thermal_status,thermal_headroom,battery_c,cpu" + clockCpu
-                        + "_khz_avg,cpu" + clockCpu + "_khz_min,plugged,battery_pct,cpu_plans,cpu_plan,engine_top_khz,engine_max_khz\n");
+                        + "_khz_avg,cpu" + clockCpu + "_khz_min,plugged,battery_pct,cpu_plans,cpu_plan,engine_top_khz,engine_max_khz,"
+                        + "rss_anon_mb,rss_file_mb,swap_mb,majflt_per_s,engine_buffers_mb,sys_avail_mb,sys_low_memory\n");
                 appLog("sustained start: " + loadedName + ", " + mins + " min, pp " + pp + " tg " + tg + " -> " + csv.getName());
                 long t0 = SystemClock.elapsedRealtime();
                 String lastPlan = null;
@@ -278,8 +295,12 @@ public class MainActivity extends Activity {
                         lastPlan = plan;
                     }
                     long[] clk = Engine.clock(handle);
+                    long[] mem = Engine.memory(handle);
+                    long[] sys = DeviceStats.systemMemory(this);
                     String line = String.format(Locale.US, "%d,%.2f,%.2f,%d,%.3f,%.1f,%d,%d,%s,%d,%d,\"%s\",%d,%d", el, r[1], r[0], st, head,
-                            b.tempC, avg, min, b.plugged, b.pct, plans, plan.replace(" | plans " + plans, ""), clk[0], clk[1]);
+                            b.tempC, avg, min, b.plugged, b.pct, plans, plan.replace(" | plans " + plans, ""), clk[0], clk[1])
+                            + String.format(Locale.US, ",%d,%d,%d,%.1f,%.1f,%d,%d", mem[0] >> 10, mem[1] >> 10, mem[2] >> 10,
+                                    mem[4] / 1000.0, mem[5] / 1048576.0, sys[0], sys[2]);
                     w.write(line + "\n");
                     w.flush();
                     rows.add(new double[] {r[1], r[0]});
@@ -335,6 +356,16 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------------------------------------ helpers
+
+    /** Our process's memory (kernel accounting) and Android's view of the system's, in one line for app_log. */
+    private String memoryLine() {
+        long[] sys = DeviceStats.systemMemory(this);
+        String s = String.format(Locale.US, "system avail %d MB (threshold %d, low %b)", sys[0], sys[1], sys[2] == 1);
+        if (handle == 0) return s;
+        long[] m = Engine.memory(handle);
+        return String.format(Locale.US, "anon %d MB, file %d MB, swap %d MB, engine buffers %.1f MB, %d major faults; ",
+                m[0] >> 10, m[1] >> 10, m[2] >> 10, m[5] / 1048576.0, m[3]) + s;
+    }
 
     private void appLog(String msg) {
         Log.i(TAG, msg);

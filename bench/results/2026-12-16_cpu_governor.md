@@ -85,3 +85,20 @@ Result (`-t 2 --cpus 6,7` = fixed pinning vs `-t 2 --adapt`; tg128 tok/s):
   Unit tests: tuner logic with synthetic timings (drop, keep, undo, back-off, restore). Phone: 2742 checks pass.
 - App: with the screen off the process was in `background` (cpu 0-5, A55 only): Qwen2.5-0.5B wrote 4.4 tok/s on
   two A55, output correct.
+
+## Bug found and fixed: race when the thread count changes (same day)
+
+The phone golden check crashed once in its unit-test step (segmentation fault) while the phone was in use. Repeated
+under load (busy loops on cpu6 and cpu7): 2 failures in 15 and 18 runs, all in the `set_active` stress test.
+
+Cause: a worker left out of a job read the job signal, was paused by the OS before checking whether it took part,
+and meanwhile the caller finished that job, raised the thread count and published the next job. The worker then
+checked the *current* count, counted itself in and ran the next job as if it were the one it had seen, and later ran
+it again: a double count, or a call through `job_` after it was cleared (the crash). Only possible when the count
+changes between jobs, i.e. with the governor.
+
+Fix: the job generation and that job's thread count are published together in one atomic word; a worker decides by
+the count of the generation it saw. If it is not included it never touches the job; if it is, the caller waits for
+it, so the job cannot change under it. Regression test `threadpool_switch_race` (20,000 one-shot jobs, count
+changing every job). Phone, under load: old thread pool **8/8 runs crashed** in that test, fixed **0/15**.
+Decode speed unchanged (tg128 23.8 / 21.3 pinned, 24.3 / 24.4 governor).

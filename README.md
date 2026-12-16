@@ -31,6 +31,10 @@ A C++17 engine for running small language models offline on budget and mid-range
   cores to 1.85 / 1.65 GHz at ~48 C skin), so instead of the planned headroom-driven rate cap the engine reports the
   real clock from the kernel's per-frequency counters (validated against sampling); prompt loses 10% when cut, decode
   nothing ([results](bench/results/2026-12-16_thermal_signals.md)).
+  Memory: the engine reports the process's anonymous / file-backed memory, major page faults and system memory (the
+  app logs them, and every `onTrimMemory`); the KV cache now takes memory only for positions actually used and gives
+  it back on reset: Llama-3.2-1B after a short chat 206 -> 78 MB anonymous memory, output unchanged
+  ([results](bench/results/2026-12-16_memory_signals.md)).
 
 | Component | State |
 |---|---|

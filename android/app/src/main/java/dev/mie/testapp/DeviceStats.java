@@ -24,6 +24,28 @@ final class DeviceStats {
         }
     }
 
+    /** Android's view of system memory: {available MB, low-memory threshold MB, 1 if lowMemory else 0}. */
+    static long[] systemMemory(Context ctx) {
+        android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        am.getMemoryInfo(mi);
+        return new long[] {mi.availMem >> 20, mi.threshold >> 20, mi.lowMemory ? 1 : 0};
+    }
+
+    /** onTrimMemory level as a name. */
+    static String trimLevelName(int level) {
+        switch (level) {
+            case 5: return "RUNNING_MODERATE";
+            case 10: return "RUNNING_LOW";
+            case 15: return "RUNNING_CRITICAL";
+            case 20: return "UI_HIDDEN";
+            case 40: return "BACKGROUND";
+            case 60: return "MODERATE";
+            case 80: return "COMPLETE";
+            default: return "LEVEL_" + level;
+        }
+    }
+
     static int cpuCount() {
         return Runtime.getRuntime().availableProcessors();
     }

@@ -45,7 +45,7 @@ bool pin_thread(int tid, int cpu) {
 bool pin_current_thread(int cpu) { return pin_thread(0, cpu); }
 
 ThreadPool::ThreadPool(int n_threads, const std::vector<int>& cpus, bool pin_caller)
-    : n_(n_threads < 1 ? 1 : n_threads), tids_(static_cast<size_t>(n_)), cpus_(cpus), busy_(static_cast<size_t>(n_), 0.0) {
+    : n_(n_threads < 1 ? 1 : n_threads > 255 ? 255 : n_threads), tids_(static_cast<size_t>(n_)), cpus_(cpus), busy_(static_cast<size_t>(n_), 0.0) {
   active_.store(n_);
   for (auto& t : tids_) t.store(0);
   if (pin_caller && !cpus_.empty()) pin_current_thread(cpus_[0]);
@@ -60,7 +60,7 @@ void ThreadPool::set_active(int n) {
   {
     std::lock_guard<std::mutex> lock(mu_);
     active_.store(n, std::memory_order_release);
-    active_gen_ = generation_.load(std::memory_order_acquire);
+    active_gen_ = state_.load(std::memory_order_acquire) >> 8;
   }
   cv_.notify_all();  // reactivated workers wake up; deactivated ones notice at their next wait
 }
@@ -77,7 +77,7 @@ ThreadPool::~ThreadPool() {
   {
     std::lock_guard<std::mutex> lock(mu_);
     stop_.store(true);
-    generation_.fetch_add(1);
+    state_.store(((state_.load() >> 8) + 1) << 8);  // a new generation that includes nobody
   }
   cv_.notify_all();
   for (auto& t : threads_) t.join();
@@ -100,7 +100,8 @@ void ThreadPool::run(const std::function<void(int, int)>& fn) {
   {
     // Publishing under the mutex guarantees a worker that is about to sleep sees the new generation.
     std::lock_guard<std::mutex> lock(mu_);
-    generation_.fetch_add(1, std::memory_order_release);
+    const uint64_t g = (state_.load(std::memory_order_relaxed) >> 8) + 1;
+    state_.store((g << 8) | static_cast<uint64_t>(na), std::memory_order_release);
   }
   cv_.notify_all();
   if (timing_) {
@@ -121,7 +122,7 @@ void ThreadPool::worker(int id) {
   const int tid = id;
 #endif
   if (!cpus_.empty()) pin_current_thread(cpus_[static_cast<size_t>(id) % cpus_.size()]);
-  uint64_t seen = generation_.load(std::memory_order_acquire);
+  uint64_t seen = state_.load(std::memory_order_acquire) >> 8;
   tids_[static_cast<size_t>(id)].store(tid, std::memory_order_release);
   for (;;) {
     if (id >= active_.load(std::memory_order_acquire)) {
@@ -134,30 +135,35 @@ void ThreadPool::worker(int id) {
     }
     // Spin for a while, then sleep until the generation changes.
     const auto spin_until = std::chrono::steady_clock::now() + kSpinFor;
-    uint64_t g = generation_.load(std::memory_order_acquire);
-    while (g == seen && std::chrono::steady_clock::now() < spin_until) {
-      for (int i = 0; i < 64 && g == seen; ++i) {
+    uint64_t s = state_.load(std::memory_order_acquire);
+    while ((s >> 8) == seen && std::chrono::steady_clock::now() < spin_until) {
+      for (int i = 0; i < 64 && (s >> 8) == seen; ++i) {
         cpu_relax();
-        g = generation_.load(std::memory_order_acquire);
+        s = state_.load(std::memory_order_acquire);
       }
     }
-    if (g == seen) {
+    if ((s >> 8) == seen) {
       std::unique_lock<std::mutex> lock(mu_);
       cv_.wait(lock, [&] {
-        return generation_.load(std::memory_order_acquire) != seen || id >= active_.load(std::memory_order_acquire);
+        return (state_.load(std::memory_order_acquire) >> 8) != seen || id >= active_.load(std::memory_order_acquire);
       });
-      g = generation_.load(std::memory_order_acquire);
+      s = state_.load(std::memory_order_acquire);
     }
     if (stop_.load()) return;
-    if (g == seen) continue;  // woken by set_active: deactivated, or nothing new yet
-    seen = g;
-    if (id >= active_.load(std::memory_order_acquire)) continue;  // deactivated before this job: not ours
+    if ((s >> 8) == seen) continue;  // woken by set_active: deactivated, or nothing new yet
+    seen = s >> 8;
+    // Take part only if this generation's own thread count includes us. That count was published together with the
+    // generation, so it cannot be a later one: a worker paused here while the caller finished this job, changed the
+    // count and published the next job must not run that next job as if it were this one. If we are included, the
+    // caller waits for us, so job_ stays this generation's job until we decrement pending_.
+    const int na = static_cast<int>(s & 0xff);
+    if (id >= na) continue;
     if (timing_) {
       const double t = now_s();
-      (*job_)(id, active_.load(std::memory_order_relaxed));
+      (*job_)(id, na);
       busy_[static_cast<size_t>(id)] += now_s() - t;
     } else {
-      (*job_)(id, active_.load(std::memory_order_relaxed));
+      (*job_)(id, na);
     }
     pending_.fetch_sub(1, std::memory_order_acq_rel);
   }

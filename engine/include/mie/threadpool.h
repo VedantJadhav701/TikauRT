@@ -49,11 +49,13 @@ class ThreadPool {
 
   int n_;
   std::atomic<int> active_{1};
-  uint64_t active_gen_ = 0;  // generation_ when set_active last ran (guarded by mu_)
+  uint64_t active_gen_ = 0;  // job generation when set_active last ran (guarded by mu_)
   std::vector<std::atomic<int>> tids_;  // kernel thread id of each worker (0 for the caller's slot)
   std::vector<std::thread> threads_;
   const std::function<void(int, int)>* job_ = nullptr;
-  std::atomic<uint64_t> generation_{0};
+  // (job generation << 8) | number of threads taking part in that job, published together so a worker judges
+  // whether a job is its own by that job's thread count, never by a count set after it (see worker()).
+  std::atomic<uint64_t> state_{0};
   std::atomic<int> pending_{0};
   std::atomic<bool> stop_{false};
   std::mutex mu_;

@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "mie/clock_monitor.h"
+#include "mie/memory_monitor.h"
+#include "mie/zero_buffer.h"
 #include "mie/gguf.h"
 #include "mie/kernels_ref.h"
 
@@ -107,6 +109,11 @@ class Session {
   // With adapt_cpus: the real clock of the cluster the session runs on, over the last ~2 s window (see
   // clock_monitor.h). status.valid is false before the first window or where the counters are not readable.
   ClockStatus clock_status() const;
+  // The process's memory (see memory_monitor.h), refreshed at most every ~2 s during evals; reads it now if no eval
+  // has run yet.
+  MemoryStatus memory_status() const;
+  // Bytes this session allocated itself (KV cache, activations, scratch): the part of RssAnon the engine owns.
+  int64_t own_bytes() const;
 
   // Run n tokens starting at position n_past(). If all_logits, writes n * n_vocab logits (one row per
   // token); otherwise only the last token's n_vocab logits. Returns false on overflow or bad weights.
@@ -114,7 +121,11 @@ class Session {
 
   int64_t n_past() const { return n_past_; }
   int64_t n_ctx() const { return n_ctx_; }
-  void reset() { n_past_ = 0; }
+  // Start a new sequence. The KV cache's pages go back to the system (they are re-taken as the new sequence grows).
+  void reset();
+  // KV cache bytes in use: positions written since the last reset, all layers, K and V. The cache is reserved for
+  // n_ctx positions but only written pages count as memory.
+  int64_t kv_bytes_in_use() const;
 
  private:
   bool eval_ref(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err);
@@ -125,9 +136,11 @@ class Session {
   SessionOptions opt_;
   int64_t n_ctx_ = 0;
   int64_t n_past_ = 0;
-  std::vector<float> k_cache_;  // [layer][pos][n_head_kv * head_dim]
-  std::vector<float> v_cache_;
+  ZeroBuffer k_cache_;  // [layer][pos][n_head_kv * head_dim]; pages taken from the system as positions are written
+  ZeroBuffer v_cache_;
+  int64_t kv_hwm_ = 0;  // highest n_past since the last reset (positions with pages in use)
   std::vector<float> row_scratch_;
+  MemoryMonitor mem_;
   struct Fast;                   // fast-path state (thread pool, quantized activations, buffers)
   std::unique_ptr<Fast> fast_;
 };

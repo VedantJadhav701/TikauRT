@@ -1,5 +1,6 @@
 // Self-contained unit tests (no external framework, so they also run on the phone via adb).
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +11,8 @@
 #include "mie/arena.h"
 #include "mie/clock_monitor.h"
 #include "mie/cpu_governor.h"
+#include "mie/memory_monitor.h"
+#include "mie/zero_buffer.h"
 #include "mie/gguf.h"
 #include "mie/kernels_fast.h"
 #include "mie/kernels_ref.h"
@@ -763,6 +766,30 @@ static void test_threadpool_active() {
   CHECK(pool.active() == 4);
 }
 
+// The race fixed on 2026-12-16: a worker left out of a job, paused before checking, must not run the next job (which
+// may include it) as if it were the one it saw. Tiny jobs, the count changing after every job; under load (other
+// threads busy) this crashed or double-counted within a few thousand jobs before the fix.
+static void test_threadpool_switch_race() {
+  ThreadPool pool(4);
+  bool ok = true;
+  std::atomic<int> calls{0};
+  for (int rep = 0; rep < 20000 && ok; ++rep) {
+    const int na = 1 + (rep * 7) % 4;
+    pool.set_active(na);
+    calls = 0;
+    std::vector<std::atomic<int>> hits(4);
+    for (auto& h : hits) h = 0;
+    pool.run([&](int tid, int nth) {
+      hits[static_cast<size_t>(tid)]++;
+      calls++;
+      if (nth != na) ok = false;
+    });
+    ok = ok && calls == na;
+    for (int t = 0; t < 4; ++t) ok = ok && hits[static_cast<size_t>(t)] == (t < na ? 1 : 0);
+  }
+  CHECK(ok);
+}
+
 static void test_cpu_plan() {
   // Moto G54 (Dimensity 7020): cpu0-5 A55 (capacity 1024 * 2.0/2.2 * A55/A78 ~ 400), cpu6-7 A78 (1024).
   std::vector<CpuCore> g54;
@@ -859,7 +886,50 @@ static void test_clock_from_diff() {
 #endif
 }
 
+static void test_memory_monitor() {
+#if defined(__linux__)
+  const MemoryStatus a = read_memory_status();
+  CHECK(a.valid && a.rss_anon_kb > 0 && a.majflt >= 0);
+  {
+    std::vector<char> big(64u << 20);  // 64 MB, touched: must show up as anonymous memory
+    for (size_t i = 0; i < big.size(); i += 4096) big[i] = static_cast<char>(i);
+    const MemoryStatus b = read_memory_status();
+    CHECK(b.rss_anon_kb - a.rss_anon_kb > 50 * 1024);
+    CHECK(big[4096] == static_cast<char>(4096));
+  }
+  MemoryMonitor m;
+  CHECK(m.poll(0.0) && m.status().valid && m.status().majflt_per_s == 0.0);
+  CHECK(!m.poll(1e9));
+  CHECK(m.poll(0.0) && m.status().majflt_per_s >= 0.0);
+  CHECK(!m.status().describe().empty());
+#endif
+}
+
+static void test_zero_buffer() {
+  ZeroBuffer z;
+  const size_t n = 16u << 20;  // 16 M floats = 64 MB
+  const int64_t a0 = read_memory_status().rss_anon_kb;
+  CHECK(z.allocate(n) && z.size() == n && z.data() != nullptr);
+  CHECK(z.data()[0] == 0.0f && z.data()[n - 1] == 0.0f);
+#if defined(__linux__)
+  CHECK(read_memory_status().rss_anon_kb - a0 < 4 * 1024);  // reserved, not resident
+#endif
+  for (size_t i = 0; i < n / 4; ++i) z.data()[i] = 1.0f;  // write the first quarter
+#if defined(__linux__)
+  const int64_t a1 = read_memory_status().rss_anon_kb - a0;
+  CHECK(a1 > 14 * 1024 && a1 < 20 * 1024);  // ~16 MB resident
+#endif
+  z.release();
+  CHECK(z.data()[0] == 0.0f && z.data()[n / 4 - 1] == 0.0f && z.size() == n);
+#if defined(__linux__)
+  CHECK(read_memory_status().rss_anon_kb - a0 < 4 * 1024);  // handed back
+#endif
+  z.data()[5] = 2.0f;  // still usable after release
+  CHECK(z.data()[5] == 2.0f);
+}
+
 int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);  // keep every line if a test crashes
   const std::string dir = argc > 1 ? argv[1] : ".";
   struct {
     const char* name;
@@ -868,7 +938,7 @@ int main(int argc, char** argv) {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
       {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
       {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
-      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"cpu_plan", test_cpu_plan}, {"decode_tuner", test_decode_tuner}, {"clock_from_diff", test_clock_from_diff},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
+      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"threadpool_switch_race", test_threadpool_switch_race}, {"cpu_plan", test_cpu_plan}, {"decode_tuner", test_decode_tuner}, {"clock_from_diff", test_clock_from_diff}, {"memory_monitor", test_memory_monitor}, {"zero_buffer", test_zero_buffer},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
   };
   for (auto& t : tests) {
     const int before = g_failures;

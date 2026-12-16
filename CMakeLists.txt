@@ -37,6 +37,8 @@ add_library(mie STATIC
   engine/src/threadpool.cpp
   engine/src/cpu_governor.cpp
   engine/src/clock_monitor.cpp
+  engine/src/memory_monitor.cpp
+  engine/src/zero_buffer.cpp
   engine/src/tokenizer.cpp
   engine/src/model.cpp
 )

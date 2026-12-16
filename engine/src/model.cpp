@@ -226,6 +226,35 @@ const char* Session::isa_name() const { return fast_ ? fast::isa_name(fast_->isa
 std::string Session::cpu_plan() const { return fast_ && fast_->gov ? fast_->gov->describe() : std::string(); }
 int Session::cpu_replans() const { return fast_ && fast_->gov ? fast_->gov->replans() : 0; }
 ClockStatus Session::clock_status() const { return fast_ ? fast_->clock.status() : ClockStatus(); }
+MemoryStatus Session::memory_status() const { return mem_.status().valid ? mem_.status() : read_memory_status(); }
+
+void Session::reset() {
+  n_past_ = 0;
+  if (kv_hwm_ > 0) {
+    k_cache_.release();
+    v_cache_.release();
+  }
+  kv_hwm_ = 0;
+}
+
+int64_t Session::kv_bytes_in_use() const {
+  if (!model_) return 0;
+  const ModelConfig& c = model_->config();
+  return 2 * c.n_layer * kv_hwm_ * c.n_head_kv * c.head_dim * static_cast<int64_t>(sizeof(float));
+}
+
+int64_t Session::own_bytes() const {
+  auto b = [](const auto& v) { return static_cast<int64_t>(v.capacity() * sizeof(v[0])); };
+  int64_t n = kv_bytes_in_use() + b(row_scratch_);
+  if (fast_) {
+    const Fast& F = *fast_;
+    for (const std::vector<float>* v : {&F.x, &F.h, &F.q, &F.k, &F.v, &F.att, &F.o, &F.g, &F.u, &F.wbuf, &F.rope_cos,
+                                        &F.rope_sin, &F.scores})
+      n += b(*v);
+    n += b(F.qa.q) + b(F.qa.d) + b(F.qa.sx) + b(F.qa.s16) + b(F.qa.qk) + b(F.qa.dk) + b(F.qa.sk16);
+  }
+  return n;
+}
 
 bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const SessionOptions& opt) {
   const ModelConfig& c = model.config();
@@ -238,8 +267,11 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
   n_ctx_ = n_ctx;
   n_past_ = 0;
   const size_t kv = static_cast<size_t>(c.n_layer * n_ctx * c.n_head_kv * c.head_dim);
-  k_cache_.assign(kv, 0.0f);
-  v_cache_.assign(kv, 0.0f);
+  if (!k_cache_.allocate(kv) || !v_cache_.allocate(kv)) {
+    *err = "cannot reserve the KV cache (" + std::to_string(2 * kv * sizeof(float) >> 20) + " MB)";
+    return false;
+  }
+  kv_hwm_ = 0;
   int64_t widest = c.n_embd;
   if (c.n_ff > widest) widest = c.n_ff;
   if (c.n_head * c.head_dim > widest) widest = c.n_head * c.head_dim;
@@ -293,6 +325,7 @@ bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vecto
     *err = "context full: " + std::to_string(n_past_ + n) + " > " + std::to_string(n_ctx_);
     return false;
   }
+  mem_.poll();
   if (fast_ && fast_->gov) {
     fast_->gov->check(*fast_->pool, n);
     const double t0 = prof_now();
@@ -414,6 +447,7 @@ bool Session::eval_ref(const int32_t* tokens, int64_t n, bool all_logits, std::v
   }
   softcap(logits->data(), rows * c.n_vocab, c.logit_softcap);
   n_past_ += n;
+  kv_hwm_ = std::max(kv_hwm_, n_past_);
   return true;
 }
 
@@ -734,6 +768,7 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
   softcap(logits->data(), rows * c.n_vocab, c.logit_softcap);
   mark(6);
   n_past_ += n;
+  kv_hwm_ = std::max(kv_hwm_, n_past_);
   return true;
 }
 

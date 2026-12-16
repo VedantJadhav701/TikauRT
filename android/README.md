@@ -39,9 +39,9 @@ Files in that directory:
 
 | File | Content |
 |---|---|
-| `sustained_<time>_<model>.csv` | per round: `t_sec, tg_tps, pp_tps, thermal_status, thermal_headroom, battery_c, cpuN_khz_avg, cpuN_khz_min, plugged, battery_pct, cpu_plans, cpu_plan, engine_top_khz, engine_max_khz` (cpuN = the fastest core, sampled every 0.5 s during the round; cpu_plan = the CPU governor's current plan, cpu_plans = how many it has made; engine_top/max_khz = the real clock of the cluster the engine runs on, from the clock monitor) |
+| `sustained_<time>_<model>.csv` | per round: `t_sec, tg_tps, pp_tps, thermal_status, thermal_headroom, battery_c, cpuN_khz_avg, cpuN_khz_min, plugged, battery_pct, cpu_plans, cpu_plan, engine_top_khz, engine_max_khz` (cpuN = the fastest core, sampled every 0.5 s during the round; cpu_plan = the CPU governor's current plan, cpu_plans = how many it has made; engine_top/max_khz = the real clock of the cluster the engine runs on, from the clock monitor; then rss_anon_mb, rss_file_mb, swap_mb, majflt_per_s, engine_buffers_mb, sys_avail_mb, sys_low_memory) |
 | `exit_log.csv` | every earlier exit of the app's process, once: time, reason, importance, PSS/RSS, what the app was doing |
-| `app_log.txt` | loads, generations (with the output text), test start/end and summaries |
+| `app_log.txt` | loads, generations (with the output text), memory after each load and generation, every `onTrimMemory`, CPU plan changes, test start/end and summaries |
 
 "Follow the fast cores" (on by default, `--ez adapt false` to turn off) lets the engine's CPU governor keep the threads
 on the fastest cores Android allows, re-planning when the app is moved between cpusets; app_log.txt records each plan.

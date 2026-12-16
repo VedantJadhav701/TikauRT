@@ -146,6 +146,18 @@ JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_clock(JNIEnv* env, jcla
   return a;
 }
 
+// The process's memory as the kernel accounts it, plus the engine's own buffers:
+// {RssAnon kB, RssFile kB, VmSwap kB, major faults, major faults per s x1000, engine buffer bytes}.
+JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_memory(JNIEnv* env, jclass, jlong jh) {
+  Handle* h = H(jh);
+  const mie::MemoryStatus m = h->session.memory_status();
+  const jlong v[6] = {m.rss_anon_kb, m.rss_file_kb, m.swap_kb, m.majflt,
+                      static_cast<jlong>(m.majflt_per_s * 1000.0), h->session.own_bytes()};
+  jlongArray a = env->NewLongArray(6);
+  env->SetLongArrayRegion(a, 0, 6, v);
+  return a;
+}
+
 JNIEXPORT jint JNICALL Java_dev_mie_testapp_Engine_cpuReplans(JNIEnv*, jclass, jlong jh) {
   return H(jh)->session.cpu_replans();
 }

@@ -25,6 +25,13 @@ final class Engine {
     /** Real clock of the cluster the engine runs on (last ~2 s): {top kHz, hardware max kHz, mean kHz}; 0 if unknown. */
     static native long[] clock(long h);
 
+    /**
+     * The process's memory: {RssAnon kB, RssFile kB, VmSwap kB, major faults, major faults/s x1000, engine buffer
+     * bytes}. RssFile is mostly the model's weights (a file mapping the kernel can drop and re-read); major faults
+     * are such re-reads.
+     */
+    static native long[] memory(long h);
+
     /** How many times the CPU governor has planned (the first plan counts). */
     static native int cpuReplans(long h);
 
