@@ -586,9 +586,8 @@ void drop_layer(T* kc, T* vc, int64_t begin, int64_t count, int64_t n_past, int6
 // Dot product with four partial sums (fixed order, so results do not depend on the compiler).
 // The NEON versions below keep exactly these semantics: lane j of the accumulator is s_j, multiply and add are
 // separate (no fused multiply-add), and the final sum is (s0 + s1) + (s2 + s3). So scalar and NEON agree bit for bit.
-// KV cache elements are float or FP16 (uint16_t); FP16 widens to float exactly, so the arithmetic is the same.
+// They read floats: an FP16 cache is widened to float (exactly) block by block before it gets here.
 inline float kv_at(const float* p, int64_t i) { return p[i]; }
-inline float kv_at(const uint16_t* p, int64_t i) { return ref::fp16_to_fp32(p[i]); }
 
 template <class T>
 inline float dot4(const float* a, const T* b, int64_t n);
