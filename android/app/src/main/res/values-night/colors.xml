@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#0F1724</color>
+    <color name="surface">#1A2536</color>
+    <color name="ink">#E7EDF6</color>
+    <color name="ink2">#9CABC0</color>
+    <color name="line">#2A384D</color>
+    <color name="accent">#8FB6F2</color>
+    <color name="on_accent">#0D2140</color>
+    <color name="wash">#223855</color>
+    <color name="knot">#F2B14C</color>
+    <color name="warn">#F2B14C</color>
+    <bool name="light_bars">false</bool>
+</resources>

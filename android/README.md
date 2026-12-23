@@ -1,6 +1,9 @@
 # TikauRT test app (`dev.mie.testapp`)
 
-A minimal Android app around the engine, for the tests the command-line tools cannot do:
+A chat app around the engine, and the place for the tests the command-line tools cannot do:
+
+<img src="../docs/img/app_chat.png" width="270" alt="An answer in the app; a knot in the line beside it marks where the app was killed and the answer went on">
+
 
 - **Unplugged sustained runs.** Processes started from `adb shell` die when the USB cable is pulled (adbd restarts),
   and Wi-Fi debugging on the test phone is unreliable. The app runs the test itself: start it, unplug, collect the CSV later.
@@ -22,8 +25,12 @@ adb push model.mie.gguf /sdcard/Android/data/dev.mie.testapp/files/
 
 ## Use
 
-From the screen: pick a model, Load, then Generate (greedy, chat format applied from the model's vocabulary) or
-Start sustained test. Or from adb (all extras optional):
+From the screen: ask a question; the model loads with the first one. The model's name at the top opens the list of models, the
+button at the top right the settings and the speed test (the sustained test). Each question is answered on its own (greedy, chat
+format applied from the model's vocabulary); the questions and answers stay on screen until they are cleared, in the app's private
+storage (`transcript.json`). Light and dark follow the phone.
+
+Or from adb. Extras that are not given take their defaults, not what was chosen on screen:
 
 ```bash
 # sustained test: 60 s countdown (unplug during it), then 20 min of {128 prompt + 128 generated tokens} rounds
@@ -48,13 +55,13 @@ on the fastest cores Android allows, re-planning when the app is moved between c
 With it off, threads are pinned to the fastest cores when they fit (cpu6,7 on the Moto G54). The screen is kept on while
 a test runs.
 
-"KV cache in FP16" (on by default, `--ez kv16 false` to turn off) halves the cache's memory; see
+"Compact chat memory" (the KV cache in FP16; on by default, `--ez kv16 false` to turn off) halves the cache's memory; see
 [the results](../bench/results/2026-12-16_kv_fp16.md).
 
 **Surviving a kill.** While it generates, the engine saves the session to the app's private storage (`session.kv`: during a
-long prompt, after it, and every 32 tokens). If Android kills the app, the next launch puts the interrupted request back in
-the form; Load and Generate go on from the last save. When the app leaves the screen idle, it saves the session
-and frees the KV cache, the working buffers and the model's pages until the next Generate (`parked` in app_log.txt). While
+long prompt, after it, and every 32 tokens). If Android kills the app, the next launch offers "Continue the answer",
+which goes on from the last save; a knot in the line beside the answer marks the place. When the app leaves the screen idle, it saves the session
+and frees the KV cache, the working buffers and the model's pages until the next question (`parked` in app_log.txt). While
 generating, the engine watches the phone's memory (`memory tight` / `memory critical` in app_log.txt).
 
 **Low-memory tests.** `--ei hog 12000` makes a second process of the app (`HogService`) take that many MB, as a greedy background app would;
@@ -71,7 +78,7 @@ generating, the engine watches the phone's memory (`memory tight` / `memory crit
 - With the app in the background (foreground service + wake lock keep it running, screen off), writing fell from
   23 to 8.4 tok/s on Qwen2.5-0.5B: Android moves the process to a cpuset without one of the two big cores and the
   engine's even split waits on a little core. Details: [bench/results/2026-12-15_app_background.md](../bench/results/2026-12-15_app_background.md).
-  So tests run on screen by default (the screen is kept on); "Keep running with the screen off / app in background"
+  So tests run on screen by default (the screen is kept on); "Keep going in the background"
   (`--ez background false` to turn off) only guards against an accidental screen-off.
 - 2026-12-16: with the CPU governor, the same background test keeps 15.5 tok/s writing (7.4 without it, run back to
   back), the one-big-core ceiling: [bench/results/2026-12-16_cpu_governor.md](../bench/results/2026-12-16_cpu_governor.md).
@@ -83,4 +90,9 @@ generating, the engine watches the phone's memory (`memory tight` / `memory crit
 - 2026-12-23: 20 min on battery and on screen, Llama-3.2-1B: writing 12.8 tok/s from start to end, prompt 54.7 -> 50.8 tok/s:
   [bench/results/2026-12-23_app_battery_llama1b.md](../bench/results/2026-12-23_app_battery_llama1b.md).
 
-Not yet: sampling and chat history.
+- 2026-12-24: new screen (chat, settings, speed test). Same text as before for the same adb command (Llama-3.2-1B, Gemma-3-1B), also after
+  three kills in the middle of an answer; writing 12.3 / 12.0 tok/s. Private memory after a first answer with Llama-3.2-1B: 98-126 MB
+  (3 runs) against 95 MB on average before (86-155, 48 runs). Text is redrawn at most ten times a second and nothing animates while the
+  model works, because drawing takes time from it.
+
+Not yet: sampling, and a model that sees the earlier questions.

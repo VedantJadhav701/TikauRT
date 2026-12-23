@@ -33,14 +33,14 @@ public class RunService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Running tests", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Speed tests", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String text = intent != null && intent.getStringExtra("text") != null ? intent.getStringExtra("text") : "Running";
         Notification n = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("mie test")
+                .setContentTitle("TikauRT")
                 .setContentText(text)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setSmallIcon(R.drawable.ic_mark)
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build();

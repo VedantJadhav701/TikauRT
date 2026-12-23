@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Indigo, the dye that does not wash out, and marigold for the one thing that needs notice. Dark values in values-night. -->
+<resources>
+    <color name="ground">#F2F5F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#152033</color>
+    <color name="ink2">#56647A</color>
+    <color name="line">#D6DEE9</color>
+    <color name="accent">#1F4E93</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="wash">#DCE7F6</color>
+    <color name="knot">#C47400</color>
+    <color name="warn">#8F5200</color>
+    <color name="icon_ground">#1B4381</color>
+    <bool name="light_bars">true</bool>
+</resources>

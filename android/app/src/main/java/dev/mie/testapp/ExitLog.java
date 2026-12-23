@@ -79,6 +79,39 @@ final class ExitLog {
         return lines;
     }
 
+    /** The last n exits from exit_log.csv, newest first, for the screen: {how it ended, when and what it was doing}. */
+    static List<String[]> recent(File dir, int n) {
+        List<String[]> out = new ArrayList<>();
+        try {
+            List<String> all = java.nio.file.Files.readAllLines(new File(dir, FILE).toPath());
+            for (int i = all.size() - 1; i > 0 && out.size() < n; i--) {
+                String[] c = all.get(i).split(",", 8);
+                if (c.length > 6) out.add(new String[] {inWords(c[1]), c[0].substring(0, 16) + (c[6].isEmpty() ? "" : ", " + plain(c[6]))});
+            }
+        } catch (IOException | java.io.UncheckedIOException ignored) {  // no exits yet
+        }
+        return out;
+    }
+
+    /** The state with the model's short name instead of its file name. */
+    private static String plain(String state) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\S+\\.gguf").matcher(state);
+        return m.find() ? state.replace(m.group(), MainActivity.shortName(m.group())) : state;
+    }
+
+    private static String inWords(String reason) {
+        switch (reason) {
+            case "LOW_MEMORY": return "Closed by Android, the phone was short of memory";
+            case "CRASH": case "CRASH_NATIVE": return "Crashed";
+            case "ANR": return "Closed by Android, the app did not respond";
+            case "SIGNALED": return "Killed by a signal";
+            case "USER_REQUESTED": case "USER_STOPPED": return "Closed by you, or by a test";
+            case "EXIT_SELF": return "Closed itself";
+            case "PACKAGE_UPDATED": case "PACKAGE_STATE_CHANGE": return "Closed for an update";
+            default: return "Closed by Android (" + reason + ")";
+        }
+    }
+
     /** Recorded by Android with this process and handed back in its ApplicationExitInfo if it dies. */
     static void setState(Context ctx, String state) {
         if (Build.VERSION.SDK_INT < 30) return;

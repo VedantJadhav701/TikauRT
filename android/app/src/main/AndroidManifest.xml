@@ -5,7 +5,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
-        android:label="mie test"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/App"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:extractNativeLibs="false">
         <!-- exported: tests are started from adb with am start and extras (see MainActivity). The activity
