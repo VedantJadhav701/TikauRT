@@ -1,10 +1,11 @@
 # TikauRT — the phone inference engine
 
-TikauRT (from Hindi *tikau*, "durable") is a C++17 engine for running small language models offline on budget and mid-range Android phones. The focus is **sustained speed and no crashes**, not peak benchmark numbers.
+TikauRT (from Hindi *tikau*, "durable") is a C++17 engine for running small language models offline on budget and mid-range Android phones. The focus is **steady speed and never losing a chat**, not peak benchmark numbers.
 
 The name is new (2026-12-23). In the code, the tools (`mie_run`, ...), the test app and the model files (`.mie.gguf`) it is still `mie`; those change
 before the first public release.
 
+- Overview with what we can claim, charts and architecture: [docs/TikauRT.md](docs/TikauRT.md), or docs/TikauRT.html in a browser
 - Strategy, research and roadmap: [RESEARCH_AND_EXECUTION_PLAN.md](RESEARCH_AND_EXECUTION_PLAN.md)
 - Pitch deck: [pitch-deck/](pitch-deck/)
 
@@ -87,7 +88,7 @@ engine/src/           implementation
 tests/                unit tests (no external framework; also run on the phone)
 tools/                build, phone and benchmark scripts; mie_inspect, mie_run, mie_bandwidth
 tools/golden/         reference checks against Hugging Face and gguf-py
-docs/                 phase reports
+docs/                 phase reports; TikauRT.md/.html is the overview, made by tools/make_overview.py
 bench/results/        every benchmark run, raw data + write-up
 bench/devices/        device reports from tools/phone_info.sh
 models/               downloaded models (not in git)
