@@ -51,15 +51,22 @@ final class Engine {
      */
     static native String openState(long h, String path);
 
-    /** Save the session and free its cache memory until the next generate; false if there is nothing to park. */
+    /**
+     * For the time in the background: save the session and free nearly all memory, the model's pages included. Everything
+     * comes back at the next generate. Returns whether a session was saved.
+     */
     static native boolean park(long h);
 
     /**
      * Greedy generation, saved to the state file as it goes. resume: go on with an interrupted run of the same prompt
      * (its text comes first). Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt tokens
-     * restored, written tokens restored, restore ms, saves, save ms}.
+     * restored, written tokens restored, restore ms, saves, save ms}. thresholdKb: ActivityManager's low-memory threshold;
+     * the engine watches the phone's memory while it generates (see memory_governor.h).
      */
-    static native double[] generate(long h, String prompt, int nNew, boolean resume, TextSink sink);
+    static native double[] generate(long h, String prompt, int nNew, boolean resume, long thresholdKb, TextSink sink);
+
+    /** What the memory governor did during the last generate, one line per change; "" if nothing. */
+    static native String memoryEvents(long h);
 
     /** mie_bench's measurement: {prompt tok/s, generation tok/s} for random tokens. */
     static native double[] bench(long h, int nPrompt, int nGen);

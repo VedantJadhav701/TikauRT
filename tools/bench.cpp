@@ -4,6 +4,8 @@
 // --slide: also time one slide of a cache filled to `depth` (drop half, see Session::drop), and the memory it returns.
 // --verify: time one eval of k = 1..16 tokens with logits for all of them (what checking k - 1 guessed tokens costs in
 //   speculative decoding), on top of `depth` positions; median of 5 * reps.
+// --background: fill the cache to `depth`, then do what an app should do when it leaves the screen (free the cache, release
+//   the weights' pages) and report the process's memory before and after, and what the first tokens cost on return.
 // Each test is repeated r times (after one untimed warm-up of each); mean and standard deviation are printed.
 #include <algorithm>
 #include <chrono>
@@ -54,7 +56,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   int n_prompt = 512, n_gen = 128, reps = 3, depth = 0;
-  bool csv = false, slide = false, verify = false;
+  bool csv = false, slide = false, verify = false, background = false;
   mie::SessionOptions opt;
   for (int i = 2; i < argc; ++i) {
     const std::string a = argv[i];
@@ -70,6 +72,7 @@ int main(int argc, char** argv) {
     else if (a == "--csv") csv = true;
     else if (a == "--slide") slide = true;
     else if (a == "--verify") verify = true;
+    else if (a == "--background") background = true;
     else {
       std::fprintf(stderr, "unknown option %s\n", a.c_str());
       return 2;
@@ -85,7 +88,7 @@ int main(int argc, char** argv) {
   }
   const int64_t n_vocab = model.config().n_vocab;
   mie::Session s;
-  if (!s.init(model, depth + std::max({n_prompt, n_gen, verify ? 16 : 0}) + 1, &err, opt)) {
+  if (!s.init(model, depth + std::max({n_prompt, n_gen, verify || background ? 16 : 0}) + 1, &err, opt)) {
     std::fprintf(stderr, "session: %s\n", err.c_str());
     return 1;
   }
@@ -137,6 +140,35 @@ int main(int argc, char** argv) {
   if (n_gen > 0) {
     run_tg();
     for (int r = 0; r < reps; ++r) tg.push_back(run_tg());
+  }
+  if (background) {
+    auto mem = [](const char* what) {
+      const mie::MemoryStatus m = mie::read_memory_status();
+      std::printf("%s: anonymous %.0f MB + file %.0f MB = %.0f MB resident\n", what, m.rss_anon_kb / 1024.0, m.rss_file_kb / 1024.0,
+                  (m.rss_anon_kb + m.rss_file_kb) / 1024.0);
+    };
+    auto tokens = [&](const char* what) {
+      std::printf("%s:", what);
+      int32_t tok = 1;
+      for (int i = 0; i < 4; ++i) {
+        const double t0 = now_s();
+        if (!s.eval(&tok, 1, false, &logits, &err)) std::printf(" %s", err.c_str());
+        std::printf(" %.0f", 1e3 * (now_s() - t0));
+      }
+      std::printf(" ms per token\n");
+    };
+    for (int r = 0; r < reps; ++r) {
+      if (!fill()) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }
+      tokens("in use");
+      mem("in use");
+      const double t0 = now_s();
+      s.reset();
+      s.trim_scratch();
+      gguf.release_pages();
+      std::printf("released in %.1f ms\n", 1e3 * (now_s() - t0));
+      mem("background");
+      tokens("back");
+    }
   }
   if (verify) {
     if (!fill()) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }

@@ -86,7 +86,9 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 1);
-        handleIntent(getIntent());
+        // Recreated after a kill (saved != null) or reopened from Recents, Android hands us the intent of the first launch
+        // again. Acting on it would start that old request over and replace the interrupted answer.
+        if (saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handleIntent(getIntent());
     }
 
     /** Android's memory warnings (from Android 14 only UI_HIDDEN and BACKGROUND reach apps); logged with our state. */
@@ -105,7 +107,10 @@ public class MainActivity extends Activity {
         // generate reads it back. (While generating, the engine saves as it goes.)
         if (level >= TRIM_MEMORY_UI_HIDDEN && mode == Mode.IDLE && handle != 0 && !worker.isShutdown())
             worker.execute(() -> {
-                if (handle != 0 && mode == Mode.IDLE && Engine.park(handle)) appLog("parked: " + memoryLine());
+                if (handle == 0 || mode != Mode.IDLE) return;
+                String before = memoryLine();
+                boolean saved = Engine.park(handle);
+                appLog("parked (" + (saved ? "session saved" : "no session") + "): " + before + " -> " + memoryLine());
             });
     }
 
@@ -244,7 +249,7 @@ public class MainActivity extends Activity {
                 boolean resume = loadedName.equals(chat().getString("model", null)) && user.equals(chat().getString("prompt", null))
                         && chat == chat().getBoolean("fmt", true);
                 markRunning(loadedName, user, n, chat);
-                double[] r = Engine.generate(handle, p, n, resume, utf8 -> {
+                double[] r = Engine.generate(handle, p, n, resume, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
                     String s = new String(utf8, StandardCharsets.UTF_8);
                     text.append(s);
                     ui.post(() -> output.append(s));
@@ -258,6 +263,8 @@ public class MainActivity extends Activity {
                 markEnded();
                 appLog("output: " + text.toString().replace("\n", "\\n"));
                 appLog("generate: " + stats);
+                String mem = Engine.memoryEvents(handle);
+                if (!mem.isEmpty()) appLog(mem.replace("\n", "; "));
                 appLog("memory after generate: " + memoryLine());
                 ui.post(() -> setStatus(Engine.info(handle) + "\n" + stats));
             } catch (RuntimeException e) {

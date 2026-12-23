@@ -10,6 +10,8 @@
 //                       --lookup (generate: guess repeated phrases and check several tokens per pass; same output)
 //                       --state FILE [--save-every N] (generate: keep the session in FILE, saved during the prompt and
 //                         every N new tokens (default 32); run again after a kill to go on from the last save)
+//                       --mem-rule [--mem-threshold MB] [--meminfo FILE] (generate: watch the phone's memory, see
+//                         memory_governor.h; --keep K applies; FILE replaces /proc/meminfo for tests)
 //   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
 //   mie_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
 //   mie_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
@@ -81,6 +83,9 @@ int main(int argc_in, char** argv_in) {
   bool refill = false, lookup = false;
   std::string state;
   int save_every = 32;
+  bool mem_rule = false;
+  int64_t mem_threshold_mb = 0;
+  std::string meminfo = "/proc/meminfo";
   std::vector<char*> pos;
   for (int i = 0; i < argc_in; ++i) {
     const std::string a = argv_in[i];
@@ -93,6 +98,9 @@ int main(int argc_in, char** argv_in) {
     else if (a == "--keep" && i + 1 < argc_in) keep = std::atoi(argv_in[++i]);
     else if (a == "--refill") refill = true;
     else if (a == "--lookup") lookup = true;
+    else if (a == "--mem-rule") mem_rule = true;
+    else if (a == "--mem-threshold" && i + 1 < argc_in) mem_threshold_mb = std::atoi(argv_in[++i]);
+    else if (a == "--meminfo" && i + 1 < argc_in) meminfo = argv_in[++i];
     else if (a == "--state" && i + 1 < argc_in) state = argv_in[++i];
     else if (a == "--save-every" && i + 1 < argc_in) save_every = std::max(1, std::atoi(argv_in[++i]));
     else pos.push_back(argv_in[i]);
@@ -310,6 +318,12 @@ int main(int argc_in, char** argv_in) {
     mie::ResumableGenerator run(s, &file, save_every);
     mie::LookupGenerator& gen = run.generator();
     gen.enabled = lookup;
+    if (mem_rule) {
+      mie::MemoryRule rule;
+      rule.threshold_kb = mem_threshold_mb << 10;
+      rule.max_limit = s.kv_limit();
+      run.watch_memory(rule, keep, meminfo);
+    }
     const double t0 = now_s();
     if (!run.start(prompt, &err)) {
       std::fprintf(stderr, "eval: %s\n", err.c_str());
@@ -347,6 +361,7 @@ int main(int argc_in, char** argv_in) {
     std::printf("\nout_ids:");
     for (int32_t id : out) std::printf(" %d", id);
     std::printf("\ntext: %s\n", tok.decode(out).c_str());
+    for (const std::string& e : run.memory_events()) std::printf("[%s]\n", e.c_str());
     if (run.n_saves() > 0) std::printf("[%d saves, %.1f ms each, %.1f MB written] ", run.n_saves(), run.save_ms() / run.n_saves(), file.written_bytes() / 1048576.0);
     if (!run.save_error().empty()) std::printf("[save failed: %s] ", run.save_error().c_str());
     if (lookup) std::printf("[lookup: %lld evals, %lld of %lld guesses right] ", static_cast<long long>(gen.n_evals()),

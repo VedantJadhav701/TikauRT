@@ -12,6 +12,8 @@
 #include "mie/arena.h"
 #include "mie/clock_monitor.h"
 #include "mie/cpu_governor.h"
+#include "mie/mapped_file.h"
+#include "mie/memory_governor.h"
 #include "mie/memory_monitor.h"
 #include "mie/model.h"
 #include "mie/zero_buffer.h"
@@ -1061,6 +1063,12 @@ static void test_kv_window(const std::string& dir) {
           b.insert(b.end(), part.begin(), part.end());
         }
         CHECK(max_diff(a, b) == 0.0);
+        const int64_t own = s1.own_bytes();
+        s1.trim_scratch();
+        if (o.fast) CHECK(s1.own_bytes() < own);
+        CHECK(s1.eval(toks.data(), 9, true, &a, &err) && s2.eval(toks.data(), 9, true, &b, &err) && a == b);
+        a.assign(1, 0.0f);
+        CHECK(s1.init(m, 40, &err, o) && s1.set_window(32, 4, &err) && s1.eval(toks.data(), 200, true, &a, &err));
         CHECK(s3.init(m, 40, &err, o) && s3.set_window(32, 4, &err));
         for (int i = 0; i < 200; ++i) CHECK(s3.eval(&toks[static_cast<size_t>(i)], 1, false, &part, &err));
         CHECK(max_diff(std::vector<float>(a.end() - 64, a.end()), part) == 0.0);
@@ -1307,6 +1315,7 @@ static void test_session_file(const std::string& dir) {
       CHECK(std::equal(r.written().begin(), r.written().begin() + static_cast<int64_t>(std::min<size_t>(n, 100)), ref.written().begin()));
       if (life == 3) {
         r.save();
+        CHECK(fx.in_sync());  // what the app's park() asks for before it keeps the session
         CHECK(fx.park(fx.note(), &err) && r.start(prompt, &err) && r.written().size() == n);
       }
     }
@@ -1333,6 +1342,128 @@ static void test_session_file(const std::string& dir) {
   CHECK(biggest < (6 << 20) && f.written_bytes() > biggest);
 }
 
+static MemoryStatus fake_memory(int64_t avail_mb, int64_t total_mb = 12000, int64_t swap_free_mb = 4000) {
+  MemoryStatus m;
+  m.valid = true;
+  m.mem_available_kb = avail_mb << 10;
+  m.mem_total_kb = total_mb << 10;
+  m.swap_total_kb = 8000 << 10;
+  m.swap_free_kb = swap_free_mb << 10;
+  return m;
+}
+
+static void test_memory_governor() {
+  using L = MemoryLevel;
+  MemoryRule r;
+  r.threshold_kb = 144 << 10;
+  MemoryGovernor g;
+  g.start(r, 2048);
+  CHECK(!g.update(0, fake_memory(6000)) && g.level() == L::Normal && g.limit() == 2048);
+  CHECK(g.tight_kb() == 1000 << 10 && g.critical_kb() == 500 << 10);
+  CHECK(!g.update(1, fake_memory(1001)));
+  CHECK(g.update(2, fake_memory(999)) && g.level() == L::Tight && g.limit() == 2048);
+  CHECK(!g.update(3, fake_memory(1200)) && g.level() == L::Tight);   // not clearly above the line yet
+  CHECK(g.update(4, fake_memory(1251)) && g.level() == L::Normal);
+  // Critical: a halving at once, the next only after step_s, never under min_limit.
+  CHECK(g.update(10, fake_memory(400)) && g.level() == L::Critical && g.limit() == 1024);
+  CHECK(!g.update(11, fake_memory(400)) && !g.update(12.9, fake_memory(400)));
+  CHECK(g.update(13, fake_memory(400)) && g.limit() == 512);
+  CHECK(!g.update(20, fake_memory(100)) && g.limit() == 512);
+  CHECK(!g.update(21, fake_memory(600)) && g.level() == L::Critical);
+  CHECK(g.update(22, fake_memory(700)) && g.level() == L::Tight && g.limit() == 512);
+  // The full limit comes back after calm_s of Normal, and an interruption starts the wait again.
+  CHECK(g.update(30, fake_memory(5000)) && g.level() == L::Normal && g.limit() == 512);
+  CHECK(g.update(50, fake_memory(900)) && g.update(51, fake_memory(5000)) && !g.update(80, fake_memory(5000)));
+  CHECK(g.update(81, fake_memory(5000)) && g.limit() == 2048);
+  // Swap nearly used up: Tight, never more by itself.
+  CHECK(g.update(90, fake_memory(5000, 12000, 700)) && g.level() == L::Tight && g.limit() == 2048);
+  CHECK(!g.update(91, fake_memory(5000, 12000, 900)) && g.update(92, fake_memory(5000, 12000, 1100)) && g.level() == L::Normal);
+  MemoryStatus none = fake_memory(5000);
+  none.swap_total_kb = none.swap_free_kb = 0;
+  CHECK(!g.update(93, none));  // no swap at all is not "swap is low"
+  // Not readable: no change, whatever the state.
+  CHECK(g.update(100, fake_memory(400)) && !g.update(200, MemoryStatus()) && g.level() == L::Critical);
+  // A 2 GB phone: Android's threshold sets the lines. A small context is never shrunk.
+  MemoryGovernor h;
+  h.start(r, 400);
+  CHECK(h.update(0, fake_memory(280, 2000)) && h.level() == L::Critical && h.limit() == 400);
+  CHECK(h.tight_kb() == 576 << 10 && h.critical_kb() == 288 << 10);
+}
+
+static void write_meminfo(const std::string& path, int64_t avail_mb) {
+  const std::string s = "MemTotal:       12288000 kB\nMemFree:          100000 kB\nMemAvailable:   " + std::to_string(avail_mb << 10) +
+                        " kB\nSwapTotal:       8000000 kB\nSwapFree:        4000000 kB\n";
+  write_file(path, std::vector<uint8_t>(s.begin(), s.end()));
+}
+
+static void test_memory_rule(const std::string& dir) {
+  std::string err;
+  const std::string info = dir + "/meminfo", path = dir + "/rule.kv";
+  GGUFFile g;
+  Model m;
+  CHECK(write_file(dir + "/tiny.gguf", make_tiny_model("llama", 2, 0)) && g.load(dir + "/tiny.gguf", &err) && m.load(g, &err));
+  Rng rng;
+  std::vector<int32_t> prompt;
+  for (int i = 0; i < 300; ++i) prompt.push_back(static_cast<int32_t>((rng.next() + 1.0f) * 31.9f));
+  auto run = [&](int64_t avail_mb, std::vector<int32_t>* out, Session& s, std::vector<std::string>* events) {
+    write_meminfo(info, avail_mb);
+    std::remove(path.c_str());
+    SessionOptions o;
+    o.kv_f16 = true;
+    SessionFile f;
+    CHECK(s.init(m, 512, &err, o) && f.open(path, s, &err));
+    ResumableGenerator r(s, &f);
+    if (avail_mb > 0) {
+      MemoryRule rule;
+      rule.min_limit = 128;
+      r.watch_memory(rule, 8, info);
+    }
+    CHECK(r.start(prompt, &err));
+    while (r.written().size() < 60) CHECK(r.step(&err));
+    *out = r.written();
+    out->resize(60);
+    *events = r.memory_events();
+    r.save();
+    // What was saved while memory was short can be restored.
+    Session s2;
+    SessionFile f2;
+    f.close();
+    CHECK(s2.init(m, 512, &err, o) && f2.open(path, s2, &err) && s2.tokens() == s.tokens() && s2.n_past() > 0);
+  };
+  std::vector<int32_t> plain, normal, tight, critical;
+  std::vector<std::string> ev;
+  Session s0, s1, s2, s3;
+  run(0, &plain, s0, &ev);
+  run(6000, &normal, s1, &ev);
+  CHECK(normal == plain && ev.empty() && s1.kv_limit() == 512);
+  run(900, &tight, s2, &ev);
+  CHECK(tight == plain && ev.size() == 1 && s2.n_slides() == 0);
+  run(300, &critical, s3, &ev);  // one halving at the first check; the next would come after 3 s
+  CHECK(ev.size() == 1 && s3.kv_limit() == 256 && s3.n_past() <= 256 && s3.n_slides() > 0);
+  CHECK(std::equal(prompt.begin(), prompt.begin() + 8, s3.tokens().begin()));  // the start is kept
+}
+
+static void test_release_pages(const std::string& dir) {
+  const std::string path = dir + "/pages.bin";
+  std::vector<uint8_t> d(32u << 20);
+  for (size_t i = 0; i < d.size(); ++i) d[i] = static_cast<uint8_t>(i * 2654435761u >> 24);
+  std::string err;
+  CHECK(write_file(path, d));
+  auto f = MappedFile::open(path, &err);
+  CHECK(f != nullptr);
+  if (!f) return;
+  CHECK(std::memcmp(f->data(), d.data(), d.size()) == 0);
+  const int64_t before = read_memory_status().rss_file_kb;
+  f->release_pages();
+  const int64_t after = read_memory_status().rss_file_kb;
+#if defined(__linux__)
+  CHECK(before - after > 28 * 1024);
+#endif
+  CHECK(std::memcmp(f->data(), d.data(), d.size()) == 0);  // still there
+  f.reset();
+  std::remove(path.c_str());
+}
+
 int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IOLBF, 0);  // keep every line if a test crashes
   const std::string dir = argc > 1 ? argv[1] : ".";
@@ -1343,7 +1474,7 @@ int main(int argc, char** argv) {
       {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
       {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
       {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
-      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"threadpool_switch_race", test_threadpool_switch_race}, {"cpu_plan", test_cpu_plan}, {"decode_tuner", test_decode_tuner}, {"clock_from_diff", test_clock_from_diff}, {"memory_monitor", test_memory_monitor}, {"zero_buffer", test_zero_buffer},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
+      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"threadpool_switch_race", test_threadpool_switch_race}, {"cpu_plan", test_cpu_plan}, {"decode_tuner", test_decode_tuner}, {"memory_governor", test_memory_governor}, {"clock_from_diff", test_clock_from_diff}, {"memory_monitor", test_memory_monitor}, {"zero_buffer", test_zero_buffer},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
   };
   for (auto& t : tests) {
     const int before = g_failures;
@@ -1369,6 +1500,12 @@ int main(int argc, char** argv) {
     const int before = g_failures;
     test_session_file(dir);
     std::printf("[%s] session_file\n", g_failures == before ? "PASS" : "FAIL");
+  }
+  {
+    const int before = g_failures;
+    test_memory_rule(dir);
+    test_release_pages(dir);
+    std::printf("[%s] memory_rule\n", g_failures == before ? "PASS" : "FAIL");
   }
   std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

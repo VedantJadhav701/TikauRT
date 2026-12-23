@@ -33,7 +33,7 @@ Four earlier runs (3, 3, 5 and 4 kills, two of them on a phone busy with another
 | 1168 prompt + 8 written tokens, 36.8 MB | 29.5 s | 41-44 ms, then 0.13 s to the next token |
 
 A save took 0.5-2.7 ms on average. The loads came right after the saves, so the file was probably still in the page cache;
-after a real low-memory kill it may have to come from flash, which will take longer (not measured).
+after a real low-memory kill it may have to come from flash. In the one tried, a 7 MB session was back in 16 ms.
 
 ## Tests (`mie_tests`, also on the phone)
 
@@ -46,4 +46,5 @@ run's. File cut at about 70 lengths and 60 single-bit errors: always the last co
   private, not-backed-up storage. It is not encrypted by us.
 - Saves survive a killed app. Against power loss, `save(..., durable = true)` also waits for the flash (not measured).
 - Flash wear: about 1.6 GB written per 50,000 tokens on Llama-3.2-1B.
-- Tested with SIGKILL from the shell. A real low-memory kill of the app still has to be tried.
+- A real low-memory kill of the app was tried once with the fixed app: the answer went on and the text was identical
+  ([results](2026-12-23_memory_rule.md)). All other kills here are SIGKILL from the shell.

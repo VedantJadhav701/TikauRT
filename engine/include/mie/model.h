@@ -119,6 +119,9 @@ class Session {
   MemoryStatus memory_status() const;
   // Bytes this session allocated itself (KV cache, activations, scratch): the part of RssAnon the engine owns.
   int64_t own_bytes() const;
+  // Free the working buffers (sized by the largest batch so far, so mostly left over from the prompt). They are
+  // allocated again as needed; results do not change.
+  void trim_scratch();
 
   // Run n tokens starting at position n_past(). If all_logits, writes n * n_vocab logits (one row per
   // token); otherwise only the last token's n_vocab logits. Returns false on overflow or bad weights.
@@ -136,6 +139,7 @@ class Session {
   // (what was dropped is gone). Needs n_keep + 2 <= limit <= n_ctx. Stays in force across reset(); init() clears it.
   bool set_window(int64_t limit, int64_t n_keep, std::string* err);
   int64_t kv_limit() const { return kv_limit_; }
+  int64_t n_keep() const { return n_keep_; }  // -1: no window
   // Remove positions [begin, begin + count) and close the gap, for a caller that knows the message boundaries.
   // Later keys are rotated to their new positions. What remains was computed with the dropped text in view, so
   // results are close to, not the same as, evaluating the remaining text from scratch.

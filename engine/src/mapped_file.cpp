@@ -64,6 +64,8 @@ MappedFile::~MappedFile() {
   if (file_handle_) CloseHandle(static_cast<HANDLE>(file_handle_));
 }
 
+void MappedFile::release_pages() const {}
+
 #else
 
 std::unique_ptr<MappedFile> MappedFile::open(const std::string& path, std::string* err) {
@@ -93,6 +95,11 @@ std::unique_ptr<MappedFile> MappedFile::open(const std::string& path, std::strin
 
 MappedFile::~MappedFile() {
   if (data_) munmap(const_cast<uint8_t*>(data_), size_);
+}
+
+void MappedFile::release_pages() const {
+  // A private, read-only file mapping: nothing of ours can be lost.
+  if (data_) madvise(const_cast<uint8_t*>(data_), size_, MADV_DONTNEED);
 }
 
 #endif

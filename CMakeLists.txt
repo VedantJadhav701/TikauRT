@@ -38,6 +38,7 @@ add_library(mie STATIC
   engine/src/cpu_governor.cpp
   engine/src/clock_monitor.cpp
   engine/src/memory_monitor.cpp
+  engine/src/memory_governor.cpp
   engine/src/zero_buffer.cpp
   engine/src/lookup.cpp
   engine/src/session_file.cpp
@@ -74,6 +75,8 @@ target_link_libraries(mie_kbench PRIVATE mie)
 
 add_executable(mie_bandwidth tools/bandwidth.cpp)
 target_link_libraries(mie_bandwidth PRIVATE Threads::Threads)
+
+add_executable(mie_memhog tools/memhog.cpp)
 endif()
 
 if(MIE_BUILD_TESTS)

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "mie/lookup.h"
+#include "mie/memory_governor.h"
 #include "mie/session_file.h"
 
 namespace mie {
@@ -22,6 +23,15 @@ class ResumableGenerator {
   // should_stop (optional) is asked between pieces of a long prompt; true gives an error "stopped".
   bool start(const std::vector<int32_t>& prompt, std::string* err, bool (*should_stop)(void*) = nullptr, void* arg = nullptr);
   bool step(std::string* err);  // append one or more tokens to written()
+  // Watch the phone's memory while generating (checked about once a second, also during a long prompt) and act as
+  // memory_governor.h says. n_keep: first positions a shrinking cache never drops (BOS + system prompt). The text
+  // changes only if the level becomes Critical and the text is longer than the reduced limit. The session gets a window
+  // (Session::set_window) whose limit follows the governor, so a text longer than the context slides instead of failing.
+  // Call before start(). meminfo: for tests.
+  void watch_memory(const MemoryRule& rule, int64_t n_keep, const std::string& meminfo = "/proc/meminfo");
+  const MemoryGovernor& governor() const { return gov_; }
+  // One line per change of level or limit, for logs.
+  const std::vector<std::string>& memory_events() const { return events_; }
   // Save now (step() and start() do it by themselves). A failure is kept in save_error() and does not stop generation.
   void save();
 
@@ -35,6 +45,8 @@ class ResumableGenerator {
   const std::string& save_error() const { return save_err_; }
 
  private:
+  bool check_memory(std::string* err);
+
   static constexpr int64_t kPiece = 128;  // prompt tokens between saves
 
   Session& s_;
@@ -48,6 +60,13 @@ class ResumableGenerator {
   double restore_ms_ = 0, save_ms_ = 0;
   int n_saves_ = 0;
   std::string save_err_;
+  bool watch_ = false;
+  MemoryRule rule_;
+  MemoryGovernor gov_;
+  int64_t keep_ = 0;
+  std::string meminfo_;
+  double next_check_ = 0;  // ms
+  std::vector<std::string> events_;
 };
 
 }  // namespace mie

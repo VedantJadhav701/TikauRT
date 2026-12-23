@@ -53,8 +53,9 @@ a test runs.
 
 **Surviving a kill.** While it generates, the engine saves the session to the app's private storage (`session.kv`: during a
 long prompt, after it, and every 32 tokens). If Android kills the app, the next launch puts the interrupted request back in
-the form; Load and Generate go on from the last save. When the app leaves the screen idle, it saves and frees the KV cache
-until the next Generate (`parked` in app_log.txt).
+the form; Load and Generate go on from the last save. When the app leaves the screen idle, it saves the session
+and frees the KV cache, the working buffers and the model's pages until the next Generate (`parked` in app_log.txt). While
+generating, the engine watches the phone's memory (`memory tight` / `memory critical` in app_log.txt).
 
 ## First results (Moto G54, 2026-12-15)
 
@@ -74,4 +75,7 @@ until the next Generate (`parked` in app_log.txt).
 - On battery with the app on screen, Llama-3.2-1B kept 12.0 / 45.4 tok/s for 8 min, same as plugged in:
   [bench/results/2026-12-16_app_unplugged_llama1b.md](../bench/results/2026-12-16_app_unplugged_llama1b.md).
 
-Not yet: the low-memory kill experiment itself, sampling and chat history.
+- 2026-12-23: killed by Android for low memory in the middle of an answer, the app went on with it after reopening, same
+  text: [bench/results/2026-12-23_memory_rule.md](../bench/results/2026-12-23_memory_rule.md).
+
+Not yet: sampling and chat history.

@@ -54,6 +54,8 @@ class GGUFFile {
   size_t alignment() const { return alignment_; }
   size_t data_offset() const { return data_offset_; }
   size_t file_size() const { return file_ ? file_->size() : 0; }
+  // See MappedFile::release_pages.
+  void release_pages() const { if (file_) file_->release_pages(); }
   // The raw key/value section [kv_begin, kv_end) of the file, for tools that copy metadata verbatim.
   const uint8_t* raw() const { return file_ ? file_->data() : nullptr; }
   size_t kv_begin() const { return kv_begin_; }

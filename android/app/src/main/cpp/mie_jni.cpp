@@ -31,6 +31,7 @@ struct Handle {
   mie::SessionOptions opt;
   std::string path;
   std::atomic<bool> stop{false};
+  std::string memory_events;  // of the last generate
 };
 
 double now_s() {
@@ -136,6 +137,11 @@ JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_info(JNIEnv* env, jclass, 
   return env->NewStringUTF(s.c_str());
 }
 
+// What the memory governor did during the last generate, one line per change ("" if nothing).
+JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_memoryEvents(JNIEnv* env, jclass, jlong jh) {
+  return env->NewStringUTF(H(jh)->memory_events.c_str());
+}
+
 // The CPU governor's current plan and how many plans it has made ("" without adapt_cpus).
 JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_cpuPlan(JNIEnv* env, jclass, jlong jh) {
   Handle* h = H(jh);
@@ -156,9 +162,10 @@ JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_clock(JNIEnv* env, jcla
 // {RssAnon kB, RssFile kB, VmSwap kB, major faults, major faults per s x1000, engine buffer bytes}.
 JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_memory(JNIEnv* env, jclass, jlong jh) {
   Handle* h = H(jh);
-  const mie::MemoryStatus m = h->session.memory_status();
+  // Read now: the session's own sample dates from the last eval, so it would miss what parking has freed since.
+  const mie::MemoryStatus m = mie::read_memory_status();
   const jlong v[6] = {m.rss_anon_kb, m.rss_file_kb, m.swap_kb, m.majflt,
-                      static_cast<jlong>(m.majflt_per_s * 1000.0), h->session.own_bytes()};
+                      static_cast<jlong>(h->session.memory_status().majflt_per_s * 1000.0), h->session.own_bytes()};
   jlongArray a = env->NewLongArray(6);
   env->SetLongArrayRegion(a, 0, 6, v);
   return a;
@@ -204,15 +211,25 @@ JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_openState(JNIEnv* env, jcl
   return env->NewStringUTF(s.c_str());
 }
 
-// Save the session and give its cache memory back until the next generate. False if there is nothing to do.
+// For the time in the background: save the session, then free the cache, the working buffers and the weights' pages (they
+// come back by themselves at the next use). Android kills the largest background app first. Returns whether a session was
+// saved to go on with.
 JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlong jh) {
   Handle* h = H(jh);
   // Only a session the file describes; anything else (a benchmark's random tokens) is not worth keeping.
-  if (!h->file.is_open() || h->file.parked() || !h->file.in_sync() || h->session.n_past() == 0) return false;
-  std::string err;
-  const bool ok = h->file.park(h->file.note(), &err);
-  if (!ok) LOGI("park: %s", err.c_str());
-  return ok;
+  bool saved = false;
+  if (h->file.is_open() && !h->file.parked()) {
+    std::string err;
+    if (h->file.in_sync() && h->session.n_past() > 0) {
+      saved = h->file.park(h->file.note(), &err);
+      if (!saved) LOGI("park: %s", err.c_str());
+    } else {
+      h->session.reset();
+    }
+  }
+  h->session.trim_scratch();
+  h->gguf.release_pages();
+  return saved;
 }
 
 // Greedy generation, saved to the state file as it goes. resume: if the state file holds an interrupted run of this
@@ -220,7 +237,8 @@ JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlo
 // characters) and returns false to stop. Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt
 // tokens restored, written tokens restored, restore ms, saves, save ms (all)}.
 JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env, jclass, jlong jh, jstring jprompt,
-                                                                  jint n_new, jboolean resume, jobject sink) {
+                                                                  jint n_new, jboolean resume, jlong threshold_kb,
+                                                                  jobject sink) {
   Handle* h = H(jh);
   h->stop = false;
   std::string err;
@@ -238,6 +256,10 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
     h->session.reset();
   }
   mie::ResumableGenerator run(h->session, &h->file);
+  mie::MemoryRule rule;
+  rule.threshold_kb = threshold_kb;
+  run.watch_memory(rule, std::min<int64_t>(256, static_cast<int64_t>(prompt.size())));
+  h->memory_events.clear();
   const double t0 = now_s();
   auto stopped = [](void* a) { return static_cast<Handle*>(a)->stop.load(); };
   if (!run.start(prompt, &err, stopped, h) && !h->stop) {
@@ -273,6 +295,8 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
       }
     }
   }
+  run.save();  // the tokens since the last regular save, so that park() finds the whole session on file
+  for (const std::string& e : run.memory_events()) h->memory_events += (h->memory_events.empty() ? "" : "\n") + e;
   if (!run.save_error().empty()) LOGI("save: %s", run.save_error().c_str());
   const double r[9] = {static_cast<double>(static_cast<int64_t>(prompt.size()) - run.restored_prompt()), t1 - t0,
                        static_cast<double>(n_gen), t_dec, static_cast<double>(run.restored_prompt()),

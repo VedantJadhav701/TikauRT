@@ -51,13 +51,16 @@ int64_t read_majflt() {
 
 }  // namespace
 
-MemoryStatus read_memory_status() {
+MemoryStatus read_memory_status(const char* meminfo) {
   MemoryStatus s;
   s.rss_anon_kb = kb_field("/proc/self/status", "RssAnon");
   s.rss_file_kb = kb_field("/proc/self/status", "RssFile");
   s.swap_kb = kb_field("/proc/self/status", "VmSwap");
   s.majflt = read_majflt();
-  s.mem_available_kb = kb_field("/proc/meminfo", "MemAvailable");
+  s.mem_available_kb = kb_field(meminfo, "MemAvailable");
+  s.mem_total_kb = kb_field(meminfo, "MemTotal");
+  s.swap_total_kb = kb_field(meminfo, "SwapTotal");
+  s.swap_free_kb = kb_field(meminfo, "SwapFree");
   s.valid = s.rss_anon_kb >= 0 && s.rss_file_kb >= 0;
   if (s.swap_kb < 0) s.swap_kb = 0;
   return s;

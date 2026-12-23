@@ -18,12 +18,16 @@ struct MemoryStatus {
   int64_t majflt = 0;         // major page faults since start (pages read back from storage)
   double majflt_per_s = 0;    // over the last window (0 before the first window)
   int64_t mem_available_kb = -1;  // system MemAvailable, -1 if not readable
+  int64_t mem_total_kb = -1;      // system RAM and swap (zram on phones), -1 if not readable
+  int64_t swap_total_kb = -1;
+  int64_t swap_free_kb = -1;
   double window_s = 0;
   std::string describe() const;  // e.g. "anon 142 MB, file 410 MB, swap 0 MB, 0.0 major faults/s, avail 3120 MB"
 };
 
 // One reading of the counters (majflt_per_s and window_s left 0).
-MemoryStatus read_memory_status();
+// meminfo: another file in that format, for tests.
+MemoryStatus read_memory_status(const char* meminfo = "/proc/meminfo");
 
 class MemoryMonitor {
  public:

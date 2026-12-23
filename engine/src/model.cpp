@@ -1,5 +1,9 @@
 #include "mie/model.h"
 
+#if defined(__ANDROID__)
+#include <malloc.h>
+#endif
+
 #include <atomic>
 
 #include "mie/kernels_fast.h"
@@ -256,6 +260,17 @@ int64_t Session::own_bytes() const {
     n += b(F.qa.q) + b(F.qa.d) + b(F.qa.sx) + b(F.qa.s16) + b(F.qa.qk) + b(F.qa.dk) + b(F.qa.sk16);
   }
   return n;
+}
+
+void Session::trim_scratch() {
+  if (!fast_) return;
+  Fast& F = *fast_;
+  for (std::vector<float>* v : {&F.x, &F.h, &F.q, &F.k, &F.v, &F.att, &F.o, &F.g, &F.u, &F.wbuf, &F.rope_cos, &F.rope_sin})
+    std::vector<float>().swap(*v);
+  F.qa = fast::QuantAct();
+#if defined(__ANDROID__) && defined(M_PURGE)
+  mallopt(M_PURGE, 0);  // Android's allocator keeps freed blocks for reuse: hand them back now
+#endif
 }
 
 bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const SessionOptions& opt) {

@@ -18,6 +18,10 @@ class MappedFile {
 
   const uint8_t* data() const { return data_; }
   size_t size() const { return size_; }
+  // Take the file's pages out of this process (its RssFile drops to ~0). The data stays valid: the next access maps it
+  // again, from the page cache while it is still there, else from storage. For the time in the background, where
+  // Android may kill the app that looks largest.
+  void release_pages() const;
 
  private:
   MappedFile() = default;
