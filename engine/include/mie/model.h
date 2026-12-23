@@ -97,6 +97,11 @@ struct SessionOptions {
   // reference path always uses FP32. Conversion is round-to-nearest-even on write (the same scalar code on every
   // platform) and exact on read, so phone and desktop still agree bit for bit.
   bool kv_f16 = false;
+  // Sliding-window layers (Gemma 3: 22 of 26) only ever look at the last n_swa positions, so older cache pages of those
+  // layers are given back as the text grows. Keep: hold everything, which allows rewind() by any distance. Poison: for
+  // tests, overwrite with NaN instead, so that any use of a freed value shows.
+  enum class OldLocal { Release, Keep, Poison };
+  OldLocal old_local = OldLocal::Release;
 };
 
 // One generation stream: owns the KV cache and scratch buffers.
@@ -142,18 +147,22 @@ class Session {
   int64_t n_keep() const { return n_keep_; }  // -1: no window
   // Remove positions [begin, begin + count) and close the gap, for a caller that knows the message boundaries.
   // Later keys are rotated to their new positions. What remains was computed with the dropped text in view, so
-  // results are close to, not the same as, evaluating the remaining text from scratch.
+  // results are close to, not the same as, evaluating the remaining text from scratch. On sliding-window layers, text
+  // that had already left the window stays out of it, also when the gap closes.
   bool drop(int64_t begin, int64_t count, std::string* err);
   // Forget the last `count` positions (tokens that were only tried, see lookup.h). Their pages are kept: the next
-  // tokens go there.
+  // tokens go there. A model with sliding-window layers can go back kRewindRoom positions from the
+  // furthest one evaluated (not past a closed gap), or to 0; further back it fails
+  // and changes nothing once the values needed there have been freed (then reset() and evaluate the text again).
   bool rewind(int64_t count, std::string* err);
+  static constexpr int64_t kRewindRoom = 32;
   // The token at each position held (n_past() of them), e.g. to find how much of a new prompt is already evaluated.
   const std::vector<int32_t>& tokens() const { return ids_; }
   int64_t n_slides() const { return n_slides_; }    // slides since the last reset
   int64_t n_dropped() const { return n_dropped_; }  // positions removed since the last reset
   // Start a new sequence. The KV cache's pages go back to the system (they are re-taken as the new sequence grows).
   void reset();
-  // KV cache bytes in use: positions held (written and not dropped since), all layers, K and V. The cache is reserved for
+  // KV cache bytes in use: positions held (written and not dropped or freed since), all layers, K and V. The cache is reserved for
   // n_ctx positions but only written pages count as memory.
   int64_t kv_bytes_in_use() const;
 
@@ -165,6 +174,10 @@ class Session {
   bool eval_piece(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err);
   bool eval_any(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err);
   bool slide(std::string* err);
+  bool can_end_at(int64_t n_past) const;  // are the values the next token needs there still held?
+  void drop_range(int64_t begin, int64_t count);
+  void free_old_local(int64_t min_count);
+  void free_local_range(int64_t begin, int64_t end);
   bool embed(const int32_t* tokens, int64_t n, float* x, std::string* err);
 
   const Model* model_ = nullptr;
@@ -178,6 +191,10 @@ class Session {
   int64_t n_keep_ = -1;   // >= 0: window on, this many first positions are never dropped
   int64_t n_slides_ = 0;
   int64_t n_dropped_ = 0;
+  // Sliding-window layers: positions below swa_floor_ had left the window when a gap was closed and stay invisible;
+  // positions below swa_held_ have been freed. Always swa_held_ <= the first position the next token sees.
+  int64_t swa_floor_ = 0;
+  int64_t swa_held_ = 0;
   std::vector<int32_t> ids_;  // the token at each position
   // For SessionFile: the first saved_ positions are those in saver_'s file once edits_ (positions removed since the
   // last save: begin, count) are applied to it.

@@ -241,12 +241,15 @@ void Session::reset() {
   }
   kv_hwm_ = 0;
   n_slides_ = n_dropped_ = 0;
+  swa_floor_ = swa_held_ = 0;
 }
 
 int64_t Session::kv_bytes_in_use() const {
   if (!model_) return 0;
   const ModelConfig& c = model_->config();
-  return 2 * c.n_layer * kv_hwm_ * c.n_head_kv * c.head_dim * (kv16_ ? 2 : 4);
+  int64_t rows = 0;
+  for (int64_t l = 0; l < c.n_layer; ++l) rows += kv_hwm_ - (c.is_swa(l) ? std::min(swa_held_, kv_hwm_) : 0);
+  return 2 * rows * c.n_head_kv * c.head_dim * (kv16_ ? 2 : 4);
 }
 
 int64_t Session::own_bytes() const {
@@ -294,6 +297,7 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
   kv_limit_ = n_ctx;
   n_keep_ = -1;
   n_slides_ = n_dropped_ = 0;
+  swa_floor_ = swa_held_ = 0;
   ids_.clear();
   saver_ = nullptr;
   saved_ = 0;
@@ -386,9 +390,48 @@ bool Session::rewind(int64_t count, std::string* err) {
     *err = "rewind: more positions than the cache holds";
     return false;
   }
+  if (!can_end_at(n_past_ - count)) {
+    *err = "rewind: too far back for this model's sliding-window layers; evaluate the text again";
+    return false;
+  }
   note_removed(n_past_ - count, count);
   n_past_ -= count;
+  if (n_past_ == 0) swa_floor_ = swa_held_ = 0;
   return true;
+}
+
+bool Session::can_end_at(int64_t n_past) const {
+  if (n_past == 0 || (swa_floor_ == 0 && swa_held_ == 0)) return true;
+  return n_past >= swa_floor_ && swa_held_ <= std::max(swa_floor_, n_past + 1 - model_->config().n_swa);
+}
+
+// Free what the sliding-window layers can no longer see, if that is at least min_count positions.
+void Session::free_old_local(int64_t min_count) {
+  const int64_t w = model_->config().n_swa;
+  if (w <= 0 || opt_.old_local == SessionOptions::OldLocal::Keep) return;
+  const int64_t first = std::min(n_past_, std::max(swa_floor_, n_past_ + 1 - w - kRewindRoom));
+  if (first < swa_held_ + std::max<int64_t>(1, min_count)) return;
+  free_local_range(swa_held_, first);
+  swa_held_ = first;
+}
+
+void Session::free_local_range(int64_t begin, int64_t end) {
+  const ModelConfig& c = model_->config();
+  const int64_t kv_dim = c.n_head_kv * c.head_dim;
+  const size_t elem = kv16_ ? sizeof(uint16_t) : sizeof(float);
+  for (int64_t l = 0; l < c.n_layer; ++l) {
+    if (!c.is_swa(l)) continue;
+    const size_t b0 = static_cast<size_t>((l * n_ctx_ + begin) * kv_dim), b1 = static_cast<size_t>((l * n_ctx_ + end) * kv_dim);
+    for (ZeroBuffer* b : {&k_cache_, &v_cache_}) {
+      if (opt_.old_local == SessionOptions::OldLocal::Poison) {
+        if (kv16_) std::fill(b->data_u16() + b0, b->data_u16() + b1, static_cast<uint16_t>(0x7E00));
+        else std::fill(b->data() + b0, b->data() + b1, NAN);
+      } else {
+        // From the start of begin's page: an earlier call left that page if it was only partly free then.
+        b->release_bytes(b0 * elem - std::min(b0 * elem - static_cast<size_t>(l * n_ctx_ * kv_dim) * elem, size_t{65536}), b1 * elem);
+      }
+    }
+  }
 }
 
 // Positions [begin, begin + count) are going away: update the token list, and what a session file still has of us.
@@ -412,7 +455,10 @@ bool Session::eval_piece(const int32_t* tokens, int64_t n, bool all_logits, std:
                          std::string* err) {
   mem_.poll();
   const bool ok = eval_any(tokens, n, all_logits, logits, err);
-  if (ok) ids_.insert(ids_.end(), tokens, tokens + n);
+  if (ok) {
+    ids_.insert(ids_.end(), tokens, tokens + n);
+    free_old_local(32);  // not at every token: a page holds several positions
+  }
   return ok;
 }
 
@@ -481,7 +527,7 @@ bool Session::eval_ref(const int32_t* tokens, int64_t n, bool all_logits, std::v
     // layer, the oldest of the last n_swa positions.
     for (int64_t t = 0; t < n; ++t) {
       const int64_t n_kv_pos = n_past_ + t + 1;
-      const int64_t p0 = c.is_swa(l) ? std::max<int64_t>(0, n_kv_pos - c.n_swa) : 0;
+      const int64_t p0 = c.is_swa(l) ? std::max(swa_floor_, n_kv_pos - c.n_swa) : 0;
       const int64_t cnt = n_kv_pos - p0;
       for (int64_t hh = 0; hh < nh; ++hh) {
         const float* qv = q.data() + t * q_dim + hh * hd;
@@ -562,25 +608,26 @@ void rope_apply(float* x, int64_t n_heads, int64_t head_dim, int64_t n_rot, cons
 
 // Close the gap [begin, begin + count) of one layer's cache of n_past positions: values move down as they are, keys
 // are also rotated back by `count` positions (cs / sn: the rotation for -count), because a key carries its position.
-// In place, lowest position first, so nothing is overwritten before it has been read.
+// In place, lowest position first, so nothing is overwritten before it has been read. Positions below `held` hold nothing
+// (freed) and are left alone.
 inline float to_f32(float v) { return v; }
 inline float to_f32(uint16_t v) { return ref::fp16_to_fp32(v); }
 inline void store_f32(float v, float* p) { *p = v; }
 inline void store_f32(float v, uint16_t* p) { *p = ref::fp32_to_fp16(v); }
 
 template <class T>
-void drop_layer(T* kc, T* vc, int64_t begin, int64_t count, int64_t n_past, int64_t nkv, int64_t hd, int64_t n_rot,
+void drop_layer(T* kc, T* vc, int64_t begin, int64_t count, int64_t n_past, int64_t held, int64_t nkv, int64_t hd, int64_t n_rot,
                 const float* cs, const float* sn, ref::RopeMode mode, float* buf) {
-  const int64_t kv_dim = nkv * hd;
-  for (int64_t p = begin + count; p < n_past; ++p) {
+  const int64_t kv_dim = nkv * hd, from = std::max(begin + count, held);
+  for (int64_t p = from; p < n_past; ++p) {
     const T* src = kc + p * kv_dim;
     T* dst = kc + (p - count) * kv_dim;
     for (int64_t i = 0; i < kv_dim; ++i) buf[i] = to_f32(src[i]);
     rope_apply(buf, nkv, hd, n_rot, cs, sn, mode);
     for (int64_t i = 0; i < kv_dim; ++i) store_f32(buf[i], dst + i);
   }
-  std::memmove(vc + begin * kv_dim, vc + (begin + count) * kv_dim,
-               sizeof(T) * static_cast<size_t>((n_past - begin - count) * kv_dim));
+  if (from < n_past)
+    std::memmove(vc + (from - count) * kv_dim, vc + from * kv_dim, sizeof(T) * static_cast<size_t>((n_past - from) * kv_dim));
 }
 
 // Dot product with four partial sums (fixed order, so results do not depend on the compiler).
@@ -688,6 +735,16 @@ bool Session::drop(int64_t begin, int64_t count, std::string* err) {
     return false;
   }
   if (count == 0) return true;
+  if (begin + count == n_past_ && !can_end_at(begin)) {
+    *err = "drop: too far back for this model's sliding-window layers; evaluate the text again";
+    return false;
+  }
+  drop_range(begin, count);
+  free_old_local(1);
+  return true;
+}
+
+void Session::drop_range(int64_t begin, int64_t count) {
   const ModelConfig& c = model_->config();
   const int64_t kv_dim = c.n_head_kv * c.head_dim, half = c.n_rot / 2, left = n_past_ - count;
   const float* ff = c.rope_freq_factors.empty() ? nullptr : c.rope_freq_factors.data();
@@ -706,11 +763,12 @@ bool Session::drop(int64_t begin, int64_t count, std::string* err) {
       const size_t off = static_cast<size_t>(l * n_ctx_ * kv_dim);
       const float* lcs = cs.data() + (c.is_swa(l) ? half : 0);
       const float* lsn = sn.data() + (c.is_swa(l) ? half : 0);
+      const int64_t held = c.is_swa(l) ? swa_held_ : 0;
       if (kv16_)
-        drop_layer(k_cache_.data_u16() + off, v_cache_.data_u16() + off, begin, count, n_past_, c.n_head_kv,
+        drop_layer(k_cache_.data_u16() + off, v_cache_.data_u16() + off, begin, count, n_past_, held, c.n_head_kv,
                    c.head_dim, c.n_rot, lcs, lsn, c.rope_mode, buf.data());
       else
-        drop_layer(k_cache_.data() + off, v_cache_.data() + off, begin, count, n_past_, c.n_head_kv, c.head_dim,
+        drop_layer(k_cache_.data() + off, v_cache_.data() + off, begin, count, n_past_, held, c.n_head_kv, c.head_dim,
                    c.n_rot, lcs, lsn, c.rope_mode, buf.data());
       const size_t b0 = (off + static_cast<size_t>(left * kv_dim)) * elem;
       const size_t b1 = (off + static_cast<size_t>(kv_hwm_ * kv_dim)) * elem;
@@ -720,10 +778,19 @@ bool Session::drop(int64_t begin, int64_t count, std::string* err) {
   };
   if (fast_) fast_->pool->run(job);
   else job(0, 1);
+  if (c.n_swa > 0) {
+    // Where a position is after the gap has closed (inside the gap: at its start).
+    auto moved = [&](int64_t p) { return p <= begin ? p : std::max(begin, p - count); };
+    // What the next token would have seen is all that the text after the gap may see of the text before it. This depends
+    // only on the token count, never on what happens to be freed already, so results do not depend on how the text was
+    // split into evals. Forgetting the end (begin + count == n_past_) is a rewind: the window moves back.
+    if (left > begin) swa_floor_ = moved(std::max(swa_floor_, n_past_ + 1 - c.n_swa));
+    swa_held_ = moved(swa_held_);
+    if (left == 0) swa_floor_ = swa_held_ = 0;
+  }
   note_removed(begin, count);
   n_past_ = kv_hwm_ = left;
   n_dropped_ += count;
-  return true;
 }
 
 bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits,
@@ -867,7 +934,7 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
         auto head = [&](int64_t j) { return kh * group + j % group; };
         auto len = [&](int64_t j) { return n_past_ + tok(j) + 1; };
         // First visible position: 0, or on a sliding-window layer the oldest of the last n_swa.
-        auto lo = [&](int64_t j) { return swa ? std::max<int64_t>(0, len(j) - c.n_swa) : int64_t{0}; };
+        auto lo = [&](int64_t j) { return swa ? std::max(swa_floor_, len(j) - c.n_swa) : int64_t{0}; };
         const int64_t b_first = (lo(0) / kAttnBlock) * kAttnBlock;  // query 0 has the smallest window start
         const float* kb = kv16_ ? nullptr : kc + kh * hd;
         const float* vb = kv16_ ? nullptr : vc + kh * hd;

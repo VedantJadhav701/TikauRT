@@ -1008,6 +1008,122 @@ static double max_diff(const std::vector<float>& a, const std::vector<float>& b)
   return m;
 }
 
+// Sliding-window layers free what they can no longer see. A session that keeps everything is the measure: the same random
+// mix of evals, rewinds, drops, window changes and restarts from a file must give the same logits, bit for bit, also when
+// freed values are overwritten with NaN, and when the text is evaluated one token at a time.
+static void test_old_local(const std::string& dir) {
+  using Old = SessionOptions::OldLocal;
+  std::string err;
+  Rng rng;
+  auto pick = [&](int64_t n) { return std::min<int64_t>(n - 1, static_cast<int64_t>((rng.next() + 1.0f) * 0.5f * static_cast<float>(n))); };
+  int refused = 0, restarts = 0, went_far = 0, smaller = 0, evals = 0;
+  for (int64_t w : {6, 25}) {
+    CHECK(write_file(dir + "/tiny.gguf", make_tiny_model("gemma3", 7, w)));  // layer 5 is global, the others local
+    GGUFFile g;
+    Model m;
+    const bool loaded = g.load(dir + "/tiny.gguf", &err) && m.load(g, &err);
+    CHECK(loaded && m.config().is_swa(4) && !m.config().is_swa(5));
+    if (!loaded) return;
+    for (int mode = 0; mode < 3; ++mode) {  // reference, fast FP32 cache, fast FP16 cache
+      for (int trial = 0; trial < 8; ++trial) {
+        // Session 3 takes one token at a time. It frees at other moments, so only rewinds that must always work are compared.
+        const bool single = trial % 2 == 0;
+        const int n_s = single ? 4 : 3;
+        const Old kinds[4] = {Old::Keep, Old::Poison, Old::Release, Old::Poison};
+        std::unique_ptr<Session> s[4];
+        SessionFile f[4];
+        int64_t limit = 260;
+        auto path = [&](int k) { return dir + "/local" + std::to_string(k) + ".kv"; };
+        auto make = [&](int k) {
+          SessionOptions o;
+          o.fast = mode > 0;
+          o.kv_f16 = mode == 2;
+          o.old_local = kinds[k];
+          f[k].close();
+          s[k].reset(new Session);
+          CHECK(s[k]->init(m, 260, &err, o) && s[k]->set_window(limit, 4, &err));
+          if (k > 0) CHECK(f[k].open(path(k), *s[k], &err));
+        };
+        for (int k = 0; k < n_s; ++k) {
+          std::remove(path(k).c_str());
+          make(k);
+        }
+        bool same = true;
+        int64_t peak = 0, dropped = 0;  // the furthest position evaluated, moved along when gaps close
+        for (int step = 0; step < 50; ++step) {
+          const int64_t n = s[0]->n_past(), what = pick(10);
+          peak = std::max(n, peak - (s[0]->n_dropped() - dropped));
+          dropped = s[0]->n_dropped();
+          const int64_t room = Session::kRewindRoom - (peak - n);
+          if (what == 0 && n > 0) {
+            if (single && room < 1) continue;
+            const int64_t back = std::min(n, 1 + pick(single ? room : 150));
+            const bool ok = s[1]->rewind(back, &err);
+            CHECK(ok || back > room || dropped > 0);
+            if (ok && back > room) ++went_far;
+            if (ok && back == n) peak = 0;
+            refused += !ok;
+            for (int k = 0; k < n_s; ++k)
+              if (k != 1 && (ok || k > 0)) CHECK(s[k]->rewind(back, &err) == ok);
+            for (int k = 0; k < n_s; ++k) CHECK(s[k]->n_past() == (ok ? n - back : n));
+          } else if (what == 1 && n > 8) {  // something stays behind the gap
+            const int64_t b = pick(n - 2), c = 1 + pick(n - b - 1);
+            for (int k = 0; k < n_s; ++k) CHECK(s[k]->drop(b, c, &err));
+          } else if (what == 2) {
+            limit = 60 + pick(201);
+            for (int k = 0; k < n_s; ++k) CHECK(s[k]->set_window(limit, 4, &err));
+          } else if (what <= 4) {
+            for (int k = 1; k < n_s; ++k) CHECK(f[k].save("", &err));
+            if (what == 4) {
+              for (int k = 1; k < n_s; ++k) {
+                make(k);
+                CHECK(s[k]->n_past() == n && s[k]->tokens() == s[0]->tokens());
+              }
+              ++restarts;
+            }
+          } else {
+            std::vector<int32_t> t(static_cast<size_t>(1 + pick(what == 9 ? 90 : 12)));
+            for (int32_t& id : t) id = static_cast<int32_t>(pick(64));
+            const auto len = static_cast<int64_t>(t.size());
+            std::vector<float> want, got;
+            CHECK(s[0]->eval(t.data(), len, true, &want, &err));
+            for (int k = 1; k < 3; ++k) {
+              CHECK(s[k]->eval(t.data(), len, true, &got, &err));
+              same = same && got == want;  // NaN is equal to nothing, so a freed value cannot pass
+            }
+            for (int64_t i = 0; single && i < len; ++i) {
+              CHECK(s[3]->eval(&t[static_cast<size_t>(i)], 1, false, &got, &err));
+              same = same && std::equal(got.begin(), got.end(), want.begin() + i * 64);
+            }
+            ++evals;
+          }
+          CHECK(s[2]->kv_bytes_in_use() <= s[0]->kv_bytes_in_use());
+          smaller += s[2]->kv_bytes_in_use() < s[0]->kv_bytes_in_use();
+        }
+        CHECK(same);
+      }
+      // The check can fail: a session whose freed values are still needed gives something else.
+      Session a, b;
+      SessionOptions o;
+      o.fast = mode > 0;
+      o.kv_f16 = mode == 2;
+      o.old_local = Old::Keep;
+      std::vector<int32_t> t(100, 7);
+      for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<int32_t>(i * 13 % 64);
+      std::vector<float> x, y;
+      CHECK(a.init(m, 128, &err, o) && a.eval(t.data(), 100, false, &x, &err) && a.rewind(90, &err));
+      o.old_local = Old::Release;
+      CHECK(b.init(m, 128, &err, o) && b.eval(t.data(), 100, false, &y, &err) && x == y);
+      // Six local layers and one global: the local ones hold the window and the room to rewind.
+      CHECK(a.kv_bytes_in_use() * (100 + 6 * (w - 1 + Session::kRewindRoom)) == b.kv_bytes_in_use() * 700);
+      CHECK(!b.rewind(90, &err) && err.find("too far") != std::string::npos && b.n_past() == 100);
+      CHECK(!b.drop(10, 90, &err) && b.rewind(Session::kRewindRoom, &err) && b.rewind(b.n_past(), &err));
+      CHECK(b.eval(t.data(), 100, false, &y, &err) && x == y);
+    }
+  }
+  CHECK(refused > 5 && restarts > 50 && went_far > 5 && smaller > 300 && evals > 1000);
+}
+
 static void test_kv_window(const std::string& dir) {
   std::string err;
   std::vector<int32_t> toks;
@@ -1499,6 +1615,7 @@ int main(int argc, char** argv) {
   {
     const int before = g_failures;
     test_session_file(dir);
+    test_old_local(dir);
     std::printf("[%s] session_file\n", g_failures == before ? "PASS" : "FAIL");
   }
   {

@@ -21,7 +21,7 @@ namespace {
 
 // Bump when the layout changes, or when the engine's arithmetic does (an old cache would then no longer be the one
 // this build computes).
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 constexpr uint32_t kRecMagic = 0x3143524Du;  // "MRC1"
 const char kMagic[8] = {'M', 'I', 'E', 'S', 'E', 'S', 'S', '1'};
 
@@ -39,11 +39,12 @@ struct RecHead {
   uint32_t magic;
   uint32_t n_edits;
   int64_t begin, count;  // positions [begin, begin + count), after the edits
+  int64_t swa_floor, swa_held;  // the session's, at the save (see Session)
   uint64_t note_len;
   uint64_t body_hash;
   uint64_t hash;  // of the fields above, chained from the previous record's (so leftovers of another file never fit)
 };
-static_assert(sizeof(RecHead) == 48, "file layout");
+static_assert(sizeof(RecHead) == 64, "file layout");
 
 // 64-bit checksum against torn writes and bit rot (not against an attacker): four independent lanes, ~8 bytes each per
 // step, so it keeps up with the flash.
@@ -224,6 +225,7 @@ bool SessionFile::load(std::string* err) {
     }
     if (!ok || r.h.begin != held) break;
     held += r.h.count;
+    if (r.h.swa_held < 0 || r.h.swa_held > held || r.h.swa_floor < 0 || r.h.swa_floor > held) break;
     if (held > s.n_ctx_) {
       why_ = "longer than this session's context";
       return true;
@@ -242,7 +244,9 @@ bool SessionFile::load(std::string* err) {
     for (uint32_t e = 0; e < r.h.n_edits; ++e) {
       int64_t v[2];
       std::memcpy(v, r.edits + 16 * e, 16);
-      if (!s.drop(v[0], v[1], err)) return false;
+      // Values freed before a save are in the file as whatever was left there; move them along, they are never used.
+      s.drop_range(v[0], v[1]);
+      s.swa_floor_ = s.swa_held_ = 0;
     }
     const size_t part = static_cast<size_t>(r.h.count * kv_dim) * elem;
     for (int64_t l = 0; l < c.n_layer; ++l) {
@@ -257,6 +261,10 @@ bool SessionFile::load(std::string* err) {
   }
   note_.assign(reinterpret_cast<const char*>(recs.back().note), recs.back().h.note_len);
   s.n_slides_ = s.n_dropped_ = 0;
+  s.swa_floor_ = recs.back().h.swa_floor;
+  s.swa_held_ = recs.back().h.swa_held;
+  if (s.swa_held_ > 0) s.free_local_range(0, s.swa_held_);
+  s.free_old_local(1);
   s.saver_ = this;
   s.saved_ = s.n_past_;
   s.edits_.clear();
@@ -281,6 +289,8 @@ bool SessionFile::append(int fd, int64_t* end, int64_t from, bool with_edits, co
   r.magic = kRecMagic;
   r.begin = from;
   r.count = count;
+  r.swa_floor = s.swa_floor_;
+  r.swa_held = s.swa_held_;
   r.note_len = note.size();
   if (with_edits)
     for (const auto& e : s.edits_) {
