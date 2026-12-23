@@ -1,6 +1,9 @@
-# mie — mobile inference engine
+# TikauRT — the phone inference engine
 
-A C++17 engine for running small language models offline on budget and mid-range Android phones. The focus is **sustained speed and no crashes**, not peak benchmark numbers.
+TikauRT (from Hindi *tikau*, "durable") is a C++17 engine for running small language models offline on budget and mid-range Android phones. The focus is **sustained speed and no crashes**, not peak benchmark numbers.
+
+The name is new (2026-12-23). In the code, the tools (`mie_run`, ...), the test app and the model files (`.mie.gguf`) it is still `mie`; those change
+before the first public release.
 
 - Strategy, research and roadmap: [RESEARCH_AND_EXECUTION_PLAN.md](RESEARCH_AND_EXECUTION_PLAN.md)
 - Pitch deck: [pitch-deck/](pitch-deck/)

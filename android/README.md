@@ -1,4 +1,4 @@
-# mie test app
+# TikauRT test app (`dev.mie.testapp`)
 
 A minimal Android app around the engine, for the tests the command-line tools cannot do:
 
