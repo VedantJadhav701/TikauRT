@@ -68,6 +68,9 @@ final class Engine {
     /** What the memory governor did during the last generate, one line per change; "" if nothing. */
     static native String memoryEvents(long h);
 
+    /** For HogService: take this much memory for good, filled with random data (zram cannot shrink it). */
+    static native boolean takeMemory(int mb);
+
     /** mie_bench's measurement: {prompt tok/s, generation tok/s} for random tokens. */
     static native double[] bench(long h, int nPrompt, int nGen);
 }

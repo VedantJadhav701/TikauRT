@@ -57,6 +57,9 @@ the form; Load and Generate go on from the last save. When the app leaves the sc
 and frees the KV cache, the working buffers and the model's pages until the next Generate (`parked` in app_log.txt). While
 generating, the engine watches the phone's memory (`memory tight` / `memory critical` in app_log.txt).
 
+**Low-memory tests.** `--ei hog 12000` makes a second process of the app (`HogService`) take that many MB, as a greedy background app would;
+`tools/front_kill.sh` and `tools/stress_app.sh` run the tests. They make Android close background apps.
+
 ## First results (Moto G54, 2026-12-15)
 
 - Output identical to `mie_run` on the phone for Qwen2.5-0.5B, Llama-3.2-1B, Gemma-3-1B.

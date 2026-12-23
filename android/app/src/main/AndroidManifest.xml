@@ -30,5 +30,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="On-device LLM inference benchmark kept running with the screen off" />
         </service>
+        <!-- Low-memory test only: takes memory in a process of its own (see HogService). -->
+        <service
+            android:name=".HogService"
+            android:exported="false"
+            android:process=":hog" />
     </application>
 </manifest>

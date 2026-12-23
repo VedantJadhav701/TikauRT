@@ -4,6 +4,7 @@
 #include <jni.h>
 
 #include <android/log.h>
+#include <sys/mman.h>
 
 #include <atomic>
 #include <chrono>
@@ -305,6 +306,20 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
   jdoubleArray out = env->NewDoubleArray(9);
   env->SetDoubleArrayRegion(out, 0, 9, r);
   return out;
+}
+
+// For HogService (low-memory test): never freed.
+JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_takeMemory(JNIEnv*, jclass, jint mb) {
+  static uint64_t x = 88172645463325252ull;
+  const size_t bytes = static_cast<size_t>(mb) << 20;
+  void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (p == MAP_FAILED) return false;
+  auto* w = static_cast<uint64_t*>(p);
+  for (size_t i = 0; i < bytes / 8; ++i) {
+    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+    w[i] = x;
+  }
+  return true;
 }
 
 // Throughput as mie_bench measures it: n_prompt random tokens in one batch, then n_gen tokens one at a time.

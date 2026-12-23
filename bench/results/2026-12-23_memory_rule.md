@@ -74,7 +74,8 @@ Android did not kill in any record we have. They are left as they were: these ru
 
 **Correction, 2026-12-24:** an app in use is killed too. In ten runs with the app on screen and memory filled at 0.4 GB/s,
 Android killed it every time, at 1.4 to 2.2 GB available, before any level was reached
-([results](2026-12-24_app_stress.md)).
+([results](2026-12-24_app_stress.md)). But only because the memory hog came from `adb shell`, where Android cannot kill it; with a background
+app as the hog, our app lived in 7 of 7 runs ([results](2026-12-24_front_kill.md)).
 
 ## Still open
 

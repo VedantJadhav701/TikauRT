@@ -63,7 +63,7 @@ final class ExitLog {
             if (header) w.write("time,reason,status,importance,pss_kb,rss_kb,state,description\n");
             for (int i = infos.size() - 1; i >= 0; i--) {  // oldest first, so the file stays in time order
                 ApplicationExitInfo e = infos.get(i);
-                if (e.getTimestamp() <= last) continue;
+                if (e.getTimestamp() <= last || !ctx.getPackageName().equals(e.getProcessName())) continue;  // not HogService's
                 newest = Math.max(newest, e.getTimestamp());
                 String state = e.getProcessStateSummary() == null ? "" : new String(e.getProcessStateSummary());
                 String desc = e.getDescription() == null ? "" : e.getDescription().replace(',', ';').replace('\n', ' ');

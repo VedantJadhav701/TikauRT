@@ -11,8 +11,8 @@
 // A level is left only when memory is clearly above its line, and the full limit returns after a calm period.
 // The background is a separate case: there the app should park the session and release the weights' pages.
 //
-// The lines are starting values: in the real low-memory test the app was in the background and killed far above them, so they
-// are still untested for an app in use (bench/results/2026-12-23_memory_rule.md).
+// The lines are starting values. Under real pressure on a 12 GB phone they were never reached: Android killed something first,
+// far above them (bench/results/2026-12-24_front_kill.md). Phones with less memory are not tested yet.
 #include <cstdint>
 
 #include "mie/memory_monitor.h"

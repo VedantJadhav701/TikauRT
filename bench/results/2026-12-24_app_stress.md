@@ -23,8 +23,9 @@ In all ten "on screen" runs Android killed the app with importance 100 (in the f
 **The memory rule did not act in a single run**: its first level, Tight, starts under 968 MB available, and the app was dead long
 before. As it stands, the rule does nothing against this. What saved the answers was the regular saving.
 
-Not known yet: why so early. One guess to test: "available" includes our own mapped weights, about 850 MB, which cannot be taken away
-without stalling us. The test is also harsher than normal use: `mie_memhog` takes about 0.4 GB of random data per second.
+**Explained the same night:** `mie_memhog` runs from `adb shell`, where Android cannot kill it, so Android killed everything else and
+finally our app. When an ordinary background app takes the memory, Android kills that one, and our app on screen lived in 7 of 7 runs
+([results](2026-12-24_front_kill.md)).
 
 ## Three 30-minute chats
 

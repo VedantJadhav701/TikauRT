@@ -159,6 +159,10 @@ public class MainActivity extends Activity {
     /** am start extras: model, threads, action (generate | sustained | bench) and the action's parameters. */
     private void handleIntent(Intent in) {
         Bundle x = in.getExtras();
+        if (x != null && x.getInt("hog", 0) > 0) {  // low-memory test, also while generating
+            startService(new Intent(this, HogService.class).putExtra("mb", x.getInt("hog")));
+            return;
+        }
         if (x == null || !x.containsKey("model")) return;
         if (mode != Mode.IDLE) {
             appLog("intent ignored: busy (" + mode + ")");
