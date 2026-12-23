@@ -15,8 +15,8 @@ older pages of those layers go back to the system as the text grows (`SessionOpt
 | before | 104 MB | 104 MB | 8.78 ± 1.94 | 35 C |
 
 - **27 MB less**, as calculated, and the gap grows with the text: 22 of every 26 KB of new text no longer stay.
-- **Speed: no conclusion.** The old build was both the fastest and the slowest; the phone was warming up and its owner was
-  using it. Any difference is smaller than that noise.
+- **Speed: no conclusion.** The old build was both the fastest and the slowest; the phone was warming up and may have been in light
+  use. Any difference is smaller than that noise.
 
 ## Same text
 

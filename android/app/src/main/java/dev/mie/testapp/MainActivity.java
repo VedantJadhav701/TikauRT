@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Scriptable from adb (all extras optional):
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --ei threads 2 \
  *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128 [--ez background false] [--ez adapt false] [--ez kv16 false]
- *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi"
+ *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi" [--ez keep true]
  * Results: sustained_*.csv, exit_log.csv and app_log.txt in the files directory.
  */
 public class MainActivity extends Activity {
@@ -179,10 +179,13 @@ public class MainActivity extends Activity {
         appLog("intent: model=" + name + " action=" + action);
         refreshModels();  // the model may have been pushed after launch
         selectModel(name);
-        load(() -> {
+        Runnable act = () -> {
             if (action.equals("sustained")) startSustained();
             else if (action.equals("generate")) startGenerate();
-        });
+        };
+        // --ez keep true: the next question in the same process, without loading the model again.
+        if (x.getBoolean("keep", false) && handle != 0 && name.equals(loadedName)) act.run();
+        else load(act);
     }
 
     // ------------------------------------------------------------------------------------------------ actions
