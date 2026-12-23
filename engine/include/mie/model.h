@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "mie/clock_monitor.h"
@@ -121,19 +122,45 @@ class Session {
 
   // Run n tokens starting at position n_past(). If all_logits, writes n * n_vocab logits (one row per
   // token); otherwise only the last token's n_vocab logits. Returns false on overflow or bad weights.
+  // With a window (set_window) there is no overflow: whenever the cache is full it slides and evaluation goes on. The
+  // slides happen at the same tokens however the text is split into eval calls.
   bool eval(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err);
 
   int64_t n_past() const { return n_past_; }
   int64_t n_ctx() const { return n_ctx_; }
+
+  // Bound the KV cache: use at most `limit` positions (0 = n_ctx) and, when they are full, slide instead of failing.
+  // A slide keeps the first n_keep positions (BOS + system prompt) and the newest half of the rest, and hands the
+  // freed pages back to the system. May be called at any time: with a limit below n_past() it slides at once, in
+  // place and without allocating, so it is safe to call when memory is short. Raising the limit again is allowed
+  // (what was dropped is gone). Needs n_keep + 2 <= limit <= n_ctx. Stays in force across reset(); init() clears it.
+  bool set_window(int64_t limit, int64_t n_keep, std::string* err);
+  int64_t kv_limit() const { return kv_limit_; }
+  // Remove positions [begin, begin + count) and close the gap, for a caller that knows the message boundaries.
+  // Later keys are rotated to their new positions. What remains was computed with the dropped text in view, so
+  // results are close to, not the same as, evaluating the remaining text from scratch.
+  bool drop(int64_t begin, int64_t count, std::string* err);
+  // Forget the last `count` positions (tokens that were only tried, see lookup.h). Their pages are kept: the next
+  // tokens go there.
+  bool rewind(int64_t count, std::string* err);
+  // The token at each position held (n_past() of them), e.g. to find how much of a new prompt is already evaluated.
+  const std::vector<int32_t>& tokens() const { return ids_; }
+  int64_t n_slides() const { return n_slides_; }    // slides since the last reset
+  int64_t n_dropped() const { return n_dropped_; }  // positions removed since the last reset
   // Start a new sequence. The KV cache's pages go back to the system (they are re-taken as the new sequence grows).
   void reset();
-  // KV cache bytes in use: positions written since the last reset, all layers, K and V. The cache is reserved for
+  // KV cache bytes in use: positions held (written and not dropped since), all layers, K and V. The cache is reserved for
   // n_ctx positions but only written pages count as memory.
   int64_t kv_bytes_in_use() const;
 
  private:
   bool eval_ref(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err);
   bool eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err);
+  friend class SessionFile;  // saves and restores the cache
+  void note_removed(int64_t begin, int64_t count);
+  bool eval_piece(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err);
+  bool eval_any(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err);
+  bool slide(std::string* err);
   bool embed(const int32_t* tokens, int64_t n, float* x, std::string* err);
 
   const Model* model_ = nullptr;
@@ -142,7 +169,17 @@ class Session {
   int64_t n_past_ = 0;
   ZeroBuffer k_cache_;  // [layer][pos][n_head_kv * head_dim]; pages taken from the system as positions are written
   ZeroBuffer v_cache_;
-  int64_t kv_hwm_ = 0;  // highest n_past since the last reset (positions with pages in use)
+  int64_t kv_hwm_ = 0;  // positions with pages in use
+  int64_t kv_limit_ = 0;  // positions the cache may use (<= n_ctx_)
+  int64_t n_keep_ = -1;   // >= 0: window on, this many first positions are never dropped
+  int64_t n_slides_ = 0;
+  int64_t n_dropped_ = 0;
+  std::vector<int32_t> ids_;  // the token at each position
+  // For SessionFile: the first saved_ positions are those in saver_'s file once edits_ (positions removed since the
+  // last save: begin, count) are applied to it.
+  const void* saver_ = nullptr;
+  int64_t saved_ = 0;
+  std::vector<std::pair<int64_t, int64_t>> edits_;
   bool kv16_ = false;   // cache holds FP16 (fast path with kv_f16)
   std::vector<float> row_scratch_;
   MemoryMonitor mem_;

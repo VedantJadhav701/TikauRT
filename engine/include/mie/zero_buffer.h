@@ -21,6 +21,9 @@ class ZeroBuffer {
   bool allocate(size_t n);
   // Return all pages to the system; the contents read as zeros again.
   void release();
+  // Return the whole pages inside bytes [begin, end) to the system. What is left in that range is unspecified (zeros
+  // in the released pages, old values at the edges), so only release what will be written before it is read.
+  void release_bytes(size_t begin, size_t end);
   float* data() { return p_; }
   const float* data() const { return p_; }
   // The same memory as 16-bit values (2 * size() of them), e.g. an FP16 cache.

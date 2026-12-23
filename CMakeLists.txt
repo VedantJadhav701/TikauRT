@@ -39,6 +39,9 @@ add_library(mie STATIC
   engine/src/clock_monitor.cpp
   engine/src/memory_monitor.cpp
   engine/src/zero_buffer.cpp
+  engine/src/lookup.cpp
+  engine/src/session_file.cpp
+  engine/src/resumable.cpp
   engine/src/tokenizer.cpp
   engine/src/model.cpp
 )

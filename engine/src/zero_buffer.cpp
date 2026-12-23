@@ -5,6 +5,7 @@
 
 #if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
 #include <sys/mman.h>
+#include <unistd.h>
 #define MIE_HAVE_MMAP 1
 #endif
 
@@ -54,6 +55,19 @@ void ZeroBuffer::release() {
   if (mapped_ && madvise(p_, bytes_, MADV_DONTNEED) == 0) return;
 #endif
   std::memset(p_, 0, bytes_);
+}
+
+void ZeroBuffer::release_bytes(size_t begin, size_t end) {
+#if defined(MIE_HAVE_MMAP)
+  if (!mapped_) return;
+  const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));  // 4 KB, or 16 KB on newer Android devices
+  end = end >= bytes_ ? (bytes_ + page - 1) / page * page : end / page * page;  // the mapping owns its last page
+  begin = (begin + page - 1) / page * page;
+  if (begin < end) madvise(reinterpret_cast<char*>(p_) + begin, end - begin, MADV_DONTNEED);
+#else
+  (void)begin;
+  (void)end;
+#endif
 }
 
 }  // namespace mie

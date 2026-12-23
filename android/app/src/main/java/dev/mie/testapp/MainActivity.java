@@ -2,6 +2,7 @@ package dev.mie.testapp;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
@@ -80,6 +81,7 @@ public class MainActivity extends Activity {
                 : "Earlier runs ended:\n" + String.join("\n", exitLines));
         for (String l : exitLines) appLog("previous exit: " + l);
         ExitLog.setState(this, "idle");
+        showInterrupted();
         // The background-test notification needs this on Android 13+ (the service runs either way).
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -99,6 +101,37 @@ public class MainActivity extends Activity {
         }
         appLog("onTrimMemory " + DeviceStats.trimLevelName(level) + ": system avail " + sys[0] + " MB (threshold "
                 + sys[1] + ", low " + (sys[2] == 1) + ")" + eng + ", mode " + mode);
+        // Out of sight and idle: save the session and free its cache, so Android has less reason to kill us. The next
+        // generate reads it back. (While generating, the engine saves as it goes.)
+        if (level >= TRIM_MEMORY_UI_HIDDEN && mode == Mode.IDLE && handle != 0 && !worker.isShutdown())
+            worker.execute(() -> {
+                if (handle != 0 && mode == Mode.IDLE && Engine.park(handle)) appLog("parked: " + memoryLine());
+            });
+    }
+
+    // The generation in progress, kept so that it can go on after a kill. Cleared when it ends in any other way.
+    private SharedPreferences chat() {
+        return getSharedPreferences("chat", MODE_PRIVATE);
+    }
+
+    private void markRunning(String model, String user, int n, boolean chatFmt) {
+        chat().edit().putString("model", model).putString("prompt", user).putInt("n", n).putBoolean("fmt", chatFmt).commit();
+    }
+
+    private void markEnded() {
+        chat().edit().clear().commit();
+    }
+
+    /** After a kill: put the interrupted request back in the form. */
+    private void showInterrupted() {
+        String model = chat().getString("model", null);
+        if (model == null) return;
+        selectModel(model);
+        prompt.setText(chat().getString("prompt", ""));
+        maxNew.setText(String.valueOf(chat().getInt("n", 256)));
+        chatFormat.setChecked(chat().getBoolean("fmt", true));
+        setStatus("The last answer was interrupted. Load the model and press Generate to go on with it.");
+        appLog("found an interrupted generation with " + model);
     }
 
     @Override
@@ -176,6 +209,7 @@ public class MainActivity extends Activity {
                 loadedName = name;
                 String info = Engine.info(handle);
                 appLog("loaded " + name + " in " + (SystemClock.elapsedRealtime() - t0) + " ms: " + info);
+                appLog("state: " + Engine.openState(handle, new File(getNoBackupFilesDir(), "session.kv").getAbsolutePath()));
                 appLog("memory after load: " + memoryLine());
                 ui.post(() -> setStatus(info));
                 ExitLog.setState(this, "loaded " + name);
@@ -207,19 +241,27 @@ public class MainActivity extends Activity {
                 ExitLog.setState(this, "generating with " + loadedName);
                 String p = chat ? Engine.chatPrompt(handle, user) : user;
                 StringBuilder text = new StringBuilder();
-                double[] r = Engine.generate(handle, p, n, utf8 -> {
+                boolean resume = loadedName.equals(chat().getString("model", null)) && user.equals(chat().getString("prompt", null))
+                        && chat == chat().getBoolean("fmt", true);
+                markRunning(loadedName, user, n, chat);
+                double[] r = Engine.generate(handle, p, n, resume, utf8 -> {
                     String s = new String(utf8, StandardCharsets.UTF_8);
                     text.append(s);
                     ui.post(() -> output.append(s));
                     return !stopRequested;
                 });
                 String stats = String.format(Locale.US, "prompt %d tok, %.1f tok/s | wrote %d tok, %.1f tok/s",
-                        (int) r[0], r[0] / r[1], (int) r[2], r[3] > 0 ? (r[2] - 1) / r[3] : 0.0);
+                        (int) r[0], r[0] / r[1], (int) r[2], r[3] > 0 ? (r[2] - r[5]) / r[3] : 0.0)
+                        + (r[4] > 0 ? String.format(Locale.US, " | went on after an interruption: %d prompt + %d written tokens back in %.0f ms",
+                                (int) r[4], (int) r[5], r[6]) : "")
+                        + String.format(Locale.US, " | %d saves, %.1f ms each", (int) r[7], r[7] > 0 ? r[8] / r[7] : 0.0);
+                markEnded();
                 appLog("output: " + text.toString().replace("\n", "\\n"));
                 appLog("generate: " + stats);
                 appLog("memory after generate: " + memoryLine());
                 ui.post(() -> setStatus(Engine.info(handle) + "\n" + stats));
             } catch (RuntimeException e) {
+                markEnded();
                 fail("generate", e);
                 return;
             }

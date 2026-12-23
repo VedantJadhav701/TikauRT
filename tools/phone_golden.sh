@@ -41,25 +41,57 @@ echo "== unit tests on the phone"
 "$ADB" shell "cd $PHONE_DIR && ./mie_tests ." | tr -d '\r' | tail -1
 
 fail=0
-# Three runs: the reference path, the fast path (scalar on the desktop, NEON dotprod with 2 pinned threads on the
-# phone) and the fast path with the FP16 KV cache. The fast kernels are bit-identical across the two machines, so the
-# generated ids must match exactly.
-for mode in ref fast fast-kv16; do
-  case $mode in
-    ref)      dflags="--ref"; pflags="--ref" ;;
-    fast)     dflags=""; pflags="-t 2 --cpus 6,7" ;;
-    fast-kv16) dflags="--kv-f16"; pflags="-t 2 --cpus 6,7 --kv-f16" ;;
+# Four runs: the reference path, the fast path (scalar on the desktop, NEON dotprod with 2 pinned threads on the
+# phone), the fast path with the FP16 KV cache, and that with a 24-position window, so the cache slides during the run.
+# The fast kernels are bit-identical across the two machines, so the generated ids must match exactly.
+MODES=(ref fast fast-kv16 fast-window)
+mode_flags() {
+  case $1 in
+    ref)         echo "--ref" ;;
+    fast)        echo "" ;;
+    fast-kv16)   echo "--kv-f16" ;;
+    fast-window) echo "--kv-f16 --window 24 --keep 2" ;;
   esac
+}
+
+# The desktop runs do not depend on the phone's: do them in the background, a few at a time (each maps the model; WSL's
+# memory is limited), while the phone works through its own.
+OUT="$(mktemp -d)"
+DESK_MODEL="$REPO_ROOT/models/$MODEL"
+if command -v wsl.exe >/dev/null; then
+  DESK_MODEL="$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$DESK_MODEL")" | tr -d '\r')"
+fi
+(
+  for mode in "${MODES[@]}"; do
+    for i in "${!PROMPTS[@]}"; do
+      while [ "$(jobs -rp | wc -l)" -ge "${DESKTOP_JOBS:-4}" ]; do sleep 0.5; done
+      # shellcheck disable=SC2046
+      { desktop_run generate $(mode_flags $mode) "$DESK_MODEL" "${PROMPTS[$i]}" "$N_NEW" </dev/null 2>&1 | tr -d '\r' > "$OUT/$mode.$i.tmp"
+        mv "$OUT/$mode.$i.tmp" "$OUT/$mode.$i"; } &
+    done
+  done
+  wait
+) &
+DESK_PID=$!
+
+for mode in "${MODES[@]}"; do
+  pflags="$(mode_flags $mode)"
+  [ "$mode" = ref ] || pflags="-t 2 --cpus 6,7 $pflags"
+  [ "$mode" = fast-window ] && pflags="$pflags --lookup"  # must not change the output: the desktop runs without it
   echo "== $mode path"
-for p in "${PROMPTS[@]}"; do
-  want=$(desktop_run generate $dflags "$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$REPO_ROOT/models/$MODEL")" | tr -d '\r')" "$p" "$N_NEW" | tr -d '\r' | grep '^out_ids:')
-  phone=$("$ADB" shell "cd $PHONE_DIR && ./mie_run generate $pflags $MODEL '$p' $N_NEW" | tr -d '\r')
-  got=$(echo "$phone" | grep '^out_ids:')
-  speed=$(echo "$phone" | grep 'prefill:')
-  if [ "$want" = "$got" ]; then echo "OK   ${p:0:45}"; else echo "FAIL ${p:0:45}"; echo "  desktop $want"; echo "  phone   $got"; fail=1; fi
-  echo "     $(echo "$phone" | grep '^text:' | cut -c1-110)"
-  echo "     phone $speed"
+  for i in "${!PROMPTS[@]}"; do
+    p="${PROMPTS[$i]}"
+    phone=$("$ADB" shell "cd $PHONE_DIR && ./mie_run generate $pflags $MODEL '$p' $N_NEW" </dev/null | tr -d '\r')
+    until [ -f "$OUT/$mode.$i" ] || ! kill -0 $DESK_PID 2>/dev/null; do sleep 0.5; done
+    want=$(grep '^out_ids:' "$OUT/$mode.$i" || true)
+    got=$(echo "$phone" | grep '^out_ids:' || true)
+    # An empty result on both sides is a failure, not a match.
+    if [ -n "$got" ] && [ "$want" = "$got" ]; then echo "OK   ${p:0:45}"; else echo "FAIL ${p:0:45}"; echo "  desktop $want"; echo "  phone   $got"; fail=1; fi
+    echo "     $(echo "$phone" | grep '^text:' | cut -c1-110)"
+    echo "     phone $(echo "$phone" | grep 'prefill:')"
+  done
 done
-done
+wait $DESK_PID || true
+rm -rf "$OUT"
 [ $fail -eq 0 ] && echo "== RESULT: PASS (phone output identical to desktop)" || echo "== RESULT: FAIL"
 exit $fail

@@ -229,12 +229,14 @@ ClockStatus Session::clock_status() const { return fast_ ? fast_->clock.status()
 MemoryStatus Session::memory_status() const { return mem_.status().valid ? mem_.status() : read_memory_status(); }
 
 void Session::reset() {
+  note_removed(0, n_past_);
   n_past_ = 0;
   if (kv_hwm_ > 0) {
     k_cache_.release();
     v_cache_.release();
   }
   kv_hwm_ = 0;
+  n_slides_ = n_dropped_ = 0;
 }
 
 int64_t Session::kv_bytes_in_use() const {
@@ -274,6 +276,13 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
     return false;
   }
   kv_hwm_ = 0;
+  kv_limit_ = n_ctx;
+  n_keep_ = -1;
+  n_slides_ = n_dropped_ = 0;
+  ids_.clear();
+  saver_ = nullptr;
+  saved_ = 0;
+  edits_.clear();
   int64_t widest = c.n_embd;
   if (c.n_ff > widest) widest = c.n_ff;
   if (c.n_head * c.head_dim > widest) widest = c.n_head * c.head_dim;
@@ -323,11 +332,76 @@ bool Session::eval(const int32_t* tokens, int64_t n, bool all_logits, std::vecto
     *err = "no tokens";
     return false;
   }
-  if (n_past_ + n > n_ctx_) {
-    *err = "context full: " + std::to_string(n_past_ + n) + " > " + std::to_string(n_ctx_);
+  if (n_past_ + n <= kv_limit_) return eval_piece(tokens, n, all_logits, logits, err);
+  if (n_keep_ < 0) {
+    *err = "context full: " + std::to_string(n_past_ + n) + " > " + std::to_string(kv_limit_);
     return false;
   }
+  // Fill the cache to the limit, slide, go on: the slides fall on the same tokens for any split into calls.
+  std::vector<float> all;
+  for (int64_t done = 0; done < n;) {
+    if (n_past_ >= kv_limit_ && !slide(err)) return false;
+    const int64_t m = std::min(n - done, kv_limit_ - n_past_);
+    if (!eval_piece(tokens + done, m, all_logits, logits, err)) return false;
+    if (all_logits) all.insert(all.end(), logits->begin(), logits->end());
+    done += m;
+  }
+  if (all_logits) logits->swap(all);
+  return true;
+}
+
+bool Session::set_window(int64_t limit, int64_t n_keep, std::string* err) {
+  if (!model_) {
+    *err = "session not initialised";
+    return false;
+  }
+  if (limit == 0) limit = n_ctx_;
+  if (n_keep < 0 || limit > n_ctx_ || n_keep + 2 > limit) {
+    *err = "window: need 0 <= n_keep, n_keep + 2 <= limit <= n_ctx (limit " + std::to_string(limit) + ", n_keep " +
+           std::to_string(n_keep) + ", n_ctx " + std::to_string(n_ctx_) + ")";
+    return false;
+  }
+  kv_limit_ = limit;
+  n_keep_ = n_keep;
+  return n_past_ <= kv_limit_ || slide(err);
+}
+
+bool Session::rewind(int64_t count, std::string* err) {
+  if (count < 0 || count > n_past_) {
+    *err = "rewind: more positions than the cache holds";
+    return false;
+  }
+  note_removed(n_past_ - count, count);
+  n_past_ -= count;
+  return true;
+}
+
+// Positions [begin, begin + count) are going away: update the token list, and what a session file still has of us.
+void Session::note_removed(int64_t begin, int64_t count) {
+  ids_.erase(ids_.begin() + begin, ids_.begin() + begin + count);
+  const int64_t in_file = std::min(saved_, begin + count) - begin;
+  if (!saver_ || in_file <= 0) return;
+  edits_.push_back({begin, in_file});
+  saved_ -= in_file;
+}
+
+bool Session::slide(std::string* err) {
+  // Down to half of the sliding part, so slides are rare (every (limit - n_keep) / 2 tokens).
+  const int64_t target = n_keep_ + (kv_limit_ - n_keep_) / 2;
+  if (!drop(n_keep_, n_past_ - target, err)) return false;
+  ++n_slides_;
+  return true;
+}
+
+bool Session::eval_piece(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits,
+                         std::string* err) {
   mem_.poll();
+  const bool ok = eval_any(tokens, n, all_logits, logits, err);
+  if (ok) ids_.insert(ids_.end(), tokens, tokens + n);
+  return ok;
+}
+
+bool Session::eval_any(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits, std::string* err) {
   if (fast_ && fast_->gov) {
     fast_->gov->check(*fast_->pool, n);
     const double t0 = prof_now();
@@ -471,6 +545,29 @@ void rope_apply(float* x, int64_t n_heads, int64_t head_dim, int64_t n_rot, cons
   }
 }
 
+// Close the gap [begin, begin + count) of one layer's cache of n_past positions: values move down as they are, keys
+// are also rotated back by `count` positions (cs / sn: the rotation for -count), because a key carries its position.
+// In place, lowest position first, so nothing is overwritten before it has been read.
+inline float to_f32(float v) { return v; }
+inline float to_f32(uint16_t v) { return ref::fp16_to_fp32(v); }
+inline void store_f32(float v, float* p) { *p = v; }
+inline void store_f32(float v, uint16_t* p) { *p = ref::fp32_to_fp16(v); }
+
+template <class T>
+void drop_layer(T* kc, T* vc, int64_t begin, int64_t count, int64_t n_past, int64_t nkv, int64_t hd, int64_t n_rot,
+                const float* cs, const float* sn, ref::RopeMode mode, float* buf) {
+  const int64_t kv_dim = nkv * hd;
+  for (int64_t p = begin + count; p < n_past; ++p) {
+    const T* src = kc + p * kv_dim;
+    T* dst = kc + (p - count) * kv_dim;
+    for (int64_t i = 0; i < kv_dim; ++i) buf[i] = to_f32(src[i]);
+    rope_apply(buf, nkv, hd, n_rot, cs, sn, mode);
+    for (int64_t i = 0; i < kv_dim; ++i) store_f32(buf[i], dst + i);
+  }
+  std::memmove(vc + begin * kv_dim, vc + (begin + count) * kv_dim,
+               sizeof(T) * static_cast<size_t>((n_past - begin - count) * kv_dim));
+}
+
 // Dot product with four partial sums (fixed order, so results do not depend on the compiler).
 // The NEON versions below keep exactly these semantics: lane j of the accumulator is s_j, multiply and add are
 // separate (no fused multiply-add), and the final sum is (s0 + s1) + (s2 + s3). So scalar and NEON agree bit for bit.
@@ -570,6 +667,50 @@ inline float dot4(const float* a, const T* b, int64_t n) {
 }
 
 }  // namespace
+
+bool Session::drop(int64_t begin, int64_t count, std::string* err) {
+  if (!model_ || begin < 0 || count < 0 || begin + count > n_past_) {
+    *err = "drop: positions out of range";
+    return false;
+  }
+  if (count == 0) return true;
+  const ModelConfig& c = model_->config();
+  const int64_t kv_dim = c.n_head_kv * c.head_dim, half = c.n_rot / 2, left = n_past_ - count;
+  const float* ff = c.rope_freq_factors.empty() ? nullptr : c.rope_freq_factors.data();
+  std::vector<float> cs(static_cast<size_t>(2 * half)), sn(static_cast<size_t>(2 * half));  // [global, sliding-window]
+  for (int64_t i = 0; i < 2 * half; ++i) {
+    const float theta = i < half ? c.rope_theta : c.rope_theta_swa;
+    const double angle = -static_cast<double>(count) * ref::rope_freq(i % half, c.n_rot, theta, ff);
+    cs[static_cast<size_t>(i)] = static_cast<float>(std::cos(angle));
+    sn[static_cast<size_t>(i)] = static_cast<float>(std::sin(angle));
+  }
+  const size_t elem = kv16_ ? sizeof(uint16_t) : sizeof(float);
+  std::atomic<int64_t> next{0};
+  auto job = [&](int, int) {
+    std::vector<float> buf(static_cast<size_t>(kv_dim));
+    for (int64_t l; (l = next.fetch_add(1, std::memory_order_relaxed)) < c.n_layer;) {
+      const size_t off = static_cast<size_t>(l * n_ctx_ * kv_dim);
+      const float* lcs = cs.data() + (c.is_swa(l) ? half : 0);
+      const float* lsn = sn.data() + (c.is_swa(l) ? half : 0);
+      if (kv16_)
+        drop_layer(k_cache_.data_u16() + off, v_cache_.data_u16() + off, begin, count, n_past_, c.n_head_kv,
+                   c.head_dim, c.n_rot, lcs, lsn, c.rope_mode, buf.data());
+      else
+        drop_layer(k_cache_.data() + off, v_cache_.data() + off, begin, count, n_past_, c.n_head_kv, c.head_dim,
+                   c.n_rot, lcs, lsn, c.rope_mode, buf.data());
+      const size_t b0 = (off + static_cast<size_t>(left * kv_dim)) * elem;
+      const size_t b1 = (off + static_cast<size_t>(kv_hwm_ * kv_dim)) * elem;
+      k_cache_.release_bytes(b0, b1);
+      v_cache_.release_bytes(b0, b1);
+    }
+  };
+  if (fast_) fast_->pool->run(job);
+  else job(0, 1);
+  note_removed(begin, count);
+  n_past_ = kv_hwm_ = left;
+  n_dropped_ += count;
+  return true;
+}
 
 bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::vector<float>* logits,
                         std::string* err) {

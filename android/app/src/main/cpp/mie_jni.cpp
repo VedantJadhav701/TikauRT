@@ -14,6 +14,8 @@
 
 #include "mie/gguf.h"
 #include "mie/model.h"
+#include "mie/resumable.h"
+#include "mie/session_file.h"
 #include "mie/tokenizer.h"
 
 namespace {
@@ -25,6 +27,7 @@ struct Handle {
   mie::Model model;
   mie::Tokenizer tok;
   mie::Session session;
+  mie::SessionFile file;  // after session: closed first
   mie::SessionOptions opt;
   std::string path;
   std::atomic<bool> stop{false};
@@ -186,15 +189,42 @@ JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_chatPrompt(JNIEnv* env, jc
   return static_cast<jstring>(env->NewObject(str, ctor, b, env->NewStringUTF("UTF-8")));
 }
 
-// Greedy generation from a fresh context. sink.onText(byte[]) receives UTF-8 text as it is produced (always whole
-// characters) and returns false to stop. Returns {prompt tokens, prefill s, generated tokens, decode s}.
+// Keep the session in this file (see session_file.h). Returns what was found there, for the log.
+JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_openState(JNIEnv* env, jclass, jlong jh, jstring jpath) {
+  Handle* h = H(jh);
+  std::string err;
+  const double t0 = now_s();
+  if (!h->file.open(to_std(env, jpath), h->session, &err)) {
+    throw_java(env, "state: " + err);
+    return nullptr;
+  }
+  std::string s = std::to_string(h->file.restored()) + " positions (" + std::to_string(h->file.file_bytes() >> 20) +
+                  " MB) in " + std::to_string(static_cast<int>(1e3 * (now_s() - t0) + 0.5)) + " ms";
+  if (!h->file.why().empty()) s += "; " + h->file.why();
+  return env->NewStringUTF(s.c_str());
+}
+
+// Save the session and give its cache memory back until the next generate. False if there is nothing to do.
+JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlong jh) {
+  Handle* h = H(jh);
+  // Only a session the file describes; anything else (a benchmark's random tokens) is not worth keeping.
+  if (!h->file.is_open() || h->file.parked() || !h->file.in_sync() || h->session.n_past() == 0) return false;
+  std::string err;
+  const bool ok = h->file.park(h->file.note(), &err);
+  if (!ok) LOGI("park: %s", err.c_str());
+  return ok;
+}
+
+// Greedy generation, saved to the state file as it goes. resume: if the state file holds an interrupted run of this
+// prompt, go on from its last save (its text is sent to the sink first); otherwise start from a fresh context. sink.onText(byte[]) receives UTF-8 text as it is produced (always whole
+// characters) and returns false to stop. Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt
+// tokens restored, written tokens restored, restore ms, saves, save ms (all)}.
 JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env, jclass, jlong jh, jstring jprompt,
-                                                                  jint n_new, jobject sink) {
+                                                                  jint n_new, jboolean resume, jobject sink) {
   Handle* h = H(jh);
   h->stop = false;
   std::string err;
   const std::vector<int32_t> prompt = h->tok.encode(to_std(env, jprompt), true);
-  const int64_t n_vocab = h->model.config().n_vocab;
   if (prompt.empty() || static_cast<int64_t>(prompt.size()) >= h->session.n_ctx()) {
     throw_java(env, "prompt has " + std::to_string(prompt.size()) + " tokens; context is " +
                         std::to_string(h->session.n_ctx()));
@@ -203,10 +233,14 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
   const int64_t max_new = std::min<int64_t>(n_new, h->session.n_ctx() - static_cast<int64_t>(prompt.size()));
   jmethodID on_text = env->GetMethodID(env->GetObjectClass(sink), "onText", "([B)Z");
 
-  std::vector<float> logits;
-  h->session.reset();
+  if (!resume) {
+    if (h->file.parked() && !h->file.unpark(&err)) LOGI("unpark: %s", err.c_str());
+    h->session.reset();
+  }
+  mie::ResumableGenerator run(h->session, &h->file);
   const double t0 = now_s();
-  if (!h->session.eval(prompt.data(), static_cast<int64_t>(prompt.size()), false, &logits, &err)) {
+  auto stopped = [](void* a) { return static_cast<Handle*>(a)->stop.load(); };
+  if (!run.start(prompt, &err, stopped, h) && !h->stop) {
     throw_java(env, "eval: " + err);
     return nullptr;
   }
@@ -215,7 +249,15 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
   int64_t n_gen = 0;
   double t_dec = 0.0;
   for (; n_gen < max_new && !h->stop; ++n_gen) {
-    const int32_t next = mie::argmax(logits.data(), n_vocab);
+    if (n_gen >= static_cast<int64_t>(run.written().size())) {
+      const double td = now_s();
+      if (!run.step(&err)) {
+        throw_java(env, "eval: " + err);
+        return nullptr;
+      }
+      t_dec += now_s() - td;
+    }
+    const int32_t next = run.written()[static_cast<size_t>(n_gen)];
     if (h->tok.is_eog(next)) break;
     pending += h->tok.decode_token(next);
     const size_t n = complete_utf8(pending);
@@ -230,16 +272,14 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
         break;
       }
     }
-    const double td = now_s();
-    if (n_gen + 1 < max_new && !h->session.eval(&next, 1, false, &logits, &err)) {
-      throw_java(env, "eval: " + err);
-      return nullptr;
-    }
-    t_dec += now_s() - td;
   }
-  const double r[4] = {static_cast<double>(prompt.size()), t1 - t0, static_cast<double>(n_gen), t_dec};
-  jdoubleArray out = env->NewDoubleArray(4);
-  env->SetDoubleArrayRegion(out, 0, 4, r);
+  if (!run.save_error().empty()) LOGI("save: %s", run.save_error().c_str());
+  const double r[9] = {static_cast<double>(static_cast<int64_t>(prompt.size()) - run.restored_prompt()), t1 - t0,
+                       static_cast<double>(n_gen), t_dec, static_cast<double>(run.restored_prompt()),
+                       static_cast<double>(run.restored_written()), run.restore_ms(), static_cast<double>(run.n_saves()),
+                       run.save_ms()};
+  jdoubleArray out = env->NewDoubleArray(9);
+  env->SetDoubleArrayRegion(out, 0, 9, r);
   return out;
 }
 

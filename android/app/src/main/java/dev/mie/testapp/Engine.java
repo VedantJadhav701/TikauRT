@@ -45,8 +45,21 @@ final class Engine {
     /** The user's message in the model's chat format (ChatML, Llama 3 or Gemma, from its vocabulary). */
     static native String chatPrompt(long h, String user);
 
-    /** Greedy generation from a fresh context: {prompt tokens, prefill s, generated tokens, decode s}. */
-    static native double[] generate(long h, String prompt, int nNew, TextSink sink);
+    /**
+     * Keep the session in this file, so an interrupted generation can go on after the app was killed. The file holds
+     * the conversation: use the app's private, not-backed-up storage. Returns what was found, for the log.
+     */
+    static native String openState(long h, String path);
+
+    /** Save the session and free its cache memory until the next generate; false if there is nothing to park. */
+    static native boolean park(long h);
+
+    /**
+     * Greedy generation, saved to the state file as it goes. resume: go on with an interrupted run of the same prompt
+     * (its text comes first). Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt tokens
+     * restored, written tokens restored, restore ms, saves, save ms}.
+     */
+    static native double[] generate(long h, String prompt, int nNew, boolean resume, TextSink sink);
 
     /** mie_bench's measurement: {prompt tok/s, generation tok/s} for random tokens. */
     static native double[] bench(long h, int nPrompt, int nGen);

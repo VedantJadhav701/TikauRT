@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,11 +13,15 @@
 #include "mie/clock_monitor.h"
 #include "mie/cpu_governor.h"
 #include "mie/memory_monitor.h"
+#include "mie/model.h"
 #include "mie/zero_buffer.h"
 #include "mie/gguf.h"
 #include "mie/kernels_fast.h"
 #include "mie/kernels_ref.h"
+#include "mie/lookup.h"
 #include "mie/pack.h"
+#include "mie/resumable.h"
+#include "mie/session_file.h"
 #include "mie/threadpool.h"
 #include "mie/tensor.h"
 #include "mie/tokenizer.h"
@@ -926,6 +931,406 @@ static void test_zero_buffer() {
 #endif
   z.data()[5] = 2.0f;  // still usable after release
   CHECK(z.data()[5] == 2.0f);
+  // Part of the buffer: the pages inside go back, everything outside the range keeps its value.
+  for (size_t i = 0; i < n / 2; ++i) z.data()[i] = 3.0f;  // 32 MB
+  z.release_bytes(1001 * sizeof(float), (n / 4 + 1001) * sizeof(float));
+  CHECK(z.data()[1000] == 3.0f && z.data()[n / 4 + 1001] == 3.0f && z.data()[n / 2 - 1] == 3.0f);
+#if defined(__linux__)
+  const int64_t a2 = read_memory_status().rss_anon_kb - a0;
+  CHECK(a2 > 14 * 1024 && a2 < 20 * 1024);
+#endif
+  z.release_bytes(0, n * sizeof(float) * 2);  // past the end: up to the end
+  CHECK(z.data()[n / 2 - 1] == 0.0f);
+}
+
+// A tiny random FP32 model (vocab 64, 4 heads of 16, 2 KV heads) of the given architecture.
+static std::vector<uint8_t> make_tiny_model(const std::string& arch, int64_t n_layer, int64_t n_swa) {
+  const uint64_t V = 64, D = 64, HD = 16, NH = 4, NKV = 2, FF = 96;
+  struct T { std::string name; uint64_t a, b; };  // b = 0: one-dimensional
+  std::vector<T> ts = {{"token_embd.weight", D, V}, {"output_norm.weight", D, 0}};
+  for (int64_t l = 0; l < n_layer; ++l) {
+    const std::string p = "blk." + std::to_string(l) + ".";
+    ts.insert(ts.end(), {{p + "attn_norm.weight", D, 0}, {p + "attn_q.weight", D, NH * HD},
+                         {p + "attn_k.weight", D, NKV * HD}, {p + "attn_v.weight", D, NKV * HD},
+                         {p + "attn_output.weight", NH * HD, D}, {p + "ffn_norm.weight", D, 0},
+                         {p + "ffn_gate.weight", D, FF}, {p + "ffn_up.weight", D, FF}, {p + "ffn_down.weight", FF, D}});
+    if (arch == "gemma3")
+      ts.insert(ts.end(), {{p + "attn_q_norm.weight", HD, 0}, {p + "attn_k_norm.weight", HD, 0},
+                           {p + "post_attention_norm.weight", D, 0}, {p + "post_ffw_norm.weight", D, 0}});
+  }
+  GGUFWriter w;
+  w.put<uint32_t>(0x46554747u);
+  w.put<uint32_t>(3);
+  w.put<uint64_t>(ts.size());
+  std::vector<std::pair<std::string, uint32_t>> kv = {
+      {"embedding_length", D}, {"block_count", static_cast<uint32_t>(n_layer)}, {"feed_forward_length", FF},
+      {"attention.head_count", NH}, {"attention.head_count_kv", NKV}, {"attention.key_length", HD},
+      {"attention.value_length", HD}};
+  if (n_swa > 0) kv.push_back({"attention.sliding_window", static_cast<uint32_t>(n_swa)});
+  w.put<uint64_t>(kv.size() + 2);
+  w.str("general.architecture");
+  w.put<uint32_t>(8);
+  w.str(arch);
+  w.str(arch + ".rope.freq_base");
+  w.put<uint32_t>(6);
+  w.put<float>(500.0f);
+  for (auto& e : kv) {
+    w.str(arch + "." + e.first);
+    w.put<uint32_t>(4);
+    w.put<uint32_t>(e.second);
+  }
+  uint64_t off = 0;
+  for (auto& t : ts) {
+    w.str(t.name);
+    w.put<uint32_t>(t.b ? 2 : 1);
+    w.put<uint64_t>(t.a);
+    if (t.b) w.put<uint64_t>(t.b);
+    w.put<uint32_t>(0);
+    w.put<uint64_t>(off);
+    off += (t.a * (t.b ? t.b : 1) * 4 + 31) / 32 * 32;
+  }
+  w.pad(32);
+  Rng rng;
+  for (auto& t : ts) {
+    const bool norm = t.b == 0;
+    for (uint64_t i = 0; i < t.a * (t.b ? t.b : 1); ++i) w.put<float>(norm ? 1.0f + 0.2f * rng.next() : 0.3f * rng.next());
+    w.pad(32);
+  }
+  return w.b;
+}
+
+static double max_diff(const std::vector<float>& a, const std::vector<float>& b) {
+  if (a.size() != b.size()) return 1e30;
+  double m = 0;
+  for (size_t i = 0; i < a.size(); ++i) m = std::max(m, static_cast<double>(std::fabs(a[i] - b[i])));
+  return m;
+}
+
+static void test_kv_window(const std::string& dir) {
+  std::string err;
+  std::vector<int32_t> toks;
+  Rng rng;
+  for (int i = 0; i < 200; ++i) toks.push_back(static_cast<int32_t>((rng.next() + 1.0f) * 31.9f));
+  struct Case { const char* arch; int64_t n_swa; };
+  for (const Case& cs : {Case{"llama", 0}, Case{"qwen2", 0}, Case{"gemma3", 6}}) {
+    for (int64_t n_layer : {1, 3}) {
+      const std::string path = dir + "/tiny.gguf";
+      CHECK(write_file(path, make_tiny_model(cs.arch, n_layer, cs.n_swa)));
+      GGUFFile g;
+      Model m;
+      const bool loaded = g.load(path, &err) && m.load(g, &err);
+      CHECK(loaded);
+      if (!loaded) {
+        std::printf("  %s\n", err.c_str());
+        continue;
+      }
+      for (int mode = 0; mode < 3; ++mode) {  // reference, fast FP32 cache, fast FP16 cache
+        SessionOptions o;
+        o.fast = mode > 0;
+        o.kv_f16 = mode == 2;
+        std::vector<float> a, b;
+        if (n_layer == 1) {
+          // With one layer, K and V depend only on the token and its position, not on earlier text, so dropping
+          // positions must give what evaluating the remaining tokens from scratch gives (up to rounding).
+          Session s, f;
+          CHECK(s.init(m, 64, &err, o) && f.init(m, 64, &err, o));
+          CHECK(s.eval(toks.data(), 50, false, &a, &err) && s.drop(5, 21, &err) && s.n_past() == 29);
+          std::vector<int32_t> rest(toks.begin(), toks.begin() + 5);
+          rest.insert(rest.end(), toks.begin() + 26, toks.begin() + 50);
+          CHECK(f.eval(rest.data(), 29, false, &b, &err));
+          CHECK(s.eval(&toks[50], 1, false, &a, &err) && f.eval(&toks[50], 1, false, &b, &err));
+          CHECK(max_diff(a, b) < (mode == 2 ? 2e-2 : 1e-4));
+          // The check can fail: without the gap closed the answer is different.
+          Session full;
+          CHECK(full.init(m, 64, &err, o) && full.eval(toks.data(), 51, false, &b, &err));
+          if (cs.n_swa == 0) CHECK(max_diff(a, b) > 1e-1);
+        }
+        // Same output for one batch, uneven batches and one token at a time, and for 1 and 3 threads.
+        Session s1, s2, s3;
+        o.n_threads = 1;
+        CHECK(s1.init(m, 40, &err, o) && s1.set_window(32, 4, &err));
+        CHECK(s1.eval(toks.data(), 200, true, &a, &err) && a.size() == 200u * 64u);
+        CHECK(s1.n_past() <= 32 && s1.n_slides() == 12 && s1.n_past() + s1.n_dropped() == 200);
+        o.n_threads = 3;
+        CHECK(s2.init(m, 40, &err, o) && s2.set_window(32, 4, &err));
+        b.clear();
+        std::vector<float> part;
+        for (int64_t i = 0, k = 1; i < 200; i += k, k = k % 45 + 7) {
+          k = std::min<int64_t>(k, 200 - i);
+          CHECK(s2.eval(&toks[static_cast<size_t>(i)], k, true, &part, &err));
+          b.insert(b.end(), part.begin(), part.end());
+        }
+        CHECK(max_diff(a, b) == 0.0);
+        CHECK(s3.init(m, 40, &err, o) && s3.set_window(32, 4, &err));
+        for (int i = 0; i < 200; ++i) CHECK(s3.eval(&toks[static_cast<size_t>(i)], 1, false, &part, &err));
+        CHECK(max_diff(std::vector<float>(a.end() - 64, a.end()), part) == 0.0);
+      }
+    }
+  }
+  // Limits, and shrinking a full cache at run time.
+  GGUFFile g;
+  Model m;
+  CHECK(write_file(dir + "/tiny.gguf", make_tiny_model("llama", 3, 0)));
+  CHECK(g.load(dir + "/tiny.gguf", &err) && m.load(g, &err));
+  Session s;
+  std::vector<float> l;
+  CHECK(s.init(m, 100, &err));
+  CHECK(!s.set_window(101, 0, &err) && !s.set_window(10, 9, &err) && !s.set_window(10, -1, &err));
+  CHECK(s.eval(toks.data(), 100, false, &l, &err) && !s.eval(toks.data(), 1, false, &l, &err));  // no window: full
+  CHECK(!s.drop(90, 11, &err) && !s.drop(-1, 1, &err) && s.drop(100, 0, &err) && s.n_past() == 100);
+  const int64_t full = s.kv_bytes_in_use();
+  CHECK(s.set_window(40, 8, &err) && s.n_past() == 24 && s.kv_bytes_in_use() == full * 24 / 100);
+  CHECK(s.eval(toks.data(), 60, false, &l, &err) && s.n_past() <= 40);
+  CHECK(s.set_window(0, 8, &err) && s.kv_limit() == 100);  // room again
+  s.reset();
+  CHECK(s.n_slides() == 0 && s.n_dropped() == 0 && s.eval(toks.data(), 100, false, &l, &err) && s.n_slides() == 0);
+}
+
+static void test_lookup(const std::string& dir) {
+  int32_t d[8];
+  // Longest match wins over a later shorter one; the latest wins among equals; the draft stops at the end of the text.
+  CHECK(lookup_draft({1, 2, 3, 4, 5, 6, 9, 2, 3, 4, 8, 1, 2, 3, 4}, 3, 6, 3, d) == 3 && d[0] == 5 && d[1] == 6 && d[2] == 9);
+  CHECK(lookup_draft({1, 2, 3, 7, 1, 2, 3, 8, 1, 2, 3}, 3, 6, 2, d) == 2 && d[0] == 8 && d[1] == 1);
+  CHECK(lookup_draft({5, 5, 5, 5}, 3, 6, 7, d) == 1 && d[0] == 5);
+  CHECK(lookup_draft({1, 2, 3, 4, 1, 2}, 3, 6, 7, d) == 0 && lookup_draft({}, 3, 6, 7, d) == 0 && lookup_draft({1}, 3, 6, 7, d) == 0);
+
+  // Same tokens as plain greedy decoding, with and without a sliding window, for prompts that repeat and that do not.
+  std::string err;
+  int64_t drafted = 0, accepted = 0;
+  CHECK(write_file(dir + "/tiny.gguf", make_tiny_model("llama", 2, 0)));
+  GGUFFile g;
+  Model m;
+  CHECK(g.load(dir + "/tiny.gguf", &err) && m.load(g, &err));
+  Rng rng;
+  for (int trial = 0; trial < 12; ++trial) {
+    std::vector<int32_t> prompt;
+    const int period = trial % 2 ? 7 : 1000;
+    for (int i = 0; i < 30; ++i)
+      prompt.push_back(i < period ? static_cast<int32_t>((rng.next() + 1.0f) * 31.9f) : prompt[static_cast<size_t>(i - period)]);
+    for (int64_t window : {0, 40}) {
+      std::vector<int32_t> want, got;
+      for (bool on : {false, true}) {
+        Session s;
+        SessionOptions o;
+        o.kv_f16 = true;
+        o.n_threads = 2;
+        CHECK(s.init(m, window ? window : 200, &err, o) && (!window || s.set_window(window, 3, &err)));
+        LookupGenerator gen(s);
+        gen.enabled = on;
+        std::vector<int32_t>& out = on ? got : want;
+        CHECK(gen.begin(prompt, &err));
+        while (out.size() < 100) CHECK(gen.step(&out, &err));
+        out.resize(100);
+        if (on) drafted += gen.n_drafted(), accepted += gen.n_accepted();
+        else CHECK(gen.n_drafted() == 0 && gen.n_evals() == 100);
+      }
+      CHECK(want == got);
+    }
+  }
+  CHECK(accepted > 0 && accepted < drafted);  // both outcomes were exercised
+}
+
+static std::vector<uint8_t> read_file(const std::string& path) {
+  std::vector<uint8_t> d;
+  if (FILE* f = std::fopen(path.c_str(), "rb")) {
+    uint8_t buf[4096];
+    for (size_t r; (r = std::fread(buf, 1, sizeof buf, f)) > 0;) d.insert(d.end(), buf, buf + r);
+    std::fclose(f);
+  }
+  return d;
+}
+
+static void test_session_file(const std::string& dir) {
+  std::string err;
+  const std::string path = dir + "/chat.kv";
+  Rng rng;
+  std::vector<int32_t> toks;
+  for (int i = 0; i < 160; ++i) toks.push_back(static_cast<int32_t>((rng.next() + 1.0f) * 31.9f));
+  CHECK(write_file(dir + "/tiny.gguf", make_tiny_model("llama", 2, 0)) && write_file(dir + "/tiny2.gguf", make_tiny_model("qwen2", 2, 0)));
+  GGUFFile g, g2;
+  Model m, m2;
+  CHECK(g.load(dir + "/tiny.gguf", &err) && m.load(g, &err) && g2.load(dir + "/tiny2.gguf", &err) && m2.load(g2, &err));
+
+  std::vector<std::vector<float>> want;  // FP16, window: logits after each token of an uninterrupted run
+  for (int mode = 0; mode < 3; ++mode) {
+    SessionOptions o;
+    o.fast = mode > 0;
+    o.kv_f16 = mode == 2;
+    for (int64_t window : {0, 40}) {
+      auto make = [&](std::unique_ptr<Session>& s) {
+        s.reset(new Session);
+        CHECK(s->init(m, 170, &err, o) && (!window || s->set_window(window, 4, &err)));
+      };
+      std::unique_ptr<Session> a, b;
+      make(a);
+      want.assign(toks.size(), {});
+      for (size_t i = 0; i < toks.size(); ++i) CHECK(a->eval(&toks[i], 1, false, &want[i], &err));
+      // The same text, but the "app" saves every few tokens and is killed and restarted at random points.
+      std::remove(path.c_str());
+      std::unique_ptr<SessionFile> f;
+      size_t i = 0;
+      int restarts = 0;
+      std::vector<float> l;
+      bool same = true;
+      for (int guard = 0; i < toks.size() && guard < 1000; ++guard) {
+        if (!f || rng.next() > 0.9f) {
+          f.reset();
+          make(b);
+          f.reset(new SessionFile);
+          CHECK(f->open(path, *b, &err));
+          i = f->note().empty() ? 0 : static_cast<size_t>(std::stoi(f->note()));  // back to the last save
+          CHECK(b->n_past() == f->restored() && static_cast<int64_t>(b->tokens().size()) == b->n_past());
+          ++restarts;
+        }
+        CHECK(b->eval(&toks[i], 1, false, &l, &err));
+        same = same && l == want[i];
+        ++i;
+        if (rng.next() > 0.3f) CHECK(f->save(std::to_string(i), &err));
+      }
+      CHECK(same && i == toks.size() && restarts > 2);
+      CHECK(b->tokens() == a->tokens());
+      f.reset();
+    }
+  }
+
+  // Damage: cut the file anywhere, or flip a byte anywhere. The state must be one of the saves, complete with its note,
+  // and go on exactly like the uninterrupted run.
+  SessionOptions o;
+  o.kv_f16 = true;
+  std::remove(path.c_str());
+  std::vector<int64_t> ends;
+  {
+    Session s;
+    SessionFile f;
+    std::vector<float> l;
+    CHECK(s.init(m, 170, &err, o) && s.set_window(40, 4, &err) && f.open(path, s, &err));
+    for (int n = 0; n < 60; n += 10) {
+      CHECK(s.eval(&toks[static_cast<size_t>(n)], 10, false, &l, &err) && f.save(std::to_string(n + 10), &err));
+      ends.push_back(f.file_bytes());
+    }
+  }
+  const std::vector<uint8_t> good = read_file(path);
+  CHECK(static_cast<int64_t>(good.size()) == ends.back() && ends.size() == 6 && ends[4] < ends[5]);
+  const std::string bad = dir + "/bad.kv";
+  auto check_damaged = [&](const std::vector<uint8_t>& data, int64_t good_bytes) {
+    int64_t n_want = 0;
+    for (size_t k = 0; k < ends.size(); ++k)
+      if (ends[k] <= good_bytes) n_want = static_cast<int64_t>(k + 1) * 10;
+    Session s;
+    SessionFile f;
+    std::vector<float> l;
+    CHECK(write_file(bad, data) && s.init(m, 170, &err, o) && s.set_window(40, 4, &err) && f.open(bad, s, &err));
+    const int64_t n = f.note().empty() ? 0 : std::stoi(f.note());
+    CHECK(n == n_want && (n > 0) == (s.n_past() > 0));
+    CHECK(s.eval(&toks[static_cast<size_t>(n)], 1, false, &l, &err) && l == want[static_cast<size_t>(n)]);
+    // Saving goes on after the damage, and that save can be read.
+    CHECK(f.save(std::to_string(n + 1), &err));
+    f.close();
+    Session s2;
+    SessionFile f2;
+    CHECK(s2.init(m, 170, &err, o) && s2.set_window(40, 4, &err) && f2.open(bad, s2, &err) && f2.note() == std::to_string(n + 1));
+    CHECK(s2.eval(&toks[static_cast<size_t>(n + 1)], 1, false, &l, &err) && l == want[static_cast<size_t>(n + 1)]);
+  };
+  const auto N = static_cast<int64_t>(good.size());
+  for (int64_t cut = 0; cut <= N; cut += cut < 200 ? 7 : N / 41)
+    check_damaged(std::vector<uint8_t>(good.begin(), good.begin() + cut), cut);
+  for (int64_t e : ends) {
+    check_damaged(std::vector<uint8_t>(good.begin(), good.begin() + e), e);
+    check_damaged(std::vector<uint8_t>(good.begin(), good.begin() + e - 1), e - 1);
+  }
+  for (int k = 0; k < 60; ++k) {
+    std::vector<uint8_t> d = good;
+    const auto at = static_cast<size_t>((rng.next() + 1.0f) * 0.4999f * static_cast<float>(N));
+    d[at] ^= static_cast<uint8_t>(1u << (k % 8));
+    check_damaged(d, static_cast<int64_t>(at));
+  }
+
+  // A file that does not fit is not used, and is replaced by the first save.
+  auto refused = [&](const Model& mm, const SessionOptions& oo, int64_t n_ctx, const char* why) {
+    Session s;
+    SessionFile f;
+    CHECK(write_file(bad, good) && s.init(mm, n_ctx, &err, oo) && f.open(bad, s, &err));
+    CHECK(s.n_past() == 0 && f.note().empty() && f.why().find(why) != std::string::npos);
+    std::vector<float> l;
+    CHECK(s.eval(toks.data(), 5, false, &l, &err) && f.save("x", &err));
+    f.close();
+    CHECK(f.open(bad, s, &err) && s.n_past() == 5 && f.note() == "x");
+  };
+  SessionOptions o32;
+  refused(m2, o, 170, "another model");
+  refused(m, o32, 170, "cache format");
+  refused(m, o, 20, "context");
+
+  Session s;
+  SessionFile f, f2;
+  std::vector<float> l;
+  CHECK(s.init(m, 170, &err, o) && !f.open(dir + "/no/such/dir/x", s, &err) && !f.save("", &err));
+  std::remove(path.c_str());
+  CHECK(f.open(path, s, &err) && !f2.open(path, s, &err));  // in use
+  // Park: memory back, then exactly the same state.
+  CHECK(s.eval(toks.data(), 30, false, &l, &err) && f.park("p", &err) && s.n_past() == 0 && s.kv_bytes_in_use() == 0);
+  CHECK(!f.save("q", &err) && f.unpark(&err) && s.n_past() == 30 && f.note() == "p");
+  Session t;
+  std::vector<float> l2;
+  CHECK(t.init(m, 170, &err, o) && t.eval(toks.data(), 30, false, &l2, &err));
+  CHECK(s.eval(&toks[30], 1, false, &l, &err) && t.eval(&toks[30], 1, false, &l2, &err) && l == l2);
+  f.close();
+  // Generation with saves, stopped at any point and started again (also in the middle of the prompt, and parked),
+  // writes the same tokens as without a file; another prompt starts over.
+  std::vector<int32_t> prompt(toks.begin(), toks.begin() + 140);
+  for (int64_t window : {0, 60}) {
+    auto prep = [&](Session& x) { CHECK(x.init(m, 300, &err, o) && (!window || x.set_window(window, 4, &err))); };
+    Session plain;
+    prep(plain);
+    ResumableGenerator ref(plain, nullptr);
+    CHECK(ref.start(prompt, &err) && ref.n_saves() == 0);
+    while (ref.written().size() < 100) CHECK(ref.step(&err));
+    std::remove(path.c_str());
+    size_t n = 0;
+    for (int life = 0; life < 30 && n < 100; ++life) {
+      Session x;
+      prep(x);
+      SessionFile fx;
+      CHECK(fx.open(path, x, &err));
+      ResumableGenerator r(x, &fx, 5);
+      int asked = 0;
+      const bool ok = r.start(prompt, &err, [](void* a) { return ++*static_cast<int*>(a) > 0; }, &asked);
+      if (life == 0) {  // stopped before the first piece: nothing saved
+        CHECK(!ok && err == "stopped");
+        CHECK(r.start(prompt, &err) && r.restored_prompt() == 0);
+      } else {
+        CHECK(ok && r.restored_prompt() == 140 && r.written().size() + 12 > n);
+      }
+      for (int k = 0; k < 7 + life && r.written().size() < 100; ++k) CHECK(r.step(&err));
+      n = r.written().size();
+      CHECK(std::equal(ref.written().begin(), ref.written().begin() + 90, r.written().begin()) || n < 90);
+      CHECK(std::equal(r.written().begin(), r.written().begin() + static_cast<int64_t>(std::min<size_t>(n, 100)), ref.written().begin()));
+      if (life == 3) {
+        r.save();
+        CHECK(fx.park(fx.note(), &err) && r.start(prompt, &err) && r.written().size() == n);
+      }
+    }
+    CHECK(n >= 100);
+    Session x;
+    prep(x);
+    SessionFile fx;
+    CHECK(fx.open(path, x, &err));
+    ResumableGenerator r(x, &fx);
+    CHECK(r.start(std::vector<int32_t>(toks.begin() + 1, toks.begin() + 141), &err) && r.restored_prompt() == 0 && r.written().empty());
+  }
+  CHECK(f.open(path, s, &err) && s.eval(toks.data(), 3, false, &l, &err));
+  // Nothing new: nothing written. Many rewinds and new texts: the file stays bounded.
+  CHECK(f.save("p", &err));
+  const int64_t w = f.written_bytes();
+  CHECK(f.save("p", &err) && f.written_bytes() == w);
+  int64_t biggest = 0;
+  s.reset();
+  CHECK(s.eval(toks.data(), 160, false, &l, &err));
+  for (int k = 0; k < 600; ++k) {
+    CHECK(s.rewind(100, &err) && s.eval(toks.data(), 100, false, &l, &err) && f.save("r", &err));
+    biggest = std::max(biggest, f.file_bytes());
+  }
+  CHECK(biggest < (6 << 20) && f.written_bytes() > biggest);
 }
 
 int main(int argc, char** argv) {
@@ -949,6 +1354,21 @@ int main(int argc, char** argv) {
     const int before = g_failures;
     test_gguf(dir);
     std::printf("[%s] gguf\n", g_failures == before ? "PASS" : "FAIL");
+  }
+  {
+    const int before = g_failures;
+    test_kv_window(dir);
+    std::printf("[%s] kv_window\n", g_failures == before ? "PASS" : "FAIL");
+  }
+  {
+    const int before = g_failures;
+    test_lookup(dir);
+    std::printf("[%s] lookup\n", g_failures == before ? "PASS" : "FAIL");
+  }
+  {
+    const int before = g_failures;
+    test_session_file(dir);
+    std::printf("[%s] session_file\n", g_failures == before ? "PASS" : "FAIL");
   }
   std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

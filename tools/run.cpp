@@ -3,12 +3,20 @@
 //                       -t N (threads, default 1)   --cpus 6,7 (pin threads to these CPUs)
 //                       --adapt (follow the fastest allowed cores, at most N threads; see cpu_governor.h)
 //                       --kv-f16 (fast path: FP16 KV cache)
+//                       --window N [--keep K] (generate, perplexity: at most N cache positions; when full, keep the
+//                         first K and the newest half of the rest, see Session::set_window)
+//                       --refill (perplexity with --window: instead of sliding, evaluate the kept text again from an
+//                         empty cache: the slow, exact alternative, as a quality baseline)
+//                       --lookup (generate: guess repeated phrases and check several tokens per pass; same output)
+//                       --state FILE [--save-every N] (generate: keep the session in FILE, saved during the prompt and
+//                         every N new tokens (default 32); run again after a kill to go on from the last save)
 //   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
 //   mie_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
 //   mie_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
 //   mie_run dequant  <model.gguf> <tensor> <out.f32>         write one tensor dequantized to float32
 //   mie_run perplexity <model.gguf> <text> [n_ctx] [chunks] perplexity, same method as llama-perplexity
 // Text arguments may use \n, \t and \\ escapes.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -18,8 +26,11 @@
 #include <vector>
 
 #include "mie/gguf.h"
+#include "mie/lookup.h"
 #include "mie/model.h"
 #include "mie/pack.h"
+#include "mie/resumable.h"
+#include "mie/session_file.h"
 #include "mie/tokenizer.h"
 
 namespace {
@@ -66,6 +77,10 @@ std::vector<int> parse_cpus(const char* s) {
 int main(int argc_in, char** argv_in) {
   // Pull the options out; what is left is positional.
   mie::SessionOptions opt;
+  int64_t window = 0, keep = 0;
+  bool refill = false, lookup = false;
+  std::string state;
+  int save_every = 32;
   std::vector<char*> pos;
   for (int i = 0; i < argc_in; ++i) {
     const std::string a = argv_in[i];
@@ -74,6 +89,12 @@ int main(int argc_in, char** argv_in) {
     else if (a == "--cpus" && i + 1 < argc_in) { opt.cpus = parse_cpus(argv_in[++i]); opt.pin_caller = true; }
     else if (a == "--adapt") opt.adapt_cpus = true;
     else if (a == "--kv-f16") opt.kv_f16 = true;
+    else if (a == "--window" && i + 1 < argc_in) window = std::atoi(argv_in[++i]);
+    else if (a == "--keep" && i + 1 < argc_in) keep = std::atoi(argv_in[++i]);
+    else if (a == "--refill") refill = true;
+    else if (a == "--lookup") lookup = true;
+    else if (a == "--state" && i + 1 < argc_in) state = argv_in[++i];
+    else if (a == "--save-every" && i + 1 < argc_in) save_every = std::max(1, std::atoi(argv_in[++i]));
     else pos.push_back(argv_in[i]);
   }
   const int argc = static_cast<int>(pos.size());
@@ -178,7 +199,7 @@ int main(int argc_in, char** argv_in) {
     std::printf("%zu tokens, %lld chunks of %lld\n", tokens.size(), static_cast<long long>(n_chunks),
                 static_cast<long long>(n_ctx));
     mie::Session s;
-    if (!s.init(model, n_ctx, &err, opt)) {
+    if (!s.init(model, window > 0 ? window : n_ctx, &err, opt) || (window > 0 && !s.set_window(window, keep, &err))) {
       std::fprintf(stderr, "session: %s\n", err.c_str());
       return 1;
     }
@@ -186,17 +207,50 @@ int main(int argc_in, char** argv_in) {
     double nll = 0.0, nll2 = 0.0;
     int64_t count = 0;
     std::vector<float> logits;
+    // Evaluate chunk[i, i + m). With --refill, make room by starting over with the first `keep` tokens and the newest
+    // half of the rest, the text a slide would keep.
+    std::vector<int32_t> held;
+    int64_t refills = 0;
+    auto feed = [&](const int32_t* t, int64_t m, bool all) {
+      if (!refill || window <= 0) return s.eval(t, m, all, &logits, &err);
+      std::vector<float> out;
+      for (int64_t done = 0; done < m;) {
+        if (static_cast<int64_t>(held.size()) >= window) {
+          held.erase(held.begin() + keep, held.end() - (window - keep) / 2);
+          s.reset();
+          ++refills;
+          if (!s.eval(held.data(), static_cast<int64_t>(held.size()), false, &logits, &err)) return false;
+        }
+        const int64_t k = std::min(m - done, window - static_cast<int64_t>(held.size()));
+        if (!s.eval(t + done, k, all, &logits, &err)) return false;
+        held.insert(held.end(), t + done, t + done + k);
+        if (all) out.insert(out.end(), logits.begin(), logits.end());
+        done += k;
+      }
+      if (all) logits.swap(out);
+      return true;
+    };
     const double t0 = now_s();
     for (int64_t ch = ch0; ch < ch0 + n_chunks; ++ch) {
       std::vector<int32_t> chunk(tokens.begin() + ch * n_ctx, tokens.begin() + (ch + 1) * n_ctx);
       if (tok.add_bos() && tok.bos_id() >= 0) chunk[0] = tok.bos_id();
       s.reset();
-      if (!s.eval(chunk.data(), n_ctx, true, &logits, &err)) {
-        std::fprintf(stderr, "eval: %s\n", err.c_str());
-        return 1;
-      }
-      for (int64_t i = first; i < n_ctx - 1; ++i) {
-        const float* l = logits.data() + i * V;
+      held.clear();
+      // Logits only for the scored half, in pieces: results do not depend on the split, and a piece of 128 rows is
+      // 63 MB for a 128k vocabulary where the whole chunk at n_ctx = 2048 was 1 GB.
+      constexpr int64_t kPiece = 128;
+      int64_t p0 = 0, p1 = 0;
+      for (int64_t i = 0; i < n_ctx - 1; ++i) {
+        if (i == p1) {
+          p0 = p1;
+          p1 = p0 < first ? first : std::min(p0 + kPiece, n_ctx - 1);
+          if (!feed(chunk.data() + p0, p1 - p0, p0 >= first)) {
+            std::fprintf(stderr, "eval: %s\n", err.c_str());
+            return 1;
+          }
+        }
+        if (i < first) continue;
+        const float* l = logits.data() + (i - p0) * V;
         float mx = l[0];
         int64_t top = 0;
         for (int64_t v = 1; v < V; ++v)
@@ -218,6 +272,9 @@ int main(int argc_in, char** argv_in) {
     std::printf("\nFinal estimate: PPL = %.4f +/- %.5f  (%lld scored tokens, %s, %.1f s)\n", ppl,
                 ppl * std::sqrt(var / static_cast<double>(count - 1)), static_cast<long long>(count), s.isa_name(),
                 now_s() - t0);
+    if (window > 0)
+      std::printf("window %lld, keep %lld: last chunk %lld slides, %lld refills in all\n", static_cast<long long>(window),
+                  static_cast<long long>(keep), static_cast<long long>(s.n_slides()), static_cast<long long>(refills));
     std::printf("sums: nll %.17g nll2 %.17g count %lld\n", nll, nll2, static_cast<long long>(count));
     if (per_tok) std::fclose(per_tok);
     return 0;
@@ -232,26 +289,57 @@ int main(int argc_in, char** argv_in) {
     const int n_new = argc > 4 ? std::atoi(argv[4]) : 32;
     std::vector<int32_t> prompt = tok.encode(unescape(argv[3]), true);
     mie::Session s;
-    if (!s.init(model, static_cast<int64_t>(prompt.size()) + n_new, &err, opt)) {
+    const int64_t need = static_cast<int64_t>(prompt.size()) + n_new;
+    if (!s.init(model, window > 0 ? std::min(window, need) : need, &err, opt) ||
+        (window > 0 && window < need && !s.set_window(window, keep, &err))) {
       std::fprintf(stderr, "session: %s\n", err.c_str());
       return 1;
     }
-    std::vector<float> logits;
+    mie::SessionFile file;
+    double open_ms = 0;
+    if (!state.empty()) {
+      const double t = now_s();
+      const bool ok = file.open(state, s, &err);
+      open_ms = 1e3 * (now_s() - t);
+      if (!ok) {
+        std::fprintf(stderr, "state: %s\n", err.c_str());
+        return 1;
+      }
+      if (!file.why().empty()) std::printf("[state: %s] ", file.why().c_str());
+    }
+    mie::ResumableGenerator run(s, &file, save_every);
+    mie::LookupGenerator& gen = run.generator();
+    gen.enabled = lookup;
     const double t0 = now_s();
-    if (!s.eval(prompt.data(), static_cast<int64_t>(prompt.size()), false, &logits, &err)) {
+    if (!run.start(prompt, &err)) {
       std::fprintf(stderr, "eval: %s\n", err.c_str());
       return 1;
     }
     const double t1 = now_s();
-    std::vector<int32_t> out;
-    for (int i = 0; i < n_new; ++i) {
-      const int32_t next = mie::argmax(logits.data(), c.n_vocab);
-      out.push_back(next);
-      if (tok.is_eog(next)) break;
-      if (!s.eval(&next, 1, false, &logits, &err)) {
+    const size_t had = run.written().size();
+    if (run.restored_prompt() > 0) {
+      std::printf("[restored %lld prompt + %zu written tokens, %.1f MB, in %.1f ms] ", static_cast<long long>(run.restored_prompt()), had,
+                  file.file_bytes() / 1048576.0, open_ms);
+      std::fflush(stdout);
+    }
+    std::vector<int32_t> out = run.written();
+    for (size_t i = 0;;) {
+      bool stop = false;
+      for (; i < out.size() && !stop; ++i)
+        if (tok.is_eog(out[i])) {
+          out.resize(i + 1);
+          stop = true;
+        }
+      if (static_cast<int>(out.size()) >= n_new) {
+        out.resize(static_cast<size_t>(n_new));
+        stop = true;
+      }
+      if (stop) break;
+      if (!run.step(&err)) {
         std::fprintf(stderr, "eval: %s\n", err.c_str());
         return 1;
       }
+      out = run.written();
     }
     const double t2 = now_s();
     std::printf("prompt_ids:");
@@ -259,11 +347,18 @@ int main(int argc_in, char** argv_in) {
     std::printf("\nout_ids:");
     for (int32_t id : out) std::printf(" %d", id);
     std::printf("\ntext: %s\n", tok.decode(out).c_str());
+    if (run.n_saves() > 0) std::printf("[%d saves, %.1f ms each, %.1f MB written] ", run.n_saves(), run.save_ms() / run.n_saves(), file.written_bytes() / 1048576.0);
+    if (!run.save_error().empty()) std::printf("[save failed: %s] ", run.save_error().c_str());
+    if (lookup) std::printf("[lookup: %lld evals, %lld of %lld guesses right] ", static_cast<long long>(gen.n_evals()),
+                            static_cast<long long>(gen.n_accepted()), static_cast<long long>(gen.n_drafted()));
+    if (window > 0) std::printf("[window %lld: %lld slide(s), %lld dropped] ", static_cast<long long>(window),
+                                static_cast<long long>(s.n_slides()), static_cast<long long>(s.n_dropped()));
     if (!s.cpu_plan().empty()) std::printf("[cpu plan: %s, %d plan(s)] ", s.cpu_plan().c_str(), s.cpu_replans());
     std::printf("[%s, %d thread(s)] ", s.isa_name(), opt.fast ? opt.n_threads : 1);
-    std::printf("prefill: %zu tokens in %.2f s (%.2f tok/s) | decode: %zu tokens in %.2f s (%.2f tok/s)\n",
-                prompt.size(), t1 - t0, static_cast<double>(prompt.size()) / (t1 - t0), out.size(), t2 - t1,
-                out.empty() ? 0.0 : static_cast<double>(out.size()) / (t2 - t1));
+    // Speeds of this process only: restored tokens cost no evaluation.
+    const size_t n_pp = prompt.size() - static_cast<size_t>(run.restored_prompt()), n_tg = out.size() - std::min(had, out.size());
+    std::printf("prefill: %zu tokens in %.2f s (%.2f tok/s) | decode: %zu tokens in %.2f s (%.2f tok/s)\n", n_pp, t1 - t0,
+                static_cast<double>(n_pp) / (t1 - t0), n_tg, t2 - t1, n_tg == 0 ? 0.0 : static_cast<double>(n_tg) / (t2 - t1));
     return 0;
   }
   return usage();

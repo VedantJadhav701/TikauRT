@@ -1,6 +1,9 @@
 // mie_bench: prompt and generation speed, measured the way llama-bench does it so the numbers compare.
 //   mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--kv-f16] [-d depth] [--ref] [--csv]
 // pp: one batch of p random tokens into an empty context. tg: n single-token steps from an empty context.
+// --slide: also time one slide of a cache filled to `depth` (drop half, see Session::drop), and the memory it returns.
+// --verify: time one eval of k = 1..16 tokens with logits for all of them (what checking k - 1 guessed tokens costs in
+//   speculative decoding), on top of `depth` positions; median of 5 * reps.
 // Each test is repeated r times (after one untimed warm-up of each); mean and standard deviation are printed.
 #include <algorithm>
 #include <chrono>
@@ -11,6 +14,7 @@
 #include <vector>
 
 #include "mie/gguf.h"
+#include "mie/memory_monitor.h"
 #include "mie/model.h"
 
 namespace {
@@ -50,7 +54,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   int n_prompt = 512, n_gen = 128, reps = 3, depth = 0;
-  bool csv = false;
+  bool csv = false, slide = false, verify = false;
   mie::SessionOptions opt;
   for (int i = 2; i < argc; ++i) {
     const std::string a = argv[i];
@@ -64,6 +68,8 @@ int main(int argc, char** argv) {
     else if (a == "--kv-f16") opt.kv_f16 = true;
     else if (a == "--ref") opt.fast = false;
     else if (a == "--csv") csv = true;
+    else if (a == "--slide") slide = true;
+    else if (a == "--verify") verify = true;
     else {
       std::fprintf(stderr, "unknown option %s\n", a.c_str());
       return 2;
@@ -79,7 +85,7 @@ int main(int argc, char** argv) {
   }
   const int64_t n_vocab = model.config().n_vocab;
   mie::Session s;
-  if (!s.init(model, depth + std::max(n_prompt, n_gen) + 1, &err, opt)) {
+  if (!s.init(model, depth + std::max({n_prompt, n_gen, verify ? 16 : 0}) + 1, &err, opt)) {
     std::fprintf(stderr, "session: %s\n", err.c_str());
     return 1;
   }
@@ -131,6 +137,44 @@ int main(int argc, char** argv) {
   if (n_gen > 0) {
     run_tg();
     for (int r = 0; r < reps; ++r) tg.push_back(run_tg());
+  }
+  if (verify) {
+    if (!fill()) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }
+    double one = 0;
+    for (int k : {1, 1, 2, 3, 4, 5, 6, 8, 12, 16}) {  // the first k = 1 is a warm-up
+      std::vector<int32_t> toks(static_cast<size_t>(k));
+      std::vector<double> ms;
+      for (int r = 0; r < 5 * reps; ++r) {
+        for (auto& t : toks) t = rnd_tok();
+        const double t0 = now_s();
+        const bool ok = s.eval(toks.data(), k, true, &logits, &err);
+        ms.push_back(1e3 * (now_s() - t0));
+        if (!ok || !s.drop(s.n_past() - k, k, &err)) { std::fprintf(stderr, "verify failed: %s\n", err.c_str()); return 1; }
+      }
+      std::sort(ms.begin(), ms.end());
+      const double med = ms[ms.size() / 2];
+      if (k == 1) {
+        const bool first = one == 0;
+        one = med;
+        if (first) continue;
+      }
+      std::printf("verify k=%d: %.1f ms, %.2fx one token\n", k, med, med / one);
+    }
+  }
+  if (slide && depth > 1) {
+    std::vector<double> ms;
+    int64_t before = 0, after = 0;
+    for (int r = 0; r < reps; ++r) {
+      if (!fill()) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }
+      before = mie::read_memory_status().rss_anon_kb;
+      const double t0 = now_s();
+      if (!s.drop(0, depth / 2, &err)) { std::fprintf(stderr, "drop failed: %s\n", err.c_str()); return 1; }
+      ms.push_back(1e3 * (now_s() - t0));
+      after = mie::read_memory_status().rss_anon_kb;
+    }
+    const Stat a = stat(ms);
+    std::printf("slide %d -> %d positions: %.1f ms (sd %.1f), anonymous memory %.1f -> %.1f MB\n", depth, depth - depth / 2,
+                a.mean, a.sd, before / 1024.0, after / 1024.0);
   }
   for (double x : pp)
     if (x < 0) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }

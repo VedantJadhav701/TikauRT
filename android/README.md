@@ -51,6 +51,11 @@ a test runs.
 "KV cache in FP16" (on by default, `--ez kv16 false` to turn off) halves the cache's memory; see
 [the results](../bench/results/2026-12-16_kv_fp16.md).
 
+**Surviving a kill.** While it generates, the engine saves the session to the app's private storage (`session.kv`: during a
+long prompt, after it, and every 32 tokens). If Android kills the app, the next launch puts the interrupted request back in
+the form; Load and Generate go on from the last save. When the app leaves the screen idle, it saves and frees the KV cache
+until the next Generate (`parked` in app_log.txt).
+
 ## First results (Moto G54, 2026-12-15)
 
 - Output identical to `mie_run` on the phone for Qwen2.5-0.5B, Llama-3.2-1B, Gemma-3-1B.
