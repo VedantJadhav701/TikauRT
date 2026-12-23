@@ -13,7 +13,7 @@ opens the app again with the same request if it died, and compares the finished 
 | App on screen, memory filled | 10 | 10 | **10** |
 | SIGKILL at a random moment, every other run twice | 20 | 20 (30 kills) | **20** |
 
-Android recorded the first 30 deaths as `LOW_MEMORY`. Every run: [csv](2026-12-24_app_stress.csv).
+Android recorded the 30 deaths of the first two rows as `LOW_MEMORY`. Every run: [csv](2026-12-24_app_stress.csv).
 
 ## Android also kills the app on screen
 

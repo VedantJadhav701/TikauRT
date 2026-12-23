@@ -42,8 +42,8 @@ before the first public release.
   ([results](bench/results/2026-12-16_memory_signals.md)).
   Overnight tests, 2026-12-23/24: in 50 stress runs the app was killed 60 times and every answer still finished with the right
   text; three 30-minute chats without a crash or slowdown. Android also killed the app on screen, before our memory rule
-  reacted: open problem ([results](bench/results/2026-12-24_app_stress.md)). Against llama.cpp over 20 minutes: writing level,
-  prompt 3-4% slower, 32 against 913 MB private memory; the target of 1.3x its sustained speed is not met
+  reacted: being looked into ([results](bench/results/2026-12-24_app_stress.md)). Against llama.cpp over 20 minutes: writing level,
+  prompt 3-4% slower, 32 against 913 MB private memory; the old target of 1.3x its sustained speed is not met
   ([results](bench/results/2026-12-24_compare_sustained.md)).
 
 | Component | State |
