@@ -77,5 +77,7 @@ generating, the engine watches the phone's memory (`memory tight` / `memory crit
 
 - 2026-12-23: killed by Android for low memory in the middle of an answer, the app went on with it after reopening, same
   text: [bench/results/2026-12-23_memory_rule.md](../bench/results/2026-12-23_memory_rule.md).
+- 2026-12-23: 20 min on battery and on screen, Llama-3.2-1B: writing 12.8 tok/s from start to end, prompt 54.7 -> 50.8 tok/s:
+  [bench/results/2026-12-23_app_battery_llama1b.md](../bench/results/2026-12-23_app_battery_llama1b.md).
 
 Not yet: sampling and chat history.

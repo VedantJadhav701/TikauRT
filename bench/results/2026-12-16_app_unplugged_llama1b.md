@@ -20,4 +20,4 @@ governor (fixed pinning). Data: `2026-12-16_app_unplugged_llama1b.csv`.
   measurement.
 - Battery 100% -> 96% over 20 min. Battery temperature 37-41 C.
 
-To do: repeat the full 20 min on battery with the governor on and the app kept on screen.
+The full 20 min with the governor on and the app kept on screen: [2026-12-23_app_battery_llama1b.md](2026-12-23_app_battery_llama1b.md).

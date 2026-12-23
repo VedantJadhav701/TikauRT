@@ -18,7 +18,8 @@ A C++17 engine for running small language models offline on budget and mid-range
   decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)).
   Android test app ([android/](android/README.md)): runs the sustained test unplugged and records how Android ended
   each run (low-memory kill, crash, ...); output identical to `mie_run`. Q6_K prompt kernel +31-40% (now at Q4_K's rate).
-  On battery with the app on screen: no speed loss over 8 min ([results](bench/results/2026-12-16_app_unplugged_llama1b.md)).
+  On battery with the app on screen, 20 min: writing steady at 12.8 tok/s, prompt speed -7% after the phone cut the clock
+  ([results](bench/results/2026-12-23_app_battery_llama1b.md)).
   Low-memory kill experiment done: Android kills the app in the background, the interrupted answer goes on after reopening
   ([results](bench/results/2026-12-23_memory_rule.md)).
 - **Phase 3 (reliability layer): started.** CPU governor: when Android moves the app off a big core (sent to the
