@@ -72,6 +72,10 @@ The app with Llama-3.2-1B, sent to the background with Home; `mie_memhog` then t
 So in the background, what protects a chat is the save, not the memory rule. The levels are for an app in use, which
 Android did not kill in any record we have. They are left as they were: these runs say nothing about them.
 
+**Correction, 2026-12-24:** an app in use is killed too. In ten runs with the app on screen and memory filled at 0.4 GB/s,
+Android killed it every time, at 1.4 to 2.2 GB available, before any level was reached
+([results](2026-12-24_app_stress.md)).
+
 ## Still open
 
 - The levels in use, under real pressure (only simulated so far).
