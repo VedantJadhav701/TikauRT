@@ -696,6 +696,18 @@ static void test_packed_kernels() {
         CHECK(qb.q == qa.q && qb.d == qa.d && qb.sx == qa.sx && qb.s16 == qa.s16 && qb.qk == qa.qk &&
               qb.dk == qa.dk && qb.sk16 == qa.sk16);
       }
+      {  // on several threads: the same
+        ThreadPool pool(3);
+        QuantAct qb, qc;
+        quantize_act(X.data(), n_tok, n_in, &qb, best, &pool);
+        if (kact) quantize_act_k(X.data(), &qb, best, &pool);
+        CHECK(qb.q == qa.q && qb.d == qa.d && qb.sx == qa.sx && qb.s16 == qa.s16 && qb.qk == qa.qk &&
+              qb.dk == qa.dk && qb.sk16 == qa.sk16 && qb.kb == qa.kb);
+        qc = qa;
+        interleave_act(&qb, best, &pool);
+        interleave_act(&qc, best);
+        CHECK(qb.q8 == qc.q8 && qb.d8 == qc.d8 && qb.sx8 == qc.sx8);
+      }
       std::vector<float> Yp(static_cast<size_t>(n_tok * n_out)), Yu(Yp.size());
       matmul_rows(P, qa, Yp.data(), 0, n_out, Isa::Scalar);
       if (kact) {

@@ -1048,10 +1048,10 @@ void mm_q5x4(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o
 
 }  // namespace
 
-void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
+void quantize_act(const float* X, int64_t t0, int64_t t1, int64_t n_in, QuantAct* out) {
   const int64_t nb = n_in / QK;
   const float32x4_t lo_clamp = vdupq_n_f32(-127.0f), hi_clamp = vdupq_n_f32(127.0f);
-  for (int64_t t = 0; t < n_tok; ++t) {
+  for (int64_t t = t0; t < t1; ++t) {
     for (int64_t b = 0; b < nb; ++b) {
       const float* x = X + t * n_in + b * QK;
       float32x4_t v[8];
@@ -1084,12 +1084,9 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
   }
 }
 
-void interleave_act(QuantAct* a) {
-  const int64_t n_in = a->n_in, nb = n_in / QK, tiles = a->n_tok / 8;
-  a->q8.resize(static_cast<size_t>(tiles * 8 * n_in));
-  a->d8.resize(static_cast<size_t>(tiles * 8 * nb));
-  a->sx8.resize(static_cast<size_t>(tiles * 8 * nb));
-  for (int64_t k = 0; k < tiles; ++k) {
+void interleave_act(QuantAct* a, int64_t k0, int64_t k1) {
+  const int64_t n_in = a->n_in, nb = n_in / QK;
+  for (int64_t k = k0; k < k1; ++k) {
     for (int64_t h = 0; h < 2; ++h) {  // tokens 0..3 and 4..7 of the tile: 4x4 transposes of 4-byte groups
       const int8_t* q = a->q.data() + (k * 8 + h * 4) * n_in;
       int8_t* o = a->q8.data() + k * 8 * n_in + h * 16;
@@ -1115,10 +1112,10 @@ void interleave_act(QuantAct* a) {
   }
 }
 
-void quantize_act_k(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
+void quantize_act_k(const float* X, int64_t t0, int64_t t1, int64_t n_in, QuantAct* out) {
   const int64_t n_sb = n_in / 256;
   const float32x4_t lo_clamp = vdupq_n_f32(-127.0f), hi_clamp = vdupq_n_f32(127.0f);
-  for (int64_t t = 0; t < n_tok; ++t) {
+  for (int64_t t = t0; t < t1; ++t) {
     for (int64_t s = 0; s < n_sb; ++s) {
       const float* x = X + t * n_in + s * 256;
       float32x4_t mx = vdupq_n_f32(0.0f);

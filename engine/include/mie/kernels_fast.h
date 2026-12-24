@@ -77,12 +77,13 @@ inline int64_t chunk_bytes(const QuantAct& X) { return X.q8.empty() ? 65536 : 26
 bool supported(DType t);
 
 // X is [n_tok][n_in] float, n_in % 32 == 0.
-void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa);
+// With a pool, this and the next two split the tokens between its threads (same results).
+void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa, ThreadPool* pool = nullptr);
 // Add the interleaved copy (q8, d8, sx8) for matrices of a type that uses_interleaved: same results, faster prompts.
 // Does nothing without NEON kernels or for fewer than 8 tokens.
-void interleave_act(QuantAct* a, Isa isa);
+void interleave_act(QuantAct* a, Isa isa, ThreadPool* pool = nullptr);
 // Add the per-256 quantization of the same X (same n_tok, n_in as the last quantize_act; n_in % 256 == 0).
-void quantize_act_k(const float* X, QuantAct* out, Isa isa);
+void quantize_act_k(const float* X, QuantAct* out, Isa isa, ThreadPool* pool = nullptr);
 
 // Y[t][o] = sum_i W[o][i] * X[t][i], for rows o in [o0, o1). Y is [n_tok][W.ne[1]].
 void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1, Isa isa);
