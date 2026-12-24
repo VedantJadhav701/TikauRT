@@ -42,8 +42,8 @@ final class Engine {
 
     static native String info(long h);
 
-    /** The user's message in the model's chat format (ChatML, Llama 3 or Gemma, from its vocabulary). */
-    static native String chatPrompt(long h, String user);
+    /** Forget the conversation: nothing of it stays in memory or in the state file. */
+    static native void forget(long h);
 
     /**
      * Keep the session in this file, so an interrupted generation can go on after the app was killed. The file holds
@@ -58,12 +58,17 @@ final class Engine {
     static native boolean park(long h);
 
     /**
-     * Greedy generation, saved to the state file as it goes. resume: go on with an interrupted run of the same prompt
-     * (its text comes first). Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt tokens
-     * restored, written tokens restored, restore ms, saves, save ms}. thresholdKb: ActivityManager's low-memory threshold;
-     * the engine watches the phone's memory while it generates (see memory_governor.h).
+     * Greedy generation, saved to the state file as it goes. chat: question, answer, question, ..., question. The model
+     * reads only what it does not hold yet; the oldest turns are left out when the chat is longer than its context.
+     * format: use the model's chat format (ChatML, Llama 3 or Gemma, from its vocabulary); without it only the last
+     * question counts. resume: go on with an interrupted run of the same chat (its text comes first). fresh: read everything
+     * again. Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt tokens restored, written tokens
+     * restored, restore ms, saves, save ms, prompt tokens kept from the chat before, turns left out}. thresholdKb:
+     * ActivityManager's low-memory threshold; the engine watches the phone's memory while it generates (see
+     * memory_governor.h).
      */
-    static native double[] generate(long h, String prompt, int nNew, boolean resume, long thresholdKb, TextSink sink);
+    static native double[] generate(long h, String[] chat, boolean format, int nNew, boolean resume, boolean fresh,
+                                    long thresholdKb, TextSink sink);
 
     /** What the memory governor did during the last generate, one line per change; "" if nothing. */
     static native String memoryEvents(long h);

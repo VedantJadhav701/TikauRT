@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * The questions and answers on screen, kept in the app's private storage so they are still there after the app was closed.
- * For showing only: the engine answers each question on its own and does not read this.
+ * The model gets them with every new question (see Engine.generate), so what is on screen is what it can refer to.
  */
 final class Transcript {
     enum State { RUNNING, DONE, STOPPED, INTERRUPTED, FAILED }
@@ -23,6 +23,12 @@ final class Transcript {
         String question = "", answer = "", note = "";
         State state = State.RUNNING;
         int knot = -1;  // character of the answer where it went on after an interruption
+        int seen = -1;  // how many earlier entries the model had in view; -1: not part of the chat (test from adb)
+
+        /** Has an answer the next questions can refer to. */
+        boolean counts() {
+            return !answer.isEmpty() && (state == State.DONE || state == State.STOPPED);
+        }
     }
 
     private static final int KEEP = 40;
@@ -42,6 +48,7 @@ final class Transcript {
                 e.answer = o.getString("a");
                 e.note = o.getString("note");
                 e.knot = o.getInt("knot");
+                e.seen = o.optInt("seen", -1);
                 e.state = State.valueOf(o.getString("state"));
                 entries.add(e);
             }
@@ -65,6 +72,7 @@ final class Transcript {
             JSONArray a = new JSONArray();
             for (Entry e : entries)
                 a.put(new JSONObject().put("q", e.question).put("a", e.answer).put("note", e.note).put("knot", e.knot)
+                        .put("seen", e.seen)
                         .put("state", e.state.name()));
             File tmp = new File(file.getPath() + ".new");
             Files.write(tmp.toPath(), a.toString().getBytes(StandardCharsets.UTF_8));

@@ -15,6 +15,11 @@
 //   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
 //   mie_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
 //   mie_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
+//   mie_run chat     <model.gguf> <questions> [n_new]       one question per line, each answered with the chat so far in
+//                                                           view; prints what was read and what was taken over.
+//                                                           --state FILE keeps it (run again after a kill), --ctx N sets
+//                                                           the context (default 2048), --reread reads the whole chat for
+//                                                           every question (to compare)
 //   mie_run dequant  <model.gguf> <tensor> <out.f32>         write one tensor dequantized to float32
 //   mie_run perplexity <model.gguf> <text> [n_ctx] [chunks] perplexity, same method as llama-perplexity
 // Text arguments may use \n, \t and \\ escapes.
@@ -27,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "mie/chat.h"
 #include "mie/gguf.h"
 #include "mie/lookup.h"
 #include "mie/model.h"
@@ -59,6 +65,7 @@ int usage() {
                "  mie_run tokenize <model.gguf> <text>\n"
                "  mie_run logits   <model.gguf> <out.f32> <id> [id ...]\n"
                "  mie_run generate <model.gguf> <prompt> [n_new]\n"
+               "  mie_run chat     <model.gguf> <questions file> [n_new]\n"
                "  mie_run perplexity <model.gguf> <text file> [n_ctx=512] [max_chunks] [first_chunk] [per_token.txt]\n"
                "  mie_run dequant  <model.gguf> <tensor> <out.f32>\n");
   return 2;
@@ -82,6 +89,8 @@ int main(int argc_in, char** argv_in) {
   int64_t window = 0, keep = 0;
   bool refill = false, lookup = false;
   std::string state;
+  int64_t chat_ctx = 2048;
+  bool reread = false;
   int save_every = 32;
   bool mem_rule = false;
   int64_t mem_threshold_mb = 0;
@@ -97,6 +106,8 @@ int main(int argc_in, char** argv_in) {
     else if (a == "--window" && i + 1 < argc_in) window = std::atoi(argv_in[++i]);
     else if (a == "--keep" && i + 1 < argc_in) keep = std::atoi(argv_in[++i]);
     else if (a == "--refill") refill = true;
+    else if (a == "--reread") reread = true;
+    else if (a == "--ctx" && i + 1 < argc_in) chat_ctx = std::atoi(argv_in[++i]);
     else if (a == "--lookup") lookup = true;
     else if (a == "--mem-rule") mem_rule = true;
     else if (a == "--mem-threshold" && i + 1 < argc_in) mem_threshold_mb = std::atoi(argv_in[++i]);
@@ -374,6 +385,74 @@ int main(int argc_in, char** argv_in) {
     const size_t n_pp = prompt.size() - static_cast<size_t>(run.restored_prompt()), n_tg = out.size() - std::min(had, out.size());
     std::printf("prefill: %zu tokens in %.2f s (%.2f tok/s) | decode: %zu tokens in %.2f s (%.2f tok/s)\n", n_pp, t1 - t0,
                 static_cast<double>(n_pp) / (t1 - t0), n_tg, t2 - t1, n_tg == 0 ? 0.0 : static_cast<double>(n_tg) / (t2 - t1));
+    return 0;
+  }
+
+  if (mode == "chat") {
+    mie::Tokenizer tok;
+    mie::ChatFormat fmt;
+    if (!tok.load(gguf, &err) || !mie::detect_chat_format(tok, &fmt)) {
+      std::fprintf(stderr, "tokenizer: %s\n", err.empty() ? "no known chat format" : err.c_str());
+      return 1;
+    }
+    FILE* f = std::fopen(argv[3], "rb");
+    if (!f) {
+      std::fprintf(stderr, "cannot open %s\n", argv[3]);
+      return 1;
+    }
+    std::vector<mie::ChatTurn> all(1), turns;
+    for (int ch; (ch = std::fgetc(f)) != EOF;) {
+      if (ch == '\n') all.emplace_back();
+      else if (ch != '\r') all.back().user.push_back(static_cast<char>(ch));
+    }
+    std::fclose(f);
+    const int64_t n_new = argc > 4 ? std::atoi(argv[4]) : 64;
+    const mie::ChatCodec codec = mie::chat_codec(tok);
+    mie::Session s;
+    mie::SessionFile file;
+    if (state.empty()) state = std::string(argv[3]) + ".kv.tmp";
+    if (!s.init(model, chat_ctx, &err, opt) || !file.open(state, s, &err)) {
+      std::fprintf(stderr, "session: %s\n", err.c_str());
+      return 1;
+    }
+    for (const mie::ChatTurn& q : all) {
+      if (q.user.empty()) continue;
+      turns.push_back(q);
+      mie::ResumableGenerator run(s, &file, save_every);
+      run.generator().enabled = lookup;
+      const mie::ChatPrompt p = mie::make_chat_prompt(codec, fmt, turns, run.held(), chat_ctx - std::min(n_new, chat_ctx / 2));
+      run.set_cut(p.cut_begin, p.cut_count);
+      run.set_reuse(reread, true);
+      const double t0 = now_s();
+      if (!run.start(p.ids, &err)) {
+        std::fprintf(stderr, "eval: %s\n", err.c_str());
+        return 1;
+      }
+      const double t1 = now_s();
+      const int64_t most = std::min<int64_t>(n_new, chat_ctx - static_cast<int64_t>(p.ids.size()));
+      std::string text;
+      int64_t n = 0;
+      for (; n < most; ++n) {
+        if (n >= static_cast<int64_t>(run.written().size()) && !run.step(&err)) {
+          std::fprintf(stderr, "eval: %s\n", err.c_str());
+          return 1;
+        }
+        const int32_t id = run.written()[static_cast<size_t>(n)];
+        if (tok.is_eog(id)) break;
+        text += tok.decode_token(id);
+      }
+      run.save();
+      turns.back().answer = text;
+      std::printf("Q%zu: %s\nA%zu: %s\n", turns.size(), q.user.c_str(), turns.size(), text.c_str());
+      const int64_t n_read = static_cast<int64_t>(p.ids.size()) - run.reused() - run.restored_prompt();
+      std::printf("[prompt %zu tokens: %lld read in %.2f s, %lld kept from the chat, %lld restored + %lld written; %lld old turns out, "
+                  "cut %lld; wrote %lld in %.2f s; %d saves, %.1f ms each; file %.1f MB]\n",
+                  p.ids.size(), static_cast<long long>(n_read), t1 - t0, static_cast<long long>(run.reused()),
+                  static_cast<long long>(run.restored_prompt()), static_cast<long long>(run.restored_written()),
+                  static_cast<long long>(p.first), static_cast<long long>(p.cut_count), static_cast<long long>(n), now_s() - t1,
+                  run.n_saves(), run.n_saves() ? run.save_ms() / run.n_saves() : 0.0, file.file_bytes() / 1048576.0);
+      std::fflush(stdout);
+    }
     return 0;
   }
   return usage();

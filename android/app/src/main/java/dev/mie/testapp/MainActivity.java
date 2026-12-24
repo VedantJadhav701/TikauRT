@@ -57,7 +57,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * Scriptable from adb (all extras optional; settings not given take their defaults, not what was chosen on screen):
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --ei threads 2 \
  *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128 [--ez background false] [--ez adapt false] [--ez kv16 false]
- *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi" [--ez keep true]
+ *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi" [--ez keep true] [--ez chat true]
+ * A question from adb is answered on its own unless chat is true; one typed on screen always belongs to the chat.
  * Results: sustained_*.csv, exit_log.csv and app_log.txt in the files directory.
  */
 public class MainActivity extends Activity {
@@ -177,8 +178,9 @@ public class MainActivity extends Activity {
         return getSharedPreferences("chat", MODE_PRIVATE);
     }
 
-    private void markRunning(String model, String user, int n, boolean chatFmt) {
-        chat().edit().putString("model", model).putString("prompt", user).putInt("n", n).putBoolean("fmt", chatFmt).commit();
+    private void markRunning(String model, String user, int n, boolean chatFmt, boolean inChat) {
+        chat().edit().putString("model", model).putString("prompt", user).putInt("n", n).putBoolean("fmt", chatFmt)
+                .putBoolean("chat", inChat).commit();
     }
 
     private void markEnded() {
@@ -212,7 +214,7 @@ public class MainActivity extends Activity {
         model = m;
         maxNew = chat().getInt("n", LONGEST);
         chatFormat = chat().getBoolean("fmt", true);
-        ask(chat().getString("prompt", ""));
+        ask(chat().getString("prompt", ""), chat().getBoolean("chat", false));
     }
 
     @Override
@@ -256,6 +258,7 @@ public class MainActivity extends Activity {
         kv16 = x.getBoolean("kv16", true);
         chatFormat = true;
         final String user = x.getString("prompt", DEFAULT_PROMPT);
+        final boolean inChat = x.getBoolean("chat", false);
         String action = x.getString("action", "");
         appLog("intent: model=" + name + " action=" + action);
         refreshModels();  // the model may have been pushed after launch
@@ -265,7 +268,7 @@ public class MainActivity extends Activity {
         if (action.equals("generate")) begin(user);
         Runnable act = () -> {
             if (action.equals("sustained")) startSustained();
-            else if (action.equals("generate")) startGenerate(user);
+            else if (action.equals("generate")) startGenerate(user, inChat);
         };
         // --ez keep true: the next question in the same process, without loading the model again.
         if (x.getBoolean("keep", false) && handle != 0 && name.equals(loadedName)) act.run();
@@ -275,10 +278,23 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------------------------------------ actions
 
     /** Answers a question typed on screen; loads the model first if needed. */
-    private void ask(String user) {
+    private void ask(String user, boolean inChat) {
         if (mode != Mode.IDLE || !haveModel()) return;
         begin(user);
-        withModel(() -> startGenerate(user));
+        withModel(() -> startGenerate(user, inChat));
+    }
+
+    /** The answered questions before the one being answered, oldest first, then this one: q, a, q, a, ..., q. */
+    private String[] conversation(Transcript.Entry until) {
+        List<String> c = new ArrayList<>();
+        for (Transcript.Entry e : transcript.entries) {
+            if (e == until) break;
+            if (!e.counts()) continue;
+            c.add(e.question);
+            c.add(e.answer);
+        }
+        c.add(until.question);
+        return c.toArray(new String[0]);
     }
 
     private boolean haveModel() {
@@ -358,24 +374,25 @@ public class MainActivity extends Activity {
         showMessages();
     }
 
-    private void startGenerate(String user) {
+    private void startGenerate(String user, boolean inChat) {
         if (mode != Mode.IDLE || handle == 0) return;
         if (running == null) begin(user);
         final Transcript.Entry e = running;
         final int n = maxNew;
         final boolean chat = chatFormat;
+        final String[] talk = inChat && chat ? conversation(e) : new String[] {user};
+        final int before = talk.length / 2;
         stopRequested = false;
         setMode(Mode.GENERATING);
         keepScreenOn(true);
         worker.execute(() -> {
             try {
                 ExitLog.setState(this, "generating with " + loadedName);
-                String p = chat ? Engine.chatPrompt(handle, user) : user;
                 List<Integer> ends = new ArrayList<>();  // length of the text after each piece (about one token)
                 boolean resume = loadedName.equals(chat().getString("model", null)) && user.equals(chat().getString("prompt", null))
-                        && chat == chat().getBoolean("fmt", true);
-                markRunning(loadedName, user, n, chat);
-                double[] r = Engine.generate(handle, p, n, resume, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
+                        && chat == chat().getBoolean("fmt", true) && inChat == chat().getBoolean("chat", false);
+                markRunning(loadedName, user, n, chat, inChat);
+                double[] r = Engine.generate(handle, talk, chat, n, resume, !inChat, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
                     String s = new String(utf8, StandardCharsets.UTF_8);
                     synchronized (live) {
                         live.append(s);
@@ -391,7 +408,9 @@ public class MainActivity extends Activity {
                         (int) r[0], r[0] / r[1], (int) r[2], r[3] > 0 ? (r[2] - r[5]) / r[3] : 0.0)
                         + (r[4] > 0 ? String.format(Locale.US, " | went on after an interruption: %d prompt + %d written tokens back in %.0f ms",
                                 (int) r[4], (int) r[5], r[6]) : "")
-                        + String.format(Locale.US, " | %d saves, %.1f ms each", (int) r[7], r[7] > 0 ? r[8] / r[7] : 0.0);
+                        + String.format(Locale.US, " | %d saves, %.1f ms each", (int) r[7], r[7] > 0 ? r[8] / r[7] : 0.0)
+                        + (before > 0 ? String.format(Locale.US, " | chat of %d earlier turns, %d out of view, %d tokens kept", before,
+                                (int) r[10], (int) r[9]) : "");
                 final String text;
                 synchronized (live) {
                     text = live.toString();
@@ -403,6 +422,7 @@ public class MainActivity extends Activity {
                         r[4] > 0 ? ". Interrupted, continued at the mark" : stopRequested ? ". Stopped"
                                 : (int) r[2] >= n ? ". Stopped at the length limit" : "");
                 e.knot = r[4] > 0 && back > 0 ? ends.get(back - 1) : -1;
+                e.seen = inChat && chat ? before - (int) r[10] : -1;
                 transcript.save();  // before markEnded: a kill in between must not lose the answer
                 markEnded();
                 appLog("output: " + text.replace("\n", "\\n"));
@@ -801,18 +821,21 @@ public class MainActivity extends Activity {
         input.setText("");
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(input.getWindowToken(), 0);
         input.clearFocus();
-        ask(q);
+        ask(q, true);
     }
 
     private void clearChat() {
         new AlertDialog.Builder(this).setTitle("Clear the chat?")
-                .setMessage("All questions and answers on this screen are deleted from the phone.")
+                .setMessage("All questions and answers on this screen are deleted from the phone, and the model starts a new chat.")
                 .setNegativeButton("Keep", null)
                 .setPositiveButton("Clear", (d, w) -> {
                     if (mode != Mode.IDLE) return;
                     transcript.entries.clear();
                     transcript.save();
                     markEnded();
+                    // The engine's file has the conversation too. A file without a loaded model is not open anywhere.
+                    if (handle != 0) worker.execute(() -> { if (handle != 0) Engine.forget(handle); });
+                    else if (!new File(getNoBackupFilesDir(), "session.kv").delete()) Log.i(TAG, "no session file to delete");
                     showMessages();
                     showState();
                 }).show();
@@ -826,7 +849,13 @@ public class MainActivity extends Activity {
             showWelcome();
             return;
         }
-        for (Transcript.Entry e : transcript.entries) {
+        int firstSeen = firstSeen();
+        for (int i = 0; i < transcript.entries.size(); i++) {
+            Transcript.Entry e = transcript.entries.get(i);
+            if (i == firstSeen) {
+                messages.addView(u.rule(), u.wide(20, 0));
+                messages.addView(u.text("The chat got long: the model no longer sees the messages above this line.", 13, u.ink2, Ui.REGULAR), u.wide(8, 0));
+            }
             TextView q = u.text(e.question, 16, u.ink, Ui.REGULAR);
             android.graphics.drawable.GradientDrawable g = u.round(u.wash, 20);
             float r = u.dp(20), s = u.dp(6);
@@ -874,6 +903,25 @@ public class MainActivity extends Activity {
         if (running != null) toEnd();
     }
 
+    /** Index of the oldest entry the model had in view for its last answer; -1 if that is all of them. */
+    private int firstSeen() {
+        List<Transcript.Entry> all = transcript.entries;
+        for (int i = all.size() - 1; i > 0; i--) {
+            int left = all.get(i).seen;
+            if (left < 0) continue;
+            int first = i;
+            for (int k = i - 1; k >= 0 && left > 0; k--)
+                if (all.get(k).counts()) {
+                    first = k;
+                    left--;
+                }
+            for (int k = 0; k < first; k++)
+                if (all.get(k).counts()) return first;
+            return -1;
+        }
+        return -1;
+    }
+
     private void showWelcome() {
         messages.addView(new View(this), Ui.size(1, 0, 1));
         messages.addView(u.text("Ask this phone something", 26, u.ink, Ui.BOLD), u.wide(24, 14));
@@ -882,7 +930,7 @@ public class MainActivity extends Activity {
         a.setText(cut + "the answer goes on from where it stopped.");
         a.knot(cut.length());
         messages.addView(a, u.wide(0, 12));
-        messages.addView(u.text("Each question is answered on its own: the model does not see earlier ones yet.", 14, u.ink2, Ui.REGULAR), u.wide(4, 20));
+        messages.addView(u.text("The model remembers this chat, so you can ask about earlier answers. When a chat gets long, it forgets the oldest messages first.", 14, u.ink2, Ui.REGULAR), u.wide(4, 20));
         for (String s : new String[] {"Explain in simple words how a solar panel works", "Write a polite message asking for a day off",
                 "Give me five ideas for a quick dinner"}) {
             messages.addView(u.rule());
@@ -891,7 +939,7 @@ public class MainActivity extends Activity {
             t.setMinHeight(u.dp(52));
             t.setPadding(0, u.dp(8), 0, u.dp(8));
             t.setBackground(u.touch(null, 8, u.accent));
-            t.setOnClickListener(v -> ask(s));
+            t.setOnClickListener(v -> ask(s, true));
             messages.addView(t, u.wide(0, 0));
         }
     }

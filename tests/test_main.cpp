@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,6 +23,7 @@
 #include "mie/kernels_ref.h"
 #include "mie/lookup.h"
 #include "mie/pack.h"
+#include "mie/chat.h"
 #include "mie/resumable.h"
 #include "mie/session_file.h"
 #include "mie/threadpool.h"
@@ -1458,6 +1460,186 @@ static void test_session_file(const std::string& dir) {
   CHECK(biggest < (6 << 20) && f.written_bytes() > biggest);
 }
 
+// Chat memory. A toy tokenizer for the 64-token model: letters are tokens, 60 / 61 / 62 are the turn markers < = >, and
+// tokens 30..55 are pairs "a?" that encode() never produces, as a real model may write a text in other tokens than its
+// tokenizer would.
+static ChatCodec toy_codec() {
+  ChatCodec c;
+  c.bos = {59};
+  c.encode = [](const std::string& s) {
+    std::vector<int32_t> v;
+    for (char ch : s) v.push_back(ch >= 'a' ? ch - 'a' : ch == ' ' ? 26 : ch >= '<' ? 60 + ch - '<' : ch >= '7' ? 56 + ch - '7' : 27 + ch - '0');
+    return v;
+  };
+  c.decode = [](int32_t id) {
+    if (id < 26) return std::string(1, static_cast<char>('a' + id));
+    if (id == 26) return std::string(" ");
+    if (id < 30) return std::string(1, static_cast<char>('0' + id - 27));
+    if (id < 56) return std::string("a") + static_cast<char>('a' + id - 30);
+    return std::string(1, static_cast<char>(id < 60 ? '7' + id - 56 : '<' + id - 60));
+  };
+  return c;
+}
+
+static void test_chat(const std::string& dir) {
+  std::string err;
+  const ChatCodec c = toy_codec();
+  const ChatFormat fmt = {"<", "=", ">"};
+  auto cat = [](std::initializer_list<std::vector<int32_t>> parts) {
+    std::vector<int32_t> v;
+    for (const auto& p : parts) v.insert(v.end(), p.begin(), p.end());
+    return v;
+  };
+  // The prompt alone.
+  {
+    std::vector<ChatTurn> t = {{"hi", "abc"}, {"yo", "de"}, {"so", "ignored"}};
+    ChatPrompt p = make_chat_prompt(c, fmt, t, {}, 100);
+    CHECK(p.ids == cat({{59}, c.encode("<hi=abc><yo=de><so=")}) && p.first == 0 && p.cut_count == 0);
+    // Held, with "ab" written as one token: taken over like that, also when the end marker was never written.
+    const std::vector<int32_t> odd = cat({{59}, c.encode("<hi="), {31, 2}});
+    p = make_chat_prompt(c, fmt, t, odd, 100);
+    CHECK(p.ids == cat({odd, c.encode("><yo=de><so=")}) && p.cut_count == 0);
+    // Too long: whole turns go, oldest first; the question stays whatever its length.
+    p = make_chat_prompt(c, fmt, t, {}, 12);
+    CHECK(p.ids == cat({{59}, c.encode("<yo=de><so=")}) && p.first == 1 && p.cut_count == 0);
+    CHECK(make_chat_prompt(c, fmt, t, {}, 19).first == 1 && make_chat_prompt(c, fmt, t, {}, 20).first == 0);
+    CHECK(make_chat_prompt(c, fmt, t, {}, 2).ids == cat({{59}, c.encode("<so=")}));
+    const std::vector<int32_t> held = cat({odd, c.encode("><yo=de>")});
+    p = make_chat_prompt(c, fmt, t, held, 12);
+    CHECK(p.first == 1 && p.cut_begin == 2 && p.cut_count == 7 && p.ids == cat({{59}, c.encode("<yo=de><so=")}));
+    // What is left out does not come back while the rest is held, but does when nothing is.
+    p = make_chat_prompt(c, fmt, t, cat({{59}, c.encode("<yo=de>")}), 100);
+    CHECK(p.first == 1 && p.cut_count == 0);
+    CHECK(make_chat_prompt(c, fmt, t, cat({{59}, c.encode("<yo=dx>")}), 100).first == 0);
+    // Without a BOS the first token held must survive a cut (a model writes nonsense without it), and the text be the same.
+    ChatCodec nobos = c;
+    nobos.bos.clear();
+    const std::vector<int32_t> bare(held.begin() + 1, held.end());
+    p = make_chat_prompt(nobos, fmt, t, bare, 11);
+    CHECK(p.first == 1 && p.cut_begin == 1 && p.cut_count == 7 && p.ids == c.encode("<yo=de><so="));
+    std::vector<int32_t> left = bare;
+    left.erase(left.begin() + p.cut_begin, left.begin() + p.cut_begin + p.cut_count);
+    CHECK(std::equal(left.begin(), left.end(), p.ids.begin()));
+    // The caller has forgotten the oldest turn, the session has not.
+    p = make_chat_prompt(c, fmt, {t[1], t[2]}, held, 100);
+    CHECK(p.first == 0 && p.cut_begin == 2 && p.cut_count == 7 && p.ids == cat({{59}, c.encode("<yo=de><so=")}));
+  }
+
+  // Whole chats on tiny models: each question answered from the cache of the turns before must give the tokens that reading
+  // the whole prompt from the start gives (as long as nothing is left out); with kills at any point, the same as without,
+  // also when old turns are left out.
+  CHECK(write_file(dir + "/chat_l.gguf", make_tiny_model("llama", 2, 0)) && write_file(dir + "/chat_g.gguf", make_tiny_model("gemma3", 3, 24)));
+  const std::string path = dir + "/turns.kv";
+  Rng rng;
+  int kills = 0, cuts = 0, reused = 0;
+  for (const char* name : {"/chat_l.gguf", "/chat_g.gguf"}) {
+    GGUFFile g;
+    Model m;
+    CHECK(g.load(dir + name, &err) && m.load(g, &err));
+    SessionOptions o;
+    o.kv_f16 = true;
+    std::vector<std::string> questions;
+    for (int i = 0; i < 14; ++i) {
+      std::string q;
+      const int len = i == 6 ? 200 : 3 + static_cast<int>((rng.next() + 1.0f) * 12);
+      for (int k = 0; k < len; ++k) q.push_back(static_cast<char>('a' + static_cast<int>((rng.next() + 1.0f) * 12.9f)));
+      questions.push_back(q);
+    }
+    for (int64_t ctx : {1000, 330}) {
+      // Returns the tokens written for every question. life: evals until the next kill (0: never).
+      auto chat = [&](bool kill, bool check_fresh) {
+        std::vector<std::vector<int32_t>> all;
+        std::vector<ChatTurn> turns;
+        std::remove(path.c_str());
+        std::unique_ptr<Session> s;
+        std::unique_ptr<SessionFile> f;
+        auto begin = [&] {
+          f.reset();
+          s.reset(new Session);
+          f.reset(new SessionFile);
+          CHECK(s->init(m, ctx, &err, o) && f->open(path, *s, &err));
+        };
+        begin();
+        for (size_t t = 0; t < questions.size(); ++t) {
+          turns.push_back({questions[t], ""});
+          const size_t want = 20 + 3 * t;
+          std::vector<int32_t> out;
+          for (bool done = false; !done;) {
+            int life = kill && rng.next() > -0.4f ? static_cast<int>((rng.next() + 1.0f) * 14) : 1 << 30;
+            ResumableGenerator r(*s, f.get(), 4);
+            const ChatPrompt p = make_chat_prompt(c, fmt, turns, r.held(), ctx - 80);
+            CHECK(static_cast<int64_t>(p.ids.size()) <= ctx - 80);
+            r.set_cut(p.cut_begin, p.cut_count);
+            bool ok = r.start(p.ids, &err, [](void* a) { return --*static_cast<int*>(a) < 0; }, &life);
+            CHECK(ok || err == "stopped");
+            if (ok) {
+              if (!kill && t > 0) CHECK(r.reused() > 0 || p.first == static_cast<int64_t>(t));
+              reused += r.reused() > 0;
+              cuts += p.cut_count > 0;
+              while (r.written().size() < want && --life >= 0) CHECK(r.step(&err));
+              done = r.written().size() >= want;
+            }
+            if (!done) {
+              ++kills;
+              begin();
+              continue;
+            }
+            out = r.written();
+            r.save();
+            CHECK(s->n_past() == static_cast<int64_t>(p.ids.size() + out.size()));
+            if (check_fresh && p.first == 0) {
+              Session x;
+              CHECK(x.init(m, ctx, &err, o));
+              ResumableGenerator ref(x, nullptr);
+              CHECK(ref.start(p.ids, &err));
+              while (ref.written().size() < want) CHECK(ref.step(&err));
+              CHECK(std::equal(out.begin(), out.begin() + static_cast<int64_t>(want), ref.written().begin()));
+            }
+          }
+          out.resize(want);
+          for (int32_t id : out) turns.back().answer += c.decode(id);
+          all.push_back(out);
+          if (t == 4) CHECK(f->park(f->note(), &err));  // to the background and back
+          if (t == 8) {                                 // a speed test in between
+            std::vector<float> l;
+            s->reset();
+            CHECK(s->eval(out.data(), 9, false, &l, &err));
+          }
+        }
+        return all;
+      };
+      const auto calm = chat(false, true);
+      for (int k = 0; k < 6; ++k) CHECK(chat(true, false) == calm);
+    }
+  }
+  CHECK(kills > 100 && cuts > 10 && reused > 100);
+
+  // A new answer to the same prompt; a fresh start; forgetting.
+  GGUFFile g;
+  Model m;
+  Session s;
+  SessionFile f;
+  std::remove(path.c_str());
+  CHECK(g.load(dir + "/chat_l.gguf", &err) && m.load(g, &err) && s.init(m, 400, &err) && f.open(path, s, &err));
+  const std::vector<int32_t> prompt = c.encode("the same question again and again");
+  auto ask = [&](bool fresh, bool take, int64_t want_reused, int64_t want_restored) {
+    ResumableGenerator r(s, &f);
+    r.set_reuse(fresh, take);
+    CHECK(r.start(prompt, &err) && r.reused() == want_reused && r.restored_prompt() == want_restored);
+    while (r.written().size() < 30) CHECK(r.step(&err));
+    r.save();
+    std::vector<int32_t> w = r.written();
+    w.resize(30);
+    return w;
+  };
+  const auto n = static_cast<int64_t>(prompt.size());
+  const auto w = ask(false, true, 0, 0);
+  CHECK(ask(false, true, 0, n) == w && ask(false, false, n - 1, 0) == w && ask(true, true, 0, 0) == w);
+  CHECK(f.park(f.note(), &err) && ask(true, true, 0, 0) == w);
+  f.forget();
+  CHECK(s.n_past() == 0 && f.note().empty() && read_file(path).empty() && ask(false, true, 0, 0) == w && !read_file(path).empty());
+}
+
 static MemoryStatus fake_memory(int64_t avail_mb, int64_t total_mb = 12000, int64_t swap_free_mb = 4000) {
   MemoryStatus m;
   m.valid = true;
@@ -1582,47 +1764,54 @@ static void test_release_pages(const std::string& dir) {
 
 int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IOLBF, 0);  // keep every line if a test crashes
+  // mie_tests [directory for files] [test names ...]: all tests, or only these (parts can run side by side, each with its
+  // own directory).
   const std::string dir = argc > 1 ? argv[1] : ".";
   struct {
     const char* name;
-    void (*fn)();
+    std::function<void()> fn;
   } tests[] = {
-      {"type_traits", test_type_traits}, {"arena", test_arena},     {"fp16", test_fp16},
-      {"quant_roundtrip", test_quant_roundtrip}, {"kquants", test_kquants}, {"matmul", test_matmul}, {"rmsnorm", test_rmsnorm},
-      {"rope", test_rope},               {"activations", test_activations}, {"pretokenize", test_pretokenize},
-      {"threadpool", test_threadpool},   {"threadpool_active", test_threadpool_active}, {"threadpool_switch_race", test_threadpool_switch_race}, {"cpu_plan", test_cpu_plan}, {"decode_tuner", test_decode_tuner}, {"memory_governor", test_memory_governor}, {"clock_from_diff", test_clock_from_diff}, {"memory_monitor", test_memory_monitor}, {"zero_buffer", test_zero_buffer},   {"fast_kernels", test_fast_kernels}, {"packed_kernels", test_packed_kernels},
+      {"type_traits", test_type_traits},
+      {"arena", test_arena},
+      {"fp16", test_fp16},
+      {"quant_roundtrip", test_quant_roundtrip},
+      {"kquants", test_kquants},
+      {"matmul", test_matmul},
+      {"rmsnorm", test_rmsnorm},
+      {"rope", test_rope},
+      {"activations", test_activations},
+      {"pretokenize", test_pretokenize},
+      {"threadpool", test_threadpool},
+      {"threadpool_active", test_threadpool_active},
+      {"threadpool_switch_race", test_threadpool_switch_race},
+      {"cpu_plan", test_cpu_plan},
+      {"decode_tuner", test_decode_tuner},
+      {"memory_governor", test_memory_governor},
+      {"clock_from_diff", test_clock_from_diff},
+      {"memory_monitor", test_memory_monitor},
+      {"zero_buffer", test_zero_buffer},
+      {"fast_kernels", test_fast_kernels},
+      {"packed_kernels", test_packed_kernels},
+      {"gguf", [&] { test_gguf(dir); }},
+      {"kv_window", [&] { test_kv_window(dir); }},
+      {"lookup", [&] { test_lookup(dir); }},
+      {"session_file", [&] { test_session_file(dir); test_old_local(dir); }},
+      {"chat", [&] { test_chat(dir); }},
+      {"memory_rule", [&] { test_memory_rule(dir); test_release_pages(dir); }},
   };
+  int n_run = 0;
   for (auto& t : tests) {
+    bool wanted = argc <= 2;
+    for (int i = 2; i < argc; ++i) wanted = wanted || std::string(argv[i]) == t.name;
+    if (!wanted) continue;
     const int before = g_failures;
     t.fn();
+    ++n_run;
     std::printf("[%s] %s\n", g_failures == before ? "PASS" : "FAIL", t.name);
   }
-  {
-    const int before = g_failures;
-    test_gguf(dir);
-    std::printf("[%s] gguf\n", g_failures == before ? "PASS" : "FAIL");
-  }
-  {
-    const int before = g_failures;
-    test_kv_window(dir);
-    std::printf("[%s] kv_window\n", g_failures == before ? "PASS" : "FAIL");
-  }
-  {
-    const int before = g_failures;
-    test_lookup(dir);
-    std::printf("[%s] lookup\n", g_failures == before ? "PASS" : "FAIL");
-  }
-  {
-    const int before = g_failures;
-    test_session_file(dir);
-    test_old_local(dir);
-    std::printf("[%s] session_file\n", g_failures == before ? "PASS" : "FAIL");
-  }
-  {
-    const int before = g_failures;
-    test_memory_rule(dir);
-    test_release_pages(dir);
-    std::printf("[%s] memory_rule\n", g_failures == before ? "PASS" : "FAIL");
+  if (n_run < std::max(1, argc - 2)) {
+    std::printf("no such test\n");
+    return 2;
   }
   std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

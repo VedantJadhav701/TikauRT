@@ -119,6 +119,8 @@ void SessionFile::close() {}
 bool SessionFile::save(const std::string&, std::string* err, bool) { *err = "no session file"; return false; }
 bool SessionFile::park(const std::string&, std::string* err) { *err = "no session file"; return false; }
 bool SessionFile::unpark(std::string* err) { *err = "no session file"; return false; }
+bool SessionFile::reload(std::string* err) { *err = "no session file"; return false; }
+void SessionFile::forget() {}
 
 #else
 
@@ -406,6 +408,29 @@ bool SessionFile::park(const std::string& note, std::string* err) {
   s_->saver_ = nullptr;
   parked_ = true;
   return true;
+}
+
+bool SessionFile::reload(std::string* err) {
+  if (fd_ < 0) {
+    *err = "session file: not open";
+    return false;
+  }
+  parked_ = false;
+  return load(err);
+}
+
+void SessionFile::forget() {
+  if (fd_ < 0) return;
+  s_->reset();
+  s_->saver_ = nullptr;
+  s_->saved_ = 0;
+  s_->edits_.clear();
+  note_.clear();
+  parked_ = false;
+  end_ = 0;
+  if (::ftruncate(fd_, 0) != 0) {
+    // Not cut: the next save replaces the file.
+  }
 }
 
 bool SessionFile::unpark(std::string* err) {

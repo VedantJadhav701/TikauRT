@@ -43,6 +43,7 @@ add_library(mie STATIC
   engine/src/lookup.cpp
   engine/src/session_file.cpp
   engine/src/resumable.cpp
+  engine/src/chat.cpp
   engine/src/tokenizer.cpp
   engine/src/model.cpp
 )

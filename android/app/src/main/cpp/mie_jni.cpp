@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "mie/chat.h"
 #include "mie/gguf.h"
 #include "mie/model.h"
 #include "mie/resumable.h"
@@ -77,12 +78,6 @@ size_t complete_utf8(const std::string& s) {
     ++back;
   }
   return s.size();  // no lead byte in the last 4: invalid anyway, pass it through
-}
-
-bool has_token(const mie::Tokenizer& tok, const std::string& text) {
-  std::vector<int32_t> ids = tok.encode(text, true);
-  if (!ids.empty() && tok.add_bos() && ids[0] == tok.bos_id()) ids.erase(ids.begin());
-  return ids.size() == 1 && tok.token_text(ids[0]) == text;
 }
 
 }  // namespace
@@ -176,25 +171,11 @@ JNIEXPORT jint JNICALL Java_dev_mie_testapp_Engine_cpuReplans(JNIEnv*, jclass, j
   return H(jh)->session.cpu_replans();
 }
 
-// The user's message wrapped in the model's chat format (picked by which turn markers its vocabulary has).
-JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_chatPrompt(JNIEnv* env, jclass, jlong jh, jstring juser) {
-  const mie::Tokenizer& tok = H(jh)->tok;
-  const std::string user = to_std(env, juser);
-  std::string p;
-  if (has_token(tok, "<|start_header_id|>"))
-    p = "<|start_header_id|>user<|end_header_id|>\n\n" + user +
-        "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n";
-  else if (has_token(tok, "<start_of_turn>"))
-    p = "<start_of_turn>user\n" + user + "<end_of_turn>\n<start_of_turn>model\n";
-  else if (has_token(tok, "<|im_start|>"))
-    p = "<|im_start|>user\n" + user + "<|im_end|>\n<|im_start|>assistant\n";
-  else
-    p = user;
-  jbyteArray b = env->NewByteArray(static_cast<jsize>(p.size()));
-  env->SetByteArrayRegion(b, 0, static_cast<jsize>(p.size()), reinterpret_cast<const jbyte*>(p.data()));
-  jclass str = env->FindClass("java/lang/String");
-  jmethodID ctor = env->GetMethodID(str, "<init>", "([BLjava/lang/String;)V");
-  return static_cast<jstring>(env->NewObject(str, ctor, b, env->NewStringUTF("UTF-8")));
+// Forget the conversation: nothing of it stays in memory or in the state file.
+JNIEXPORT void JNICALL Java_dev_mie_testapp_Engine_forget(JNIEnv*, jclass, jlong jh) {
+  Handle* h = H(jh);
+  h->file.forget();
+  h->session.reset();
 }
 
 // Keep the session in this file (see session_file.h). Returns what was found there, for the log.
@@ -233,17 +214,42 @@ JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlo
   return saved;
 }
 
-// Greedy generation, saved to the state file as it goes. resume: if the state file holds an interrupted run of this
-// prompt, go on from its last save (its text is sent to the sink first); otherwise start from a fresh context. sink.onText(byte[]) receives UTF-8 text as it is produced (always whole
-// characters) and returns false to stop. Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt
-// tokens restored, written tokens restored, restore ms, saves, save ms (all)}.
-JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env, jclass, jlong jh, jstring jprompt,
-                                                                  jint n_new, jboolean resume, jlong threshold_kb,
-                                                                  jobject sink) {
+// Greedy generation, saved to the state file as it goes. chat: question, answer, question, ..., question; the whole
+// conversation, of which only what the session does not hold yet is evaluated (see chat.h). format: wrap it in the model's
+// chat format; otherwise only the last question is used, as it is. resume: if the state file holds an interrupted run of
+// this prompt, go on from its last save (its text is sent to the sink first). fresh: use nothing the session holds.
+// sink.onText(byte[]) receives UTF-8 text as it is produced (always whole characters) and returns false to stop.
+// Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt tokens restored, written tokens restored,
+// restore ms, saves, save ms (all), prompt tokens kept from the chat before, turns left out for lack of room}.
+JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env, jclass, jlong jh, jobjectArray jchat,
+                                                                  jboolean format, jint n_new, jboolean resume,
+                                                                  jboolean fresh, jlong threshold_kb, jobject sink) {
   Handle* h = H(jh);
   h->stop = false;
   std::string err;
-  const std::vector<int32_t> prompt = h->tok.encode(to_std(env, jprompt), true);
+  std::vector<mie::ChatTurn> turns;
+  for (jsize i = 0, n = env->GetArrayLength(jchat); i < n; ++i) {
+    auto s = static_cast<jstring>(env->GetObjectArrayElement(jchat, i));
+    if (i % 2 == 0) turns.push_back({to_std(env, s), std::string()});
+    else turns.back().answer = to_std(env, s);
+    env->DeleteLocalRef(s);
+  }
+  if (turns.empty()) {
+    throw_java(env, "no question");
+    return nullptr;
+  }
+  mie::ResumableGenerator run(h->session, &h->file);
+  mie::ChatFormat fmt;
+  mie::ChatPrompt chat;
+  if (format && mie::detect_chat_format(h->tok, &fmt)) {
+    // Room for the longest answer asked for, at most half of the context.
+    const int64_t room = std::min<int64_t>(n_new, h->session.n_ctx() / 2);
+    chat = mie::make_chat_prompt(mie::chat_codec(h->tok), fmt, turns, fresh && !resume ? std::vector<int32_t>() : run.held(),
+                                 h->session.n_ctx() - room);
+  } else {
+    chat.ids = h->tok.encode(turns.back().user, true);
+  }
+  const std::vector<int32_t>& prompt = chat.ids;
   if (prompt.empty() || static_cast<int64_t>(prompt.size()) >= h->session.n_ctx()) {
     throw_java(env, "prompt has " + std::to_string(prompt.size()) + " tokens; context is " +
                         std::to_string(h->session.n_ctx()));
@@ -252,11 +258,8 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
   const int64_t max_new = std::min<int64_t>(n_new, h->session.n_ctx() - static_cast<int64_t>(prompt.size()));
   jmethodID on_text = env->GetMethodID(env->GetObjectClass(sink), "onText", "([B)Z");
 
-  if (!resume) {
-    if (h->file.parked() && !h->file.unpark(&err)) LOGI("unpark: %s", err.c_str());
-    h->session.reset();
-  }
-  mie::ResumableGenerator run(h->session, &h->file);
+  run.set_reuse(fresh && !resume, resume);
+  run.set_cut(chat.cut_begin, chat.cut_count);
   mie::MemoryRule rule;
   rule.threshold_kb = threshold_kb;
   run.watch_memory(rule, std::min<int64_t>(256, static_cast<int64_t>(prompt.size())));
@@ -299,12 +302,12 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
   run.save();  // the tokens since the last regular save, so that park() finds the whole session on file
   for (const std::string& e : run.memory_events()) h->memory_events += (h->memory_events.empty() ? "" : "\n") + e;
   if (!run.save_error().empty()) LOGI("save: %s", run.save_error().c_str());
-  const double r[9] = {static_cast<double>(static_cast<int64_t>(prompt.size()) - run.restored_prompt()), t1 - t0,
+  const double r[11] = {static_cast<double>(static_cast<int64_t>(prompt.size()) - run.restored_prompt() - run.reused()), t1 - t0,
                        static_cast<double>(n_gen), t_dec, static_cast<double>(run.restored_prompt()),
                        static_cast<double>(run.restored_written()), run.restore_ms(), static_cast<double>(run.n_saves()),
-                       run.save_ms()};
-  jdoubleArray out = env->NewDoubleArray(9);
-  env->SetDoubleArrayRegion(out, 0, 9, r);
+                       run.save_ms(), static_cast<double>(run.reused()), static_cast<double>(chat.first)};
+  jdoubleArray out = env->NewDoubleArray(11);
+  env->SetDoubleArrayRegion(out, 0, 11, r);
   return out;
 }
 

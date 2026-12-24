@@ -4,6 +4,9 @@
 // Runs a LookupGenerator and keeps the session and the token ids so far in a SessionFile: during a long prompt, after
 // it, and every save_every written tokens. start() with the prompt of an interrupted run goes on from its last save;
 // the text is the one an uninterrupted run gives (tools/kill_test.sh checks this with SIGKILL on the phone).
+//
+// The next question of a chat starts the same way: its prompt (chat.h) begins with what the session already holds, so only
+// the new part is evaluated.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,9 +22,17 @@ class ResumableGenerator {
   // file: open (or parked) on the same session, or nullptr / not open to generate without saving.
   ResumableGenerator(Session& s, SessionFile* file, int save_every = 32) : s_(s), file_(file), every_(save_every), gen_(s) {}
 
-  // Evaluate the prompt, or what an earlier run left of it. written() then already holds the restored tokens.
+  // Evaluate the prompt, except for what the session holds of it already. If the file has an interrupted run of this very
+  // prompt, go on with it: written() then already holds the restored tokens.
   // should_stop (optional) is asked between pieces of a long prompt; true gives an error "stopped".
   bool start(const std::vector<int32_t>& prompt, std::string* err, bool (*should_stop)(void*) = nullptr, void* arg = nullptr);
+  // Before start(): fresh = use nothing of what is held; take_written = false: use what is held of the prompt, but write the
+  // answer anew.
+  void set_reuse(bool fresh, bool take_written) { fresh_ = fresh; take_written_ = take_written; }
+  // Before start(): the prompt goes on from the held tokens without [begin, begin + count) (see ChatPrompt).
+  void set_cut(int64_t begin, int64_t count) { cut_begin_ = begin; cut_count_ = count; }
+  // The text the file's session stands for: every prompt and written token, also those a full cache has dropped.
+  std::vector<int32_t> held() const;
   bool step(std::string* err);  // append one or more tokens to written()
   // Watch the phone's memory while generating (checked about once a second, also during a long prompt) and act as
   // memory_governor.h says. n_keep: first positions a shrinking cache never drops (BOS + system prompt). The text
@@ -37,6 +48,7 @@ class ResumableGenerator {
 
   const std::vector<int32_t>& written() const { return out_; }
   LookupGenerator& generator() { return gen_; }
+  int64_t reused() const { return reused_; }  // prompt tokens taken over from the chat so far (not from a run of this prompt)
   int64_t restored_prompt() const { return restored_prompt_; }
   int64_t restored_written() const { return restored_written_; }
   double restore_ms() const { return restore_ms_; }
@@ -46,6 +58,7 @@ class ResumableGenerator {
 
  private:
   bool check_memory(std::string* err);
+  int64_t go_on_from(const std::vector<int32_t>& held);
 
   static constexpr int64_t kPiece = 128;  // prompt tokens between saves
 
@@ -56,7 +69,9 @@ class ResumableGenerator {
   std::vector<int32_t> prompt_, out_;
   int64_t done_ = 0;     // prompt tokens evaluated
   size_t saved_ = 0;     // written tokens at the last save
-  int64_t restored_prompt_ = 0, restored_written_ = 0;
+  int64_t restored_prompt_ = 0, restored_written_ = 0, reused_ = 0;
+  bool fresh_ = false, take_written_ = true;
+  int64_t cut_begin_ = 0, cut_count_ = 0;
   double restore_ms_ = 0, save_ms_ = 0;
   int n_saves_ = 0;
   std::string save_err_;

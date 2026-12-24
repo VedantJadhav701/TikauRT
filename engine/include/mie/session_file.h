@@ -44,6 +44,10 @@ class SessionFile {
   bool park(const std::string& note, std::string* err);
   bool unpark(std::string* err);
   bool parked() const { return parked_; }
+  // Back to the last save, after the session was used for something else.
+  bool reload(std::string* err);
+  // Empty the file and the session: nothing of the conversation stays in either.
+  void forget();
   bool is_open() const { return fd_ >= 0; }
   // The session holds exactly what the last save (or open) had: note() describes it.
   bool in_sync() const { return s_ && !parked_ && s_->saver_ == this && s_->saved_ == s_->n_past_ && s_->edits_.empty(); }

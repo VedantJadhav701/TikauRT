@@ -62,6 +62,40 @@ bool ResumableGenerator::check_memory(std::string* err) {
   return true;
 }
 
+std::vector<int32_t> ResumableGenerator::held() const {
+  std::vector<int32_t> ids;
+  if (!file_ || !file_->is_open()) return ids;
+  const std::string& note = file_->note();
+  if (note.size() < 8) return ids;
+  ids.resize(note.size() / 4 - 1);
+  std::memcpy(ids.data(), note.data() + 4, 4 * ids.size());
+  return ids;
+}
+
+// Bring the session to the longest beginning of the prompt it can give, and return its length (0: start over). At least
+// one prompt token is left to evaluate, for its logits.
+int64_t ResumableGenerator::go_on_from(const std::vector<int32_t>& held) {
+  const int64_t have = static_cast<int64_t>(held.size()), n = static_cast<int64_t>(prompt_.size());
+  int64_t b = cut_begin_, c = cut_count_;
+  if (b < 0 || c < 0 || b + c > have) b = c = 0;
+  int64_t same = 0;
+  while (same < n - 1 && same < (same < b ? b : have - c) && held[static_cast<size_t>(same < b ? same : same + c)] == prompt_[static_cast<size_t>(same)]) ++same;
+  if (same <= b) c = 0;  // nothing after the cut fits
+  const int64_t back = have - (same + c);
+  const std::vector<int32_t>& in_cache = s_.tokens();
+  std::string why;
+  if (in_cache != held) {
+    // The cache has slid: its start is no longer the text's. Its end is, so a short way back is still possible.
+    constexpr int64_t kBack = 64;
+    const int64_t m = static_cast<int64_t>(in_cache.size());
+    if (c > 0 || back > kBack || m < std::max<int64_t>(0, s_.n_keep()) + 2 * kBack || have < 2 * kBack ||
+        !std::equal(in_cache.end() - 2 * kBack, in_cache.end(), held.end() - 2 * kBack))
+      return 0;
+  }
+  if (same == 0 || !s_.rewind(back, &why) || (c > 0 && !s_.drop(b, c, &why))) return 0;
+  return same;
+}
+
 bool ResumableGenerator::start(const std::vector<int32_t>& prompt, std::string* err, bool (*should_stop)(void*), void* arg) {
   if (prompt.empty()) {
     *err = "empty prompt";
@@ -69,7 +103,7 @@ bool ResumableGenerator::start(const std::vector<int32_t>& prompt, std::string* 
   }
   prompt_ = prompt;
   out_.clear();
-  done_ = restored_prompt_ = restored_written_ = 0;
+  done_ = restored_prompt_ = restored_written_ = reused_ = 0;
   saved_ = 0;
   save_ms_ = restore_ms_ = 0;
   n_saves_ = 0;
@@ -83,23 +117,31 @@ bool ResumableGenerator::start(const std::vector<int32_t>& prompt, std::string* 
     gov_.start(rule_, full);
     if (!s_.set_window(full, keep_, err)) return false;  // also undoes a limit reduced in an earlier generation
   }
-  if (saving) {
+  if (saving && !fresh_) {
     const double t = now_ms();
     // A parked session that cannot be read back is a fresh start, not a failure.
-    if (file_->parked() && !file_->unpark(&save_err_)) s_.reset();
-    const std::string& note = file_->note();
-    std::vector<int32_t> ids(note.size() / 4);
-    if (!ids.empty()) std::memcpy(ids.data(), note.data(), 4 * ids.size());
-    if (s_.n_past() > 0 && file_->in_sync() && ids.size() > 1 && ids[0] == static_cast<int32_t>(prompt.size())) {
-      const size_t n = std::min(ids.size() - 1, prompt.size());
-      if (std::equal(prompt.begin(), prompt.begin() + static_cast<int64_t>(n), ids.begin() + 1)) {
+    if (file_->parked()) {
+      if (!file_->unpark(&save_err_)) s_.reset();
+    } else if (!file_->in_sync() && file_->file_bytes() > 0 && !file_->reload(&save_err_)) {  // used for something else since
+      s_.reset();
+    }
+    const std::vector<int32_t> ids = held();
+    if (s_.n_past() > 0 && file_->in_sync() && !ids.empty()) {
+      int32_t len;
+      std::memcpy(&len, file_->note().data(), 4);
+      const size_t n = std::min(ids.size(), prompt.size());
+      if (take_written_ && len == static_cast<int32_t>(prompt.size()) && std::equal(prompt.begin(), prompt.begin() + static_cast<int64_t>(n), ids.begin())) {
         done_ = restored_prompt_ = static_cast<int64_t>(n);
-        out_.assign(ids.begin() + 1 + done_, ids.end());
+        out_.assign(ids.begin() + done_, ids.end());
         restored_written_ = static_cast<int64_t>(out_.size());
         saved_ = out_.size();
+      } else {
+        done_ = reused_ = go_on_from(ids);
       }
     }
     restore_ms_ = now_ms() - t;
+  } else if (saving && file_->parked()) {
+    file_->forget();
   }
   if (done_ == 0) s_.reset();
   const int64_t n = static_cast<int64_t>(prompt.size());
