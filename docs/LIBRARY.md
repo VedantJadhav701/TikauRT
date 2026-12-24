@@ -63,7 +63,8 @@ val mie = Mie.load(context, model.file)
 - Add `<uses-permission android:name="android.permission.INTERNET" />` to your manifest. The library does not ask for it itself.
 - The size on the phone is the file's; while converting, twice that. `model.delete()` removes it.
 - It runs as long as your app does. On mobile data, ask the user first: these files have hundreds of megabytes.
-- Models that work: Llama 3.2, Qwen 2.5 and Gemma 3 as `Q4_K_M`, `Q4_0` or `Q8_0`. Mind the licence of the one you ship.
+- Models that work: Llama 3.2, Qwen 2.5 and Gemma 3 as `Q4_K_M`, `Q4_0` or `Q8_0`. Mind the licence of the one you ship
+  ([list](../THIRD_PARTY_NOTICES.md#models)).
 
 ## Answers as JSON
 
@@ -126,3 +127,8 @@ On a Moto G54 (Android 15) through the sample app, as a shrunk release build. No
 - `tools/download_test.sh`: lost connections, a busy server, a damaged file, 8 force-stops. From a server on the computer, not yet over the
   internet.
 - A separate app built with only the AAR file, Kotlin 2.1 and the code on this page. Built, not run.
+
+## Licence
+
+Apache 2.0. An app that contains the library must show the notices in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and [NOTICE](../NOTICE),
+for example on its page of open source licences.
