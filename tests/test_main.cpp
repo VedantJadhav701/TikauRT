@@ -1620,8 +1620,29 @@ static void test_json_schema(const std::string& dir) {
       CHECK(!fits(&st, t));
     }
   }
+  // Limits of whole numbers: every number near them.
+  const std::vector<std::pair<int64_t, int64_t>> limits = {{0, 0}, {0, 9}, {1, 10}, {7, 123}, {18, 99}, {100, 100}, {199, 1001}, {2026, 2030}, {-5, 5}, {-120, -7}, {-1, 0}, {-1000, 45}, {3, 3000}};
+  for (const auto& l : limits)
+    for (bool exclusive : {false, true}) {
+      const std::string lo = std::to_string(exclusive ? l.first - 1 : l.first), hi = std::to_string(exclusive ? l.second + 1 : l.second);
+      const auto g = grammar(exclusive ? ("{\"type\": \"integer\", \"exclusiveMinimum\": " + lo + ", \"exclusiveMaximum\": " + hi + "}").c_str()
+                                       : ("{\"type\": \"integer\", \"minimum\": " + lo + ", \"maximum\": " + hi + "}").c_str());
+      if (!g) continue;
+      GrammarState st(g);
+      int wrong = 0;
+      for (int64_t v = -1300; v <= 3300; ++v) wrong += fits(&st, std::to_string(v)) != (v >= l.first && v <= l.second);
+      CHECK(wrong == 0);
+      CHECK(!fits(&st, "-0") && !fits(&st, "007") && !fits(&st, "") && !fits(&st, "-"));
+    }
+  {
+    GrammarState from(grammar(R"({"type": "integer", "minimum": 18})")), to(grammar(R"({"type": "integer", "maximum": -3})"));
+    CHECK(fits(&from, "18") && fits(&from, "999999999999999999") && !fits(&from, "17") && !fits(&from, "-20"));
+    CHECK(fits(&to, "-3") && fits(&to, "-999999999999999999") && !fits(&to, "-2") && !fits(&to, "0"));
+  }
+
   // What it cannot do is an error, not something silently left out.
-  for (const char* bad : {"", "{", "{\"type\": \"integer\"} x", "[]", "false", R"({"type": "integer", "minimum": 3})", R"({"type": "text"})", R"({"type": "string", "pattern": "a+"})",
+  for (const char* bad : {"", "{", "{\"type\": \"integer\"} x", "[]", "false", R"({"type": "number", "minimum": 3})", R"({"type": "integer", "minimum": 3, "maximum": 2})", R"({"type": "integer", "minimum": 0.5})",
+                          R"({"type": "integer", "exclusiveMinimum": 3, "exclusiveMaximum": 4})", R"({"minimum": 3})", R"({"type": "text"})", R"({"type": "string", "pattern": "a+"})",
                           R"({"properties": {"a": {}}, "required": ["b"]})", R"({"$ref": "#/$defs/none"})", R"({"$ref": "other.json"})", R"({"$ref": "#"})",
                           R"({"anyOf": [{"type": "null"}, {"$ref": "#"}]})", R"({"type": "string", "minLength": 3, "maxLength": 2})", R"({"type": "string", "maxLength": -1})",
                           R"({"type": "object", "additionalProperties": true})", R"({"anyOf": [{"type": "null"}], "type": "string"})", R"({"minLength": 2})", R"({"enum": []})",

@@ -306,6 +306,39 @@ struct SchemaCompiler {
       else range('1', '9'), times(0, 17, [&](int64_t) { range('0', '9'); });
     });
   }
+  // The numbers from a to b, digits of the same length.
+  void digits(const std::string& a, const std::string& b) {
+    if (a.empty() || !err.empty()) return;
+    const std::string a1 = a.substr(1), b1 = b.substr(1), low(a1.size(), '0'), high(a1.size(), '9');
+    if (a == "0" + low && b == "9" + high) return times(static_cast<int64_t>(a.size()), static_cast<int64_t>(a.size()), [&](int64_t) { range('0', '9'); });
+    if (a[0] == b[0]) {
+      range(a[0], a[0]);
+      return digits(a1, b1);
+    }
+    // The first digit of a, those in between, the first digit of b.
+    const bool between = b[0] - a[0] > 1;
+    choice(between ? 3 : 2, [&](size_t i) {
+      if (i == 0) range(a[0], a[0]), digits(a1, high);
+      else if (i == 1) range(b[0], b[0]), digits(low, b1);
+      else range(a[0] + 1, b[0] - 1), digits(low, high);
+    });
+  }
+  void integer_from_to(int64_t lo, int64_t hi) {  // 0 <= lo <= hi
+    const std::string a = std::to_string(lo), b = std::to_string(hi);
+    choice(b.size() - a.size() + 1, [&](size_t i) {
+      const size_t n = a.size() + i;
+      digits(i == 0 ? a : "1" + std::string(n - 1, '0'), n == b.size() ? b : std::string(n, '9'));
+    });
+  }
+  void integer(int64_t lo, int64_t hi) {
+    if (lo >= 0) return integer_from_to(lo, hi);
+    auto negative = [&] { text("-"), integer_from_to(std::max<int64_t>(1, -hi), -lo); };
+    if (hi < 0) return negative();
+    choice(2, [&](size_t i) {
+      if (i == 0) negative();
+      else integer_from_to(0, hi);
+    });
+  }
   void number() {
     integer();
     maybe([&] { text("."), times(1, 12, [&](int64_t) { range('0', '9'); }); });
@@ -412,12 +445,26 @@ struct SchemaCompiler {
     return n;
   }
 
+  // A limit of an integer. As many digits as integer() writes.
+  int64_t limit(const Json& s, const char* key, int64_t otherwise, const std::string& path) {
+    const Json* v = s.get(key);
+    if (!v) return otherwise;
+    char* end = nullptr;
+    const long long n = std::strtoll(v->s.c_str(), &end, 10);
+    if (v->type != Json::Number || *end || n > kMost || n < -kMost) {
+      fail(path, std::string(key) + " must be a whole number of at most 18 digits");
+      return otherwise;
+    }
+    return n;
+  }
+  static constexpr int64_t kMost = 999999999999999999;
+
   void schema(const Json& s, const std::string& path) {
     if (!err.empty()) return;
     if (s.type == Json::Bool && s.b) return any_value();
     if (s.type != Json::Object) return fail(path, "expected an object");
     static const char* const known[] = {"type", "properties", "required", "items", "minItems", "maxItems", "minLength", "maxLength", "enum", "const",
-                                        "anyOf", "oneOf", "$ref", "$defs", "definitions", "title", "description", "default", "examples", "$schema",
+                                        "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "anyOf", "oneOf", "$ref", "$defs", "definitions", "title", "description", "default", "examples", "$schema",
                                         "$id", "format", "additionalProperties"};
     for (const auto& m : s.members)
       if (std::none_of(std::begin(known), std::end(known), [&](const char* k) { return m.first == k; })) return fail(path, "\"" + m.first + "\" is not supported");
@@ -426,7 +473,8 @@ struct SchemaCompiler {
     // These stand alone here; what is beside them would have to hold as well.
     for (const char* k : {"$ref", "const", "enum", "anyOf", "oneOf"})
       if (s.get(k))
-        for (const char* other : {"$ref", "const", "enum", "anyOf", "oneOf", "type", "properties", "required", "items", "minItems", "maxItems", "minLength", "maxLength"})
+        for (const char* other : {"$ref", "const", "enum", "anyOf", "oneOf", "type", "properties", "required", "items", "minItems", "maxItems", "minLength", "maxLength",
+                                  "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"})
           if (k != std::string(other) && s.get(other) && !(other == std::string("type") && (k == std::string("enum") || k == std::string("const"))))
             return fail(path, std::string("\"") + other + "\" beside \"" + k + "\" is not supported");
     if (const Json* r = s.get("$ref")) {
@@ -463,7 +511,7 @@ struct SchemaCompiler {
     if (!t && (s.get("properties") || s.get("required"))) return object(s, path);
     if (!t && s.get("items")) return typed("array", s, path);
     if (!t) {
-      for (const char* k : {"minItems", "maxItems", "minLength", "maxLength"})
+      for (const char* k : {"minItems", "maxItems", "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"})
         if (s.get(k)) return fail(path, std::string(k) + " needs a type");
       return any_value();
     }
@@ -479,8 +527,17 @@ struct SchemaCompiler {
       if (hi >= 0 && hi < lo) return fail(path, "maxLength is under minLength");
       return string(lo, hi);
     }
-    if (t == "integer") return integer();
-    if (t == "number") return number();
+    if (t == "integer") {
+      const int64_t lo = std::max(limit(s, "minimum", -kMost, path), limit(s, "exclusiveMinimum", -kMost - 1, path) + 1);
+      const int64_t hi = std::min(limit(s, "maximum", kMost, path), limit(s, "exclusiveMaximum", kMost + 1, path) - 1);
+      if (lo > hi) return fail(path, "no whole number is within the limits");
+      return lo == -kMost && hi == kMost ? integer() : integer(lo, hi);
+    }
+    if (t == "number") {
+      for (const char* k : {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"})
+        if (s.get(k)) return fail(path, std::string("\"") + k + "\" is only supported for integers");
+      return number();
+    }
     if (t == "boolean") return choice(2, [&](size_t i) { text(i ? "false" : "true"); });
     if (t == "null") return text("null");
     if (t == "array") {

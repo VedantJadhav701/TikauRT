@@ -4,7 +4,7 @@
 // off by its length limit).
 //
 // Supported: type (object, array, string, integer, number, boolean, null, or a list of these), properties, required, items,
-// minItems, maxItems, minLength, maxLength, enum, const, anyOf / oneOf, $ref to "#" or "#/$defs/...".
+// minItems, maxItems, minimum, maximum, exclusiveMinimum and exclusiveMaximum (of integers), minLength, maxLength, enum, const, anyOf / oneOf, $ref to "#" or "#/$defs/...".
 // Objects are written with their properties in the order of the schema and no others. Other keywords are an error rather than
 // ignored, except for descriptions (title, description, default, examples, $schema, $id, format, additionalProperties: false).
 // An empty schema ({}) or `true` means any JSON, {"type": "object"} alone any object. Strings are written without \u escapes.
