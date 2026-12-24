@@ -45,5 +45,5 @@ jobs:
       - name: Build the Android library, the sample and the test app
         run: |
           cd android
-          bash ./gradlew --no-daemon -q :mie:assembleRelease :sample:assembleRelease :app:assembleDebug
+          bash ./gradlew --no-daemon -q :mie:testReleaseUnitTest :mie:assembleRelease :sample:assembleRelease :app:assembleDebug
           ls -l mie/build/outputs/aar/mie-release.aar

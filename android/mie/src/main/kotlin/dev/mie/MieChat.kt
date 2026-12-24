@@ -22,7 +22,13 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** A question with its answer. [answer] is what there is of it; [state] says whether that is all. */
-public class Turn internal constructor(public val question: String, public val answer: String, public val state: State) {
+public class Turn internal constructor(
+    public val question: String,
+    public val answer: String,
+    public val state: State,
+    /** What the model was given of the [Document] the question was about. */
+    public val passages: List<String> = emptyList(),
+) {
     public enum class State {
         /** The model has ended its answer. */
         Complete,
@@ -32,7 +38,15 @@ public class Turn internal constructor(public val question: String, public val a
         Unfinished,
     }
 
-    internal fun with(answer: String, state: State) = Turn(question, answer, state)
+    internal fun with(answer: String, state: State) = Turn(question, answer, state, passages)
+
+    /**
+     * The question as the model reads it. Measured (bench/results/2026-12-24_json_download_documents.md): asked to say when the
+     * text has no answer, small models say so of things that are in it.
+     */
+    internal val asked: String
+        get() = if (passages.isEmpty()) question
+        else "${passages.joinToString("\n\n")}\n\nUse only the text above to answer in one or two sentences: $question"
 }
 
 /**
@@ -42,7 +56,7 @@ public class Turn internal constructor(public val question: String, public val a
  * The model sees the earlier turns. When they no longer fit its context, it loses the oldest ones; [turns] keeps them.
  */
 public class MieChat internal constructor(private val mie: Mie, public val name: String, internal val dir: File) {
-    private class Run(val maxTokens: Int, val temperature: Float, val repeatPenalty: Float, val seed: Long)
+    private class Run(val maxTokens: Int, val temperature: Float, val repeatPenalty: Float, val seed: Long, val schema: String?)
 
     private val file = File(dir, "chat.json")
     private var run: Run? = null  // of the unfinished turn; engine thread, except while loading
@@ -59,20 +73,33 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
      * stops the model; the answer so far stays in the chat. An unfinished answer before it is kept as far as it was written.
      *
      * @param maxTokens the longest answer; 100 tokens are about 75 words.
+     * @param jsonSchema if given, the answer is JSON that fits this schema (docs/LIBRARY.md lists what it may contain). Only the
+     *   form is certain, not that the content is right; say in the question what you want in it. An answer that reaches
+     *   [maxTokens] is cut off, and then not complete JSON: its [Turn.state] is [Turn.State.Stopped].
+     * @param document if given, the model answers with the passages of it that fit the question; [Turn.passages] tells which.
+     * @throws IllegalArgumentException if the schema cannot be used.
      */
-    public fun send(question: String, maxTokens: Int = 512, sampling: Sampling = Sampling()): Flow<String> {
+    public fun send(
+        question: String,
+        maxTokens: Int = 512,
+        sampling: Sampling = Sampling(),
+        jsonSchema: String? = null,
+        document: Document? = null,
+    ): Flow<String> {
         require(question.isNotBlank()) { "empty question" }
         require(maxTokens > 0) { "maxTokens must be positive" }
-        return answer {
+        if (jsonSchema != null) NativeEngine.schemaError(jsonSchema).let { require(it.isEmpty()) { it } }
+        return answer(resume = false) {
             if (unfinished) finish(unfinishedText(it), Turn.State.Stopped)
-            run = Run(maxTokens, sampling.temperature, sampling.repeatPenalty, Random.nextLong())
-            _turns.value += Turn(question, "", Turn.State.Unfinished)
+            run = Run(maxTokens, sampling.temperature, sampling.repeatPenalty, Random.nextLong(), jsonSchema)
+            val passages = document?.find(question, _turns.value.lastOrNull()?.takeIf { it.passages.isNotEmpty() }?.question).orEmpty()
+            _turns.value += Turn(question, "", Turn.State.Unfinished, passages)
             save()
         }
     }
 
     /** Goes on with an answer that was cut off. The flow starts with what had been written already. Without one it is empty. */
-    public fun resume(): Flow<String> = answer {}
+    public fun resume(): Flow<String> = answer(resume = true) {}
 
     /** What there is of an answer that was cut off, to show it before [resume]. */
     public suspend fun unfinishedAnswer(): String = withContext(mie.dispatcher) { if (unfinished) unfinishedText(mie.use(this@MieChat)) else "" }
@@ -85,7 +112,7 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
         save()
     }
 
-    private fun answer(prepare: (Long) -> Unit): Flow<String> = callbackFlow {
+    private fun answer(resume: Boolean, prepare: (Long) -> Unit): Flow<String> = callbackFlow {
         mie.alive()
         val stopped = AtomicBoolean()
         val started = AtomicBoolean()  // before that, the engine may be busy with another answer
@@ -98,7 +125,7 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
                 val r = run
                 if (unfinished && r != null) {
                     val text = StringBuilder()
-                    val stats = NativeEngine.generate(h, conversation(), true, r.maxTokens, true, false, r.temperature, r.repeatPenalty, r.seed, mie.lowMemoryThresholdKb()) {
+                    val stats = NativeEngine.generate(h, conversation(), true, r.maxTokens, resume, false, r.temperature, r.repeatPenalty, r.seed, r.schema, mie.lowMemoryThresholdKb()) {
                         val s = String(it, Charsets.UTF_8)
                         text.append(s)
                         trySend(s)
@@ -127,7 +154,7 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
     /** The answered turns and the last question: q, a, q, a, ..., q. More than the model can have in view is left out. */
     private fun conversation(): Array<String> {
         val all = _turns.value.takeLast(200)
-        return (all.dropLast(1).filter { it.answer.isNotEmpty() }.flatMap { listOf(it.question, it.answer) } + all.last().question).toTypedArray()
+        return (all.dropLast(1).filter { it.answer.isNotEmpty() }.flatMap { listOf(it.asked, it.answer) } + all.last().asked).toTypedArray()
     }
 
     private fun unfinishedText(h: Long): String = run?.let { String(NativeEngine.unfinishedText(h, conversation(), it.maxTokens), Charsets.UTF_8) } ?: ""
@@ -140,9 +167,13 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
 
     private fun save() {
         val a = JSONArray()
-        for (t in _turns.value) a.put(JSONObject().put("q", t.question).put("a", t.answer).put("state", t.state.name))
+        for (t in _turns.value) {
+            val o = JSONObject().put("q", t.question).put("a", t.answer).put("state", t.state.name)
+            if (t.passages.isNotEmpty()) o.put("passages", JSONArray(t.passages))
+            a.put(o)
+        }
         val o = JSONObject().put("turns", a)
-        run?.let { o.put("run", JSONObject().put("max", it.maxTokens).put("temp", it.temperature.toDouble()).put("penalty", it.repeatPenalty.toDouble()).put("seed", it.seed.toString())) }
+        run?.let { o.put("run", JSONObject().put("max", it.maxTokens).put("temp", it.temperature.toDouble()).put("penalty", it.repeatPenalty.toDouble()).put("seed", it.seed.toString()).put("schema", it.schema)) }
         try {
             dir.mkdirs()
             val tmp = File(dir, "chat.json.new")
@@ -158,10 +189,14 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
         return try {
             val o = JSONObject(file.readText())
             o.optJSONObject("run")?.let {
-                run = Run(it.getInt("max"), it.getDouble("temp").toFloat(), it.getDouble("penalty").toFloat(), it.getString("seed").toLong())
+                run = Run(it.getInt("max"), it.getDouble("temp").toFloat(), it.getDouble("penalty").toFloat(), it.getString("seed").toLong(), if (it.has("schema")) it.getString("schema") else null)
             }
             val a = o.getJSONArray("turns")
-            List(a.length()) { i -> a.getJSONObject(i).let { Turn(it.getString("q"), it.getString("a"), Turn.State.valueOf(it.getString("state"))) } }
+            List(a.length()) { i ->
+                val t = a.getJSONObject(i)
+                val p = t.optJSONArray("passages")
+                Turn(t.getString("q"), t.getString("a"), Turn.State.valueOf(t.getString("state")), List(p?.length() ?: 0) { p!!.getString(it) })
+            }
         } catch (e: JSONException) {
             unreadable()
         } catch (e: IllegalArgumentException) {

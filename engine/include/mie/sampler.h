@@ -19,7 +19,18 @@ struct Sampling {
   uint64_t seed = 0;
 };
 
+// Which tokens an answer may go on with (json_schema.h).
+class TokenConstraint {
+ public:
+  virtual ~TokenConstraint() = default;
+  virtual void reset() = 0;           // to the start of an answer
+  virtual void took(int32_t id) = 0;  // the answer goes on with this token
+  virtual bool allowed(int32_t id) const = 0;
+};
+
 // logits: n values. recent: the last n_recent tokens of the answer. position: of the token to choose, in the whole text.
-int32_t sample(const float* logits, int64_t n, const Sampling& s, const int32_t* recent, int64_t n_recent, uint64_t position);
+// only: choose among the allowed ones of the top_k; if there is none, the most likely allowed token of all.
+int32_t sample(const float* logits, int64_t n, const Sampling& s, const int32_t* recent, int64_t n_recent, uint64_t position,
+               const TokenConstraint* only = nullptr);
 
 }  // namespace mie

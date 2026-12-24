@@ -8,7 +8,7 @@ Not published yet: build it from this repository. The package is called `dev.mie
 ## Add it
 
 ```bash
-TASKS=:mie:assembleRelease tools/build_app.sh     # android/mie/build/outputs/aar/mie-release.aar (0.4 MB)
+TASKS=:mie:assembleRelease tools/build_app.sh     # android/mie/build/outputs/aar/mie-release.aar (0.5 MB)
 ```
 
 Copy the file to `app/libs/` and add:
@@ -49,9 +49,58 @@ if (chat.unfinished) chat.resume().collect { piece -> textView.append(piece) }  
 
 `android/sample` is a complete app of about 130 lines, part of them for the test script.
 
+## Get the model
+
+Put the address of a GGUF file and its checksum into the app; the library downloads, checks and converts it on the phone.
+
+```kotlin
+val model = ModelDownload(context, "https://huggingface.co/…/resolve/main/model-Q4_K_M.gguf", sha256 = "…")
+if (!model.ready) model.start().collect { progressBar.progress = it.percent }
+val mie = Mie.load(context, model.file)
+```
+
+- Interrupted by a lost connection, or because the app was closed or killed, it goes on where it stopped when `start()` is called again.
+- Add `<uses-permission android:name="android.permission.INTERNET" />` to your manifest. The library does not ask for it itself.
+- The size on the phone is the file's; while converting, twice that. `model.delete()` removes it.
+- It runs as long as your app does. On mobile data, ask the user first: these files have hundreds of megabytes.
+- Models that work: Llama 3.2, Qwen 2.5 and Gemma 3 as `Q4_K_M`, `Q4_0` or `Q8_0`. Mind the licence of the one you ship.
+
+## Answers as JSON
+
+```kotlin
+val schema = """{"type": "object", "properties": {
+    "name": {"type": "string"}, "city": {"type": ["string", "null"]}, "age": {"type": ["integer", "null"]}
+  }, "required": ["name", "city", "age"]}"""
+chat.send("Extract the person as JSON with name, city and age: $text", jsonSchema = schema).collect { … }
+val turn = chat.turns.value.last()
+if (turn.state == Turn.State.Complete) use(JSONObject(turn.answer))
+```
+
+The model can only write what fits the schema, so a complete answer always parses. That is a promise about the form, not the content: a small
+model may still fill in a wrong value, so allow `null` where something can be missing, and say in the question what you want. An answer that
+reaches `maxTokens` is cut off (`Stopped`).
+
+Schemas may contain `type`, `properties`, `required`, `items`, `minItems`, `maxItems`, `minLength`, `maxLength`, `enum`, `const`, `anyOf`,
+`oneOf` (treated as `anyOf`) and `$ref` within the schema. Anything else that would restrict the answer (`minimum`, `pattern`, …) is an error, not ignored;
+`format` is ignored. Properties come in the order of the schema, and no others.
+
+## Questions about a document
+
+```kotlin
+val contract = Document(text)      // any length; keep it while questions are asked
+chat.send("When is the rent due?", document = contract).collect { … }
+chat.turns.value.last().passages   // where the answer comes from
+```
+
+The library finds the passages that share the most telling words with the question and gives the model those. No second model is needed,
+but a question in other words than the text's ("cost" for "price") can miss. Getting text out of a PDF is up to the app.
+Answers can be wrong: in our test Llama 3.2 1B got 18 of 20 questions about two short texts right, and made something up for 2 of 6 that the
+text does not answer. Show the passages next to the answer.
+
 ## Good to know
 
-- **The model file** is not part of the library. `mie_pack` converts a GGUF file once into the layout the engine reads fastest.
+- **The model file** can also be your own: `Mie.load` takes any path. `mie_pack` converts a GGUF file on a computer the way `ModelDownload` does
+  on the phone.
 - **What the model sees**: the chat so far, up to `MieOptions.contextTokens` (2048). The oldest turns drop out of its view first; they stay in
   `chat.turns`.
 - **Asking something else** instead of continuing a cut-off answer keeps that answer as far as it was saved (at most about 32 tokens are

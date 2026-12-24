@@ -7,6 +7,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@
 #include "mie/model.h"
 #include "mie/zero_buffer.h"
 #include "mie/gguf.h"
+#include "mie/json_schema.h"
 #include "mie/kernels_fast.h"
 #include "mie/kernels_ref.h"
 #include "mie/lookup.h"
@@ -1553,6 +1555,192 @@ static void test_session_file(const std::string& dir) {
   CHECK(biggest < (6 << 20) && f.written_bytes() > biggest);
 }
 
+// Answers in a JSON form. What fits is checked against lists of texts, and for random texts by reading them back.
+static bool fits(GrammarState* st, const std::string& text) {
+  st->reset();
+  return st->advance(text) && st->complete();
+}
+
+static void test_json_schema(const std::string& dir) {
+  std::string err;
+  auto grammar = [&](const char* schema) {
+    err.clear();
+    auto g = Grammar::from_json_schema(schema, &err);
+    if (!g) std::fprintf(stderr, "%s: %s\n", schema, err.c_str());
+    CHECK(g != nullptr);
+    return g;
+  };
+  struct Case {
+    const char* schema;
+    std::vector<std::string> yes, no;
+  };
+  const std::vector<Case> cases = {
+      {R"({"type": "integer"})", {"0", "-7", "120"}, {"", "-", "01", "1.5", "+1", " 1", "1 ", "a"}},
+      {R"({"type": "number"})", {"0.5", "-12e3", "1E-07", "3"}, {".5", "1.", "1e", "1e+", "--1"}},
+      {R"({"type": ["boolean", "null"]})", {"true", "false", "null"}, {"tru", "nul", "truefalse", "\"true\""}},
+      {R"({"type": "string"})", {"\"\"", "\"a b\"", "\"\\n\\\"\"", "\"\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80\""},
+       {"\"", "\"a\"b", "\"\n\"", "\"\\x\"", "\"\xC3\"", "\"\xC0\x80\"", "\"\xED\xA0\x80\"", "\"\xF4\x90\x80\x80\"", "\"\x80\""}},
+      {R"({"type": "string", "minLength": 2, "maxLength": 3})", {"\"ab\"", "\"\xE2\x82\xAC\\n\xC3\xA9\""}, {"\"a\"", "\"abcd\""}},
+      {R"({"enum": ["red", "re", 5, null, {"a": [1, "x"]}]})", {"\"red\"", "\"re\"", "5", "null", "{\"a\": [1, \"x\"]}"}, {"\"r\"", "red", "55"}},
+      {R"({"const": "a\u00e9\ud83d\ude00\"\n"})", {"\"a\xC3\xA9\xF0\x9F\x98\x80\\\"\\n\""}, {"\"a\""}},
+      {R"({"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 3})", {"[1]", "[1, 2]", "[1,2, 3]"}, {"[]", "[1, 2, 3, 4]", "[1,]", "[,1]", "[1 ,2]"}},
+      {R"({"type": "array", "items": {"type": "integer"}, "maxItems": 0})", {"[]"}, {"[1]"}},
+      {R"({"type": "array", "items": {"type": "boolean"}})", {"[]", "[true]", "[true, false, true, true, false]"}, {"[1]", "[true true]"}},
+      {R"({"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "string"}, "c": {"type": "null"}}, "required": ["b"]})",
+       {"{\"b\": \"\"}", "{\"a\": 1, \"b\":\"x\"}", "{\"a\": 1, \"b\": \"x\", \"c\": null}", "{\"b\": \"x\", \"c\": null}"},
+       {"{}", "{\"a\": 1}", "{\"b\": \"\", \"a\": 1}", "{\"b\": \"\",}", "{, \"b\": \"\"}", "{\"b\": \"\", \"d\": 1}", "{\"b\": \"\"", "{\"b\": \"\"}}"}},
+      {R"({"properties": {"a": {"const": 1}, "b": {"const": 2}, "c": {"const": 3}}})",
+       {"{}", "{\"a\": 1}", "{\"b\": 2}", "{\"c\": 3}", "{\"a\": 1, \"c\": 3}", "{\"b\": 2, \"c\": 3}", "{\"a\": 1, \"b\": 2, \"c\": 3}"},
+       {"{\"c\": 3, \"a\": 1}", "{\"a\": 1, \"a\": 1}", "{\"a\": 1 \"b\": 2}"}},
+      {R"({"type": "object", "properties": {}, "additionalProperties": false})", {"{}"}, {"{\"a\": 1}"}},
+      // A name with a slash is not a way into another object.
+      {R"({"properties": {"a/b": {"type": "integer"}, "a": {"properties": {"b": {"type": "string"}}, "required": ["b"]}}, "required": ["a/b", "a"]})",
+       {"{\"a/b\": 1, \"a\": {\"b\": \"x\"}}"}, {"{\"a/b\": 1, \"a\": {\"b\": 1}}", "{\"a/b\": \"x\", \"a\": {\"b\": \"x\"}}"}},
+      {R"({"anyOf": [{"type": "integer"}, {"properties": {"n": {"$ref": "#"}}, "required": ["n"]}]})", {"1", "{\"n\": 1}", "{\"n\": {\"n\": {\"n\": 5}}}"}, {"{\"n\": {\"n\": 5}", "{\"n\": 5}}"}},
+      {R"({"$ref": "#/$defs/list", "$defs": {"list": {"type": "array", "items": {"$ref": "#/$defs/list"}}}})", {"[]", "[[], [[]]]"}, {"[1]", "[[]"}},
+      {"{}", {"1", "\"a\"", "[1, \"b\", {\"c\": [null]}]", "{\"x\": {}, \"y\": true}"}, {"[1", "{\"x\"}", "{x: 1}", "nul"}},
+      {R"({"type": "object"})", {"{}", "{\"any\": [1]}"}, {"1", "[]"}},
+      {"true", {"0"}, {""}},
+  };
+  for (const Case& c : cases) {
+    const auto g = grammar(c.schema);
+    if (!g) continue;
+    GrammarState st(g);
+    for (const std::string& t : c.yes) {
+      if (!fits(&st, t)) std::fprintf(stderr, "%s should take %s\n", c.schema, t.c_str());
+      CHECK(fits(&st, t));
+      // In any pieces, and asking changes nothing.
+      for (size_t cut = 0; cut <= t.size(); ++cut) {
+        st.reset();
+        CHECK(st.accepts(t) && !st.accepts(t + "\x01") && st.advance(t.substr(0, cut)) && st.accepts(t.substr(cut)) && st.advance(t.substr(cut)) && st.complete());
+      }
+    }
+    for (const std::string& t : c.no) {
+      if (fits(&st, t)) std::fprintf(stderr, "%s should not take %s\n", c.schema, t.c_str());
+      CHECK(!fits(&st, t));
+    }
+  }
+  // What it cannot do is an error, not something silently left out.
+  for (const char* bad : {"", "{", "{\"type\": \"integer\"} x", "[]", "false", R"({"type": "integer", "minimum": 3})", R"({"type": "text"})", R"({"type": "string", "pattern": "a+"})",
+                          R"({"properties": {"a": {}}, "required": ["b"]})", R"({"$ref": "#/$defs/none"})", R"({"$ref": "other.json"})", R"({"$ref": "#"})",
+                          R"({"anyOf": [{"type": "null"}, {"$ref": "#"}]})", R"({"type": "string", "minLength": 3, "maxLength": 2})", R"({"type": "string", "maxLength": -1})",
+                          R"({"type": "object", "additionalProperties": true})", R"({"anyOf": [{"type": "null"}], "type": "string"})", R"({"minLength": 2})", R"({"enum": []})",
+                          R"({"type": "array", "items": {"type": "array", "items": {"type": "string", "minLength": 10000}, "minItems": 10000}, "minItems": 10000, "maxItems": 01})"}) {
+    err.clear();
+    CHECK(Grammar::from_json_schema(bad, &err) == nullptr && !err.empty());
+  }
+
+  // Random texts: go on with any byte that is allowed. Whatever ends is JSON.
+  std::mt19937 rng(5);
+  int ended = 0;
+  for (const Case& c : cases) {
+    const auto g = grammar(c.schema);
+    if (!g) continue;
+    GrammarState st(g);
+    for (int rep = 0; rep < 30; ++rep) {
+      st.reset();
+      std::string t;
+      while (t.size() < 300 && st.can_go_on() && !(st.complete() && rng() % 4 == 0)) {
+        std::vector<char> can;
+        for (int b = 0; b < 256; ++b)
+          if (st.accepts(std::string(1, static_cast<char>(b)))) can.push_back(static_cast<char>(b));
+        CHECK(!can.empty());
+        // Mostly the end of a string or list, or the texts would hardly ever end.
+        char b = can[rng() % can.size()];
+        for (char e : {'"', ']', '}'})
+          if (rng() % 3 == 0 && std::find(can.begin(), can.end(), e) != can.end()) b = e;
+        t.push_back(b);
+        CHECK(st.advance(std::string(1, b)));
+      }
+      if (!st.complete()) continue;
+      ++ended;
+      CHECK(Grammar::from_json_schema("{\"const\": " + t + "}", &err) != nullptr);
+    }
+  }
+  CHECK(ended > 300);
+
+  // On a model: with and without guessing ahead, stopped and gone on at any token, always the same text, and it fits.
+  GGUFFile gg;
+  Model m;
+  CHECK(write_file(dir + "/json.gguf", make_tiny_model("llama", 2, 0)) && gg.load(dir + "/json.gguf", &err) && m.load(gg, &err));
+  const auto g = grammar(R"({"properties": {"ab": {"type": "integer"}, "c": {"type": "array", "items": {"enum": ["a", "ab", "b"]}, "maxItems": 4}, "d": {"type": "boolean"}}, "required": ["ab", "d"]})");
+  const std::vector<std::string> words = {"{", "}", "[", "]", "\"", ":", ",", " ", "a", "b", "c", "d", "ab", "\"ab\"", "\"a\"", "\": ", ", \"", "\", \"", "1", "2", "0", "12", "-", "t", "r", "u", "e", "true", "f", "l", "s", "false", "\"}", "x", "\n"};
+  auto text = [&](int32_t id) { return id < static_cast<int32_t>(words.size()) ? words[static_cast<size_t>(id)] : std::string(); };
+  auto is_end = [](int32_t id) { return id == 63; };
+  std::vector<int32_t> prompt;
+  for (int i = 0; i < 40; ++i) prompt.push_back(i % 10);
+  int finished = 0;
+  for (uint64_t seed = 0; seed < 24; ++seed) {
+    Sampling o;
+    o.temperature = seed % 4 == 0 ? 0.0f : 1.5f;
+    o.top_k = seed % 3 == 0 ? 0 : 6;
+    o.repeat_penalty = seed % 2 ? 1.2f : 1.0f;
+    o.seed = seed;
+    JsonConstraint only(g, text, is_end);
+    std::vector<int32_t> first;
+    for (int way = 0; way < 4; ++way) {  // plain, guessing, stopped and gone on, killed and restored
+      Session ses;
+      CHECK(ses.init(m, 400, &err));
+      const std::string path = dir + "/json.kv";
+      std::remove(path.c_str());
+      SessionFile file;
+      if (way == 3) CHECK(file.open(path, ses, &err));
+      auto run = std::make_unique<ResumableGenerator>(ses, &file, 4);
+      auto set = [&](ResumableGenerator* r) {
+        r->generator().enabled = way > 0;
+        r->generator().sampling = o;
+        r->generator().only = &only;
+      };
+      set(run.get());
+      CHECK(run->start(prompt, &err));
+      std::vector<int32_t> out;
+      Session again;
+      SessionFile file2;
+      for (int steps = 0;; ++steps) {
+        out = run->written();
+        const auto end = std::find_if(out.begin(), out.end(), is_end);
+        if (end != out.end()) {
+          out.erase(end, out.end());
+          break;
+        }
+        if (out.size() >= 90) {
+          out.resize(90);
+          break;
+        }
+        if (way == 2 && steps % 5 == 4) {
+          LookupGenerator& gen = run->generator();
+          std::vector<int32_t> all = prompt;
+          all.insert(all.end(), out.begin(), out.end());
+          CHECK(gen.begin(all, &err, static_cast<int64_t>(all.size()), static_cast<int64_t>(prompt.size())));
+        }
+        if (way == 3 && steps == 6) {  // as after a kill: another session from the file's last save
+          CHECK(again.init(m, 400, &err));
+          file.close();
+          CHECK(file2.open(path, again, &err));
+          run = std::make_unique<ResumableGenerator>(again, &file2, 4);
+          set(run.get());
+          CHECK(run->start(prompt, &err) && run->restored_written() > 0);
+          continue;
+        }
+        CHECK(run->step(&err));
+      }
+      if (way == 0) {
+        first = out;
+        std::string t;
+        for (int32_t id : out) t += text(id);
+        GrammarState st(g);
+        CHECK(st.advance(t));
+        if (out.size() < 90) {
+          CHECK(st.complete());
+          ++finished;
+        }
+      }
+      CHECK(out == first);
+    }
+  }
+  CHECK(finished > 5);
+}
+
 // Chat memory. A toy tokenizer for the 64-token model: letters are tokens, 60 / 61 / 62 are the turn markers < = >, and
 // tokens 30..55 are pairs "a?" that encode() never produces, as a real model may write a text in other tokens than its
 // tokenizer would.
@@ -1899,6 +2087,7 @@ int main(int argc, char** argv) {
       {"kv_window", [&] { test_kv_window(dir); }},
       {"lookup", [&] { test_lookup(dir); }},
       {"sampler", [&] { test_sampler(dir); }},
+      {"json_schema", [&] { test_json_schema(dir); }},
       {"session_file", [&] { test_session_file(dir); test_old_local(dir); }},
       {"chat", [&] { test_chat(dir); }},
       {"memory_rule", [&] { test_memory_rule(dir); test_release_pages(dir); }},

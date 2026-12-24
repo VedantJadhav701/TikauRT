@@ -420,7 +420,7 @@ public class MainActivity extends Activity {
                         && chat == chat().getBoolean("fmt", true) && inChat == chat().getBoolean("chat", false)
                         && how.temp == chat().getFloat("temp", 0) && how.penalty == chat().getFloat("penalty", 1) && how.seed == chat().getLong("seed", 0);
                 markRunning(loadedName, user, n, chat, inChat, how);
-                double[] r = NativeEngine.generate(handle, talk, chat, n, resume, !inChat, how.temp, how.penalty, how.seed, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
+                double[] r = NativeEngine.generate(handle, talk, chat, n, resume, !inChat, how.temp, how.penalty, how.seed, null, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
                     String s = new String(utf8, StandardCharsets.UTF_8);
                     synchronized (live) {
                         live.append(s);

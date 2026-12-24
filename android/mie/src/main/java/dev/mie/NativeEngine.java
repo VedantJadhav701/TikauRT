@@ -14,7 +14,21 @@ public final class NativeEngine {
         boolean onText(byte[] utf8);
     }
 
+    /** Told how far a conversion is; returns false to stop it. */
+    public interface Progress {
+        boolean onProgress(long done, long total);
+    }
+
     private NativeEngine() {}
+
+    /** What is wrong with a JSON schema for {@link #generate}; "" if it can be used. */
+    public static native String schemaError(String schema);
+
+    /**
+     * Converts a GGUF file into the layout the engine reads fastest, and checks the result. Returns false, and writes nothing,
+     * if it already has that layout. Throws RuntimeException if it fails or is stopped; the new file may then be incomplete.
+     */
+    public static native boolean pack(String from, String to, Progress progress);
 
     /**
      * Memory-maps the model and builds a session. cpus may be null (no pinning). adapt: let the engine's CPU
@@ -62,7 +76,8 @@ public final class NativeEngine {
 
     /**
      * Generation, saved to the state file as it goes. temperature 0: always the most likely token; above, a random choice
-     * among the likely ones that depends only on the seed (resume with the same values). repeatPenalty: 1 for none. chat: question, answer, question, ..., question. The model
+     * among the likely ones that depends only on the seed (resume with the same values). repeatPenalty: 1 for none. schema:
+     * null, or a JSON schema that the answer will fit. chat: question, answer, question, ..., question. The model
      * reads only what it does not hold yet; the oldest turns are left out when the chat is longer than its context.
      * format: use the model's chat format (ChatML, Llama 3 or Gemma, from its vocabulary); without it only the last
      * question counts. resume: go on with an interrupted run of the same chat (its text comes first). fresh: read everything
@@ -72,7 +87,7 @@ public final class NativeEngine {
      * memory_governor.h).
      */
     public static native double[] generate(long h, String[] chat, boolean format, int nNew, boolean resume, boolean fresh,
-                                    float temperature, float repeatPenalty, long seed, long thresholdKb, TextSink sink);
+                                    float temperature, float repeatPenalty, long seed, String schema, long thresholdKb, TextSink sink);
 
     /** What the memory governor did during the last generate, one line per change; "" if nothing. */
     public static native String memoryEvents(long h);

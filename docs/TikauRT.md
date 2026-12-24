@@ -28,6 +28,8 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 | **Twice as fast in the background as without our core control** | Writing 7.35 to 15.5 tok/s, prompts 26.7 to 51.0 | TikauRT with and without its CPU governor, Qwen 2.5 0.5B. Other engines not tested. [CPU governor](../bench/results/2026-12-16_cpu_governor.md) |
 | **Loses less accuracy to speed shortcuts than llama.cpp** | 0.16% against 1.31%, and 0.76% against 1.68% (perplexity above the exact calculation) | Qwen 2.5 1.5B in two formats, 5,100 tokens of one test text. [Quality](../bench/results/2026-12-15_quality_perplexity.md) |
 | **Writing speed holds for 20 minutes on battery** | 12.79 tok/s at the start, 12.78 at the end. Prompt speed fell 7% when the phone lowered its clock | Llama 3.2 1B, app on screen, one run. [Battery test](../bench/results/2026-12-23_app_battery_llama1b.md) |
+| **Follow-up questions are read in about half a second** | The fourth question of a chat was read in 0.4 s, against 2.7 s for reading the whole chat again (Llama 3.2 1B) | A short chat of four questions, engine from the command line. Other engines can keep a chat too; not compared. [Chat memory](../bench/results/2026-12-24_chat_memory.md) |
+| **Answers as JSON always have the asked form** | All 64 answers in two forms could be read. Writing: 11.8 tok/s, against 12.2 without a form (Llama 3.2 1B, not the same texts) | Three models; answers that reach their length limit are cut off. The form is certain, the content is not. [JSON](../bench/results/2026-12-24_json_download_documents.md) |
 
 ## Where others are ahead
 
@@ -125,6 +127,8 @@ Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [ap
 | Tokenizer | Splits text into the model's tokens. Matches Hugging Face on 20 of 20 tricky test strings | `tokenizer.cpp` |
 | Answer writer | Produces the answer, saves as it goes, continues after a kill | `resumable.cpp` |
 | Prompt lookup | Guesses phrases that already occurred and checks several tokens at once. Same text, 30 to 62% faster in three tasks that repeat their input | `lookup.cpp` |
+| Word choice | The most likely word, or a random one among the likely, which a kill does not change. Can be held to a JSON form | `sampler.cpp`, `json_schema.cpp` |
+| Chat | Puts a question behind the chat so far, so that only the new part is read; leaves out the oldest turns when it gets too long | `chat.cpp` |
 | Model layers, chat memory | The transformer itself and its KV cache, with a limit that can shrink while it runs | `model.cpp` |
 | Fast and exact kernels | The arithmetic. The fast ones give the same bits on phone and PC | `kernels_neon.cpp`, `kernels_fast.cpp`, `kernels_ref.cpp` |
 | Thread pool | Shares the work between cores. The number of threads never changes the text | `threadpool.cpp` |
@@ -132,6 +136,7 @@ Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [ap
 | Clock monitor | Reads the cores' real speed, because Android reported no heat while the phone slowed down | `clock_monitor.cpp` |
 | Memory governor | Frees memory in steps when the phone runs short | `memory_governor.cpp` |
 | Session file | The saved chat, with checksums against half-written saves | `session_file.cpp` |
+| Android library | What an app uses: chats, model download that goes on after interruptions, questions about a document. 0.5 MB | `android/mie` |
 
 ### How one token is made
 
@@ -155,14 +160,14 @@ Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [ap
 
 - **Checked against Hugging Face**, the usual reference: same text for SmolLM2 and Qwen 2.5 0.5B. For Llama 3.2 and Gemma 3 the check used their first layers, because the full reference did not fit in our PC's memory.
 - **Phone and PC give identical text**, token by token, for Llama 3.2 1B and Gemma 3 1B in the latest test.
-- **36,603 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.
+- **69,106 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.
 
 ## What is missing
 
 - **One phone.** Everything was measured on a Moto G54 with 12 GB of memory. A 4 GB phone, the kind TikauRT is meant for, has not been tested.
 - **The memory governor is unproven in real use.** On this phone Android always acted before it had to.
-- **No ready-made library yet.** Other developers cannot simply add TikauRT to an app. That is the next phase.
-- **Always the most likely word.** Random variation (sampling) and a chat history in the app are still to come.
+- **The library is not published yet,** and nobody outside has built an app with it.
+- **Small models make mistakes.** Models of this size give wrong answers, also about a document they were given.
 - **Background kills still happen.** An app cannot forbid Android to close it. TikauRT makes sure the answer goes on afterwards.
 
 ## How we measured

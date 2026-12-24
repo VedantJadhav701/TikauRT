@@ -12,6 +12,7 @@
 //                         every N new tokens (default 32); run again after a kill to go on from the last save)
 //                       --temp T [--top-k K] [--top-p P] [--repeat-penalty R] [--seed S] (generate, chat: random choice
 //                         instead of the most likely token; see sampler.h. The same seed gives the same text)
+//                       --json FILE (generate, chat: every answer is JSON that fits the schema in FILE; see json_schema.h)
 //                       --mem-rule [--mem-threshold MB] [--meminfo FILE] (generate: watch the phone's memory, see
 //                         memory_governor.h; --keep K applies; FILE replaces /proc/meminfo for tests)
 //   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
@@ -31,11 +32,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "mie/chat.h"
 #include "mie/gguf.h"
+#include "mie/json_schema.h"
 #include "mie/lookup.h"
 #include "mie/model.h"
 #include "mie/pack.h"
@@ -94,6 +97,7 @@ int main(int argc_in, char** argv_in) {
   int64_t chat_ctx = 2048;
   bool reread = false;
   mie::Sampling sampling;
+  std::string json_file;
   int save_every = 32;
   bool mem_rule = false;
   int64_t mem_threshold_mb = 0;
@@ -116,6 +120,7 @@ int main(int argc_in, char** argv_in) {
     else if (a == "--repeat-penalty" && i + 1 < argc_in) sampling.repeat_penalty = static_cast<float>(std::atof(argv_in[++i]));
     else if (a == "--seed" && i + 1 < argc_in) sampling.seed = std::strtoull(argv_in[++i], nullptr, 10);
     else if (a == "--ctx" && i + 1 < argc_in) chat_ctx = std::atoi(argv_in[++i]);
+    else if (a == "--json" && i + 1 < argc_in) json_file = argv_in[++i];
     else if (a == "--lookup") lookup = true;
     else if (a == "--mem-rule") mem_rule = true;
     else if (a == "--mem-threshold" && i + 1 < argc_in) mem_threshold_mb = std::atoi(argv_in[++i]);
@@ -307,8 +312,22 @@ int main(int argc_in, char** argv_in) {
     return 0;
   }
 
+  mie::Tokenizer tok;
+  std::unique_ptr<mie::JsonConstraint> only;
+  if (!json_file.empty() && (mode == "generate" || mode == "chat")) {
+    std::string schema;
+    FILE* f = std::fopen(json_file.c_str(), "rb");
+    for (int ch; f && (ch = std::fgetc(f)) != EOF;) schema.push_back(static_cast<char>(ch));
+    if (f) std::fclose(f);
+    const auto g = mie::Grammar::from_json_schema(schema, &err);
+    if (!g) {
+      std::fprintf(stderr, "%s: %s\n", json_file.c_str(), err.c_str());
+      return 1;
+    }
+    only = std::make_unique<mie::JsonConstraint>(g, [&tok](int32_t id) { return tok.decode_token(id); }, [&tok](int32_t id) { return tok.is_eog(id); });
+  }
+
   if (mode == "generate") {
-    mie::Tokenizer tok;
     if (!tok.load(gguf, &err)) {
       std::fprintf(stderr, "tokenizer: %s\n", err.c_str());
       return 1;
@@ -338,6 +357,7 @@ int main(int argc_in, char** argv_in) {
     mie::LookupGenerator& gen = run.generator();
     gen.enabled = lookup;
     gen.sampling = sampling;
+    gen.only = only.get();
     if (mem_rule) {
       mie::MemoryRule rule;
       rule.threshold_kb = mem_threshold_mb << 10;
@@ -398,7 +418,6 @@ int main(int argc_in, char** argv_in) {
   }
 
   if (mode == "chat") {
-    mie::Tokenizer tok;
     mie::ChatFormat fmt;
     if (!tok.load(gguf, &err) || !mie::detect_chat_format(tok, &fmt)) {
       std::fprintf(stderr, "tokenizer: %s\n", err.empty() ? "no known chat format" : err.c_str());
@@ -430,6 +449,7 @@ int main(int argc_in, char** argv_in) {
       mie::ResumableGenerator run(s, &file, save_every);
       run.generator().enabled = lookup;
       run.generator().sampling = sampling;
+      run.generator().only = only.get();
       const mie::ChatPrompt p = mie::make_chat_prompt(codec, fmt, turns, run.held(), chat_ctx - std::min(n_new, chat_ctx / 2));
       run.set_cut(p.cut_begin, p.cut_count);
       run.set_reuse(reread, true);

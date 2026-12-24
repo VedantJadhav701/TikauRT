@@ -12,6 +12,8 @@
 // packed tensor has exactly the size of the original and unpacks to identical rows.
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <string>
 
 #include "mie/tensor.h"
 
@@ -28,5 +30,17 @@ bool unpack_row(const Tensor& W, int64_t o, uint8_t* dst);
 
 // Dequantize row o of W to float, for packed and ordinary types alike.
 bool dequantize_tensor_row(const Tensor& W, int64_t o, float* dst);
+
+struct PackStats {
+  size_t tensors = 0, packed = 0;
+  uint64_t packed_bytes = 0;
+};
+
+// Rewrite the GGUF `from` as `to`, with every matrix that has a packed form in it, and check the result against the original.
+// Metadata is copied byte for byte (plus a "mie.packed" key); tensors keep their names, shapes and sizes. The result is
+// memory-mapped by the engine like any GGUF, so the faster layout costs no private memory. progress(done, total) returns false
+// to stop. After a failure `to` may be left incomplete.
+bool pack_file(const std::string& from, const std::string& to, std::string* err,
+               const std::function<bool(uint64_t, uint64_t)>& progress = nullptr, PackStats* stats = nullptr);
 
 }  // namespace mie

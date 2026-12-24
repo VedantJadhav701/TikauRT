@@ -16,7 +16,9 @@
 
 #include "mie/chat.h"
 #include "mie/gguf.h"
+#include "mie/json_schema.h"
 #include "mie/model.h"
+#include "mie/pack.h"
 #include "mie/resumable.h"
 #include "mie/session_file.h"
 #include "mie/tokenizer.h"
@@ -263,7 +265,8 @@ JNIEXPORT jbyteArray JNICALL Java_dev_mie_NativeEngine_unfinishedText(JNIEnv* en
 }
 
 // Generation, saved to the state file as it goes. temperature 0: always the most likely token; otherwise a random choice
-// that depends only on the seed (see sampler.h), so a resumed run needs the same three values. chat: question, answer, question, ..., question; the whole
+// that depends only on the seed (see sampler.h), so a resumed run needs the same three values. schema: null, or a JSON schema
+// that the answer will fit (see json_schema.h), the same one for a resumed run. chat: question, answer, question, ..., question; the whole
 // conversation, of which only what the session does not hold yet is evaluated (see chat.h). format: wrap it in the model's
 // chat format; otherwise only the last question is used, as it is. resume: if the state file holds an interrupted run of
 // this prompt, go on from its last save (its text is sent to the sink first). fresh: use nothing the session holds.
@@ -273,7 +276,7 @@ JNIEXPORT jbyteArray JNICALL Java_dev_mie_NativeEngine_unfinishedText(JNIEnv* en
 JNIEXPORT jdoubleArray JNICALL Java_dev_mie_NativeEngine_generate(JNIEnv* env, jclass, jlong jh, jobjectArray jchat,
                                                                   jboolean format, jint n_new, jboolean resume,
                                                                   jboolean fresh, jfloat temperature,
-                                                                  jfloat repeat_penalty, jlong seed,
+                                                                  jfloat repeat_penalty, jlong seed, jstring schema,
                                                                   jlong threshold_kb, jobject sink) {
   Handle* h = H(jh);
   h->stop = false;
@@ -300,6 +303,16 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_NativeEngine_generate(JNIEnv* env, j
   how.temperature = temperature;
   how.repeat_penalty = repeat_penalty;
   how.seed = static_cast<uint64_t>(seed);
+  std::unique_ptr<mie::JsonConstraint> only;
+  if (schema) {
+    const auto g = mie::Grammar::from_json_schema(to_std(env, schema), &err);
+    if (!g) {
+      throw_java(env, err);
+      return nullptr;
+    }
+    only = std::make_unique<mie::JsonConstraint>(g, [h](int32_t id) { return h->tok.decode_token(id); }, [h](int32_t id) { return h->tok.is_eog(id); });
+    run.generator().only = only.get();
+  }
   mie::MemoryRule rule;
   rule.threshold_kb = threshold_kb;
   run.watch_memory(rule, std::min<int64_t>(256, static_cast<int64_t>(prompt.size())));
@@ -349,6 +362,36 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_NativeEngine_generate(JNIEnv* env, j
   jdoubleArray out = env->NewDoubleArray(11);
   env->SetDoubleArrayRegion(out, 0, 11, r);
   return out;
+}
+
+// What is wrong with a JSON schema ("" if it can be used).
+JNIEXPORT jstring JNICALL Java_dev_mie_NativeEngine_schemaError(JNIEnv* env, jclass, jstring schema) {
+  std::string err;
+  if (mie::Grammar::from_json_schema(to_std(env, schema), &err)) err.clear();
+  for (char& c : err)
+    if (static_cast<unsigned char>(c) >= 0x80) c = '?';  // NewStringUTF wants modified UTF-8
+  return env->NewStringUTF(err.c_str());
+}
+
+// Convert a GGUF file into the layout the engine reads fastest (see pack.h). progress.onProgress(done, total) returns false to
+// stop. Returns whether it was converted: false if the file already has that layout.
+JNIEXPORT jboolean JNICALL Java_dev_mie_NativeEngine_pack(JNIEnv* env, jclass, jstring from, jstring to, jobject progress) {
+  jmethodID on_progress = env->GetMethodID(env->GetObjectClass(progress), "onProgress", "(JJ)Z");
+  const std::string in = to_std(env, from);
+  std::string err;
+  {
+    mie::GGUFFile g;
+    if (!g.load(in, &err)) {
+      throw_java(env, err);
+      return false;
+    }
+    if (g.find_kv("mie.packed")) return false;
+  }
+  const bool ok = mie::pack_file(in, to_std(env, to), &err, [&](uint64_t done, uint64_t total) {
+    return env->CallBooleanMethod(progress, on_progress, static_cast<jlong>(done), static_cast<jlong>(total)) && !env->ExceptionCheck();
+  });
+  if (!ok && !env->ExceptionCheck()) throw_java(env, err);
+  return ok;
 }
 
 // Throughput as mie_bench measures it: n_prompt random tokens in one batch, then n_gen tokens one at a time.

@@ -34,6 +34,7 @@ add_library(mie STATIC
   engine/src/kernels_ref.cpp
   engine/src/kernels_fast.cpp
   engine/src/pack.cpp
+  engine/src/pack_file.cpp
   engine/src/threadpool.cpp
   engine/src/cpu_governor.cpp
   engine/src/clock_monitor.cpp
@@ -42,6 +43,7 @@ add_library(mie STATIC
   engine/src/zero_buffer.cpp
   engine/src/lookup.cpp
   engine/src/sampler.cpp
+  engine/src/json_schema.cpp
   engine/src/session_file.cpp
   engine/src/resumable.cpp
   engine/src/chat.cpp

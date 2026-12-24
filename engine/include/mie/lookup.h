@@ -37,6 +37,7 @@ class LookupGenerator {
 
   bool enabled = true;  // false: one token at a time
   Sampling sampling;    // set before begin(); greedy by default
+  TokenConstraint* only = nullptr;  // set before begin(): what the answer may be made of; must outlive the generation
   int64_t n_drafted() const { return drafted_; }
   int64_t n_accepted() const { return accepted_; }
   int64_t n_evals() const { return evals_; }

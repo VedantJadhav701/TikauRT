@@ -25,7 +25,7 @@ int64_t lookup_draft(const std::vector<int32_t>& text, int min_n, int max_n, int
 
 // The token to follow text_.
 int32_t LookupGenerator::choose(const float* logits, int64_t n) const {
-  return sample(logits, n, sampling, text_.data() + n_prompt_, static_cast<int64_t>(text_.size()) - n_prompt_, text_.size());
+  return sample(logits, n, sampling, text_.data() + n_prompt_, static_cast<int64_t>(text_.size()) - n_prompt_, text_.size(), only);
 }
 
 bool LookupGenerator::begin(const std::vector<int32_t>& text, std::string* err, int64_t done, int64_t n_prompt) {
@@ -41,6 +41,10 @@ bool LookupGenerator::begin(const std::vector<int32_t>& text, std::string* err, 
   if (!s_.eval(text.data() + done, n - done, false, &logits_, err)) return false;
   text_ = text;
   n_prompt_ = n_prompt < 0 || n_prompt > n ? n : n_prompt;
+  if (only) {
+    only->reset();
+    for (size_t i = static_cast<size_t>(n_prompt_); i < text_.size(); ++i) only->took(text_[i]);
+  }
   next_ = choose(logits_.data(), static_cast<int64_t>(logits_.size()));
   want_ = kShort;
   miss_ = skip_ = 0;
@@ -54,6 +58,7 @@ bool LookupGenerator::step(std::vector<int32_t>* out, std::string* err) {
     return false;
   }
   text_.push_back(next_);
+  if (only) only->took(next_);
   int32_t batch[1 + kLong];
   batch[0] = next_;
   int64_t n_draft = 0;
@@ -71,6 +76,7 @@ bool LookupGenerator::step(std::vector<int32_t>* out, std::string* err) {
   while (ok < n_draft && batch[1 + ok] == choice) {
     ++ok;
     text_.push_back(choice);
+    if (only) only->took(choice);
     choice = choose(logits_.data() + ok * V, V);
   }
   if (ok < n_draft && !s_.rewind(n_draft - ok, err)) return false;
