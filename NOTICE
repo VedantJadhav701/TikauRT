@@ -1,0 +1,5 @@
+TikauRT
+Copyright 2026 The TikauRT authors
+
+This product contains parts that follow the work of others: the FP16 library, ggml, and data derived from the Unicode Character Database.
+Their notices and licences are in THIRD_PARTY_NOTICES.md.
