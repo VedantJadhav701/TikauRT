@@ -1,5 +1,6 @@
 #pragma once
-// ResumableGenerator: greedy generation that goes on after the app was killed.
+// ResumableGenerator: generation that goes on after the app was killed, greedy or sampled (generator().sampling; a run must
+// go on with the settings and the seed it was started with).
 //
 // Runs a LookupGenerator and keeps the session and the token ids so far in a SessionFile: during a long prompt, after
 // it, and every save_every written tokens. start() with the prompt of an interrupted run goes on from its last save;

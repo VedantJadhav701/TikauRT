@@ -41,6 +41,7 @@ add_library(mie STATIC
   engine/src/memory_governor.cpp
   engine/src/zero_buffer.cpp
   engine/src/lookup.cpp
+  engine/src/sampler.cpp
   engine/src/session_file.cpp
   engine/src/resumable.cpp
   engine/src/chat.cpp

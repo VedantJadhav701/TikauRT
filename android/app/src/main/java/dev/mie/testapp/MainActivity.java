@@ -58,7 +58,9 @@ import java.util.concurrent.atomic.AtomicLong;
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --ei threads 2 \
  *       --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128 [--ez background false] [--ez adapt false] [--ez kv16 false]
  *   adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate --es prompt "Hi" [--ez keep true] [--ez chat true]
- * A question from adb is answered on its own unless chat is true; one typed on screen always belongs to the chat.
+ *       [--ef temp 0.6 --ef penalty 1.1 --el seed 1]
+ * A question from adb is answered on its own unless chat is true, and always with the most likely words unless temp is given;
+ * one typed on screen always belongs to the chat.
  * Results: sustained_*.csv, exit_log.csv and app_log.txt in the files directory.
  */
 public class MainActivity extends Activity {
@@ -79,11 +81,12 @@ public class MainActivity extends Activity {
     // Settings. Changes on screen are kept (settings()); values from an adb intent hold until the app is closed.
     private static final int THREADS = 2, LONGEST = 256;  // of an intent
     private static final int LONGEST_ON_SCREEN = 512;
+    private static final float TEMPERATURE = 0.6f, PENALTY = 1;  // of "Varied wording"; with top-p 0.9 what Meta gives for Llama 3.2
     private static final String DEFAULT_PROMPT = "What is the capital of France?";
     private String model;  // selected file name, null if there is none
     private List<String> modelNames = Collections.emptyList();
     private int threads = THREADS, maxNew = LONGEST_ON_SCREEN, minutes = 20, delay = 0, ppTokens = 128, tgTokens = 128;
-    private boolean chatFormat = true, background = true, adapt = true, kv16 = true;
+    private boolean varied = true, chatFormat = true, background = true, adapt = true, kv16 = true;
     private String loadedKey = "";  // model and settings of the handle
 
     private Transcript transcript;
@@ -119,6 +122,7 @@ public class MainActivity extends Activity {
         threads = p.getInt("threads", THREADS);
         maxNew = p.getInt("n", LONGEST_ON_SCREEN);
         chatFormat = p.getBoolean("fmt", true);
+        varied = p.getBoolean("varied", true);
         adapt = p.getBoolean("adapt", true);
         kv16 = p.getBoolean("kv16", true);
         model = p.getString("model", null);
@@ -178,9 +182,29 @@ public class MainActivity extends Activity {
         return getSharedPreferences("chat", MODE_PRIVATE);
     }
 
-    private void markRunning(String model, String user, int n, boolean chatFmt, boolean inChat) {
+    /** How to choose the words; a continued answer needs the values it was started with. */
+    private static final class Choice {
+        final float temp, penalty;
+        final long seed;
+
+        Choice(float temp, float penalty, long seed) {
+            this.temp = temp;
+            this.penalty = penalty;
+            this.seed = seed;
+        }
+    }
+
+    private Choice onScreen() {
+        return varied ? new Choice(TEMPERATURE, PENALTY, new java.util.Random().nextLong()) : new Choice(0, 1, 0);
+    }
+
+    private Choice interruptedChoice() {
+        return new Choice(chat().getFloat("temp", 0), chat().getFloat("penalty", 1), chat().getLong("seed", 0));
+    }
+
+    private void markRunning(String model, String user, int n, boolean chatFmt, boolean inChat, Choice c) {
         chat().edit().putString("model", model).putString("prompt", user).putInt("n", n).putBoolean("fmt", chatFmt)
-                .putBoolean("chat", inChat).commit();
+                .putBoolean("chat", inChat).putFloat("temp", c.temp).putFloat("penalty", c.penalty).putLong("seed", c.seed).commit();
     }
 
     private void markEnded() {
@@ -214,7 +238,7 @@ public class MainActivity extends Activity {
         model = m;
         maxNew = chat().getInt("n", LONGEST);
         chatFormat = chat().getBoolean("fmt", true);
-        ask(chat().getString("prompt", ""), chat().getBoolean("chat", false));
+        ask(chat().getString("prompt", ""), chat().getBoolean("chat", false), interruptedChoice());
     }
 
     @Override
@@ -259,6 +283,7 @@ public class MainActivity extends Activity {
         chatFormat = true;
         final String user = x.getString("prompt", DEFAULT_PROMPT);
         final boolean inChat = x.getBoolean("chat", false);
+        final Choice how = new Choice(x.getFloat("temp", 0), x.getFloat("penalty", 1), x.getLong("seed", 0));
         String action = x.getString("action", "");
         appLog("intent: model=" + name + " action=" + action);
         refreshModels();  // the model may have been pushed after launch
@@ -268,7 +293,7 @@ public class MainActivity extends Activity {
         if (action.equals("generate")) begin(user);
         Runnable act = () -> {
             if (action.equals("sustained")) startSustained();
-            else if (action.equals("generate")) startGenerate(user, inChat);
+            else if (action.equals("generate")) startGenerate(user, inChat, how);
         };
         // --ez keep true: the next question in the same process, without loading the model again.
         if (x.getBoolean("keep", false) && handle != 0 && name.equals(loadedName)) act.run();
@@ -278,10 +303,10 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------------------------------------ actions
 
     /** Answers a question typed on screen; loads the model first if needed. */
-    private void ask(String user, boolean inChat) {
+    private void ask(String user, boolean inChat, Choice how) {
         if (mode != Mode.IDLE || !haveModel()) return;
         begin(user);
-        withModel(() -> startGenerate(user, inChat));
+        withModel(() -> startGenerate(user, inChat, how));
     }
 
     /** The answered questions before the one being answered, oldest first, then this one: q, a, q, a, ..., q. */
@@ -374,7 +399,7 @@ public class MainActivity extends Activity {
         showMessages();
     }
 
-    private void startGenerate(String user, boolean inChat) {
+    private void startGenerate(String user, boolean inChat, Choice how) {
         if (mode != Mode.IDLE || handle == 0) return;
         if (running == null) begin(user);
         final Transcript.Entry e = running;
@@ -390,9 +415,10 @@ public class MainActivity extends Activity {
                 ExitLog.setState(this, "generating with " + loadedName);
                 List<Integer> ends = new ArrayList<>();  // length of the text after each piece (about one token)
                 boolean resume = loadedName.equals(chat().getString("model", null)) && user.equals(chat().getString("prompt", null))
-                        && chat == chat().getBoolean("fmt", true) && inChat == chat().getBoolean("chat", false);
-                markRunning(loadedName, user, n, chat, inChat);
-                double[] r = Engine.generate(handle, talk, chat, n, resume, !inChat, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
+                        && chat == chat().getBoolean("fmt", true) && inChat == chat().getBoolean("chat", false)
+                        && how.temp == chat().getFloat("temp", 0) && how.penalty == chat().getFloat("penalty", 1) && how.seed == chat().getLong("seed", 0);
+                markRunning(loadedName, user, n, chat, inChat, how);
+                double[] r = Engine.generate(handle, talk, chat, n, resume, !inChat, how.temp, how.penalty, how.seed, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
                     String s = new String(utf8, StandardCharsets.UTF_8);
                     synchronized (live) {
                         live.append(s);
@@ -821,7 +847,7 @@ public class MainActivity extends Activity {
         input.setText("");
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(input.getWindowToken(), 0);
         input.clearFocus();
-        ask(q, true);
+        ask(q, true, onScreen());
     }
 
     private void clearChat() {
@@ -939,7 +965,7 @@ public class MainActivity extends Activity {
             t.setMinHeight(u.dp(52));
             t.setPadding(0, u.dp(8), 0, u.dp(8));
             t.setBackground(u.touch(null, 8, u.accent));
-            t.setOnClickListener(v -> ask(s, true));
+            t.setOnClickListener(v -> ask(s, true, onScreen()));
             messages.addView(t, u.wide(0, 0));
         }
     }
@@ -1006,6 +1032,7 @@ public class MainActivity extends Activity {
         c.addView(u.heading("Answers"), u.wide(24, 0));
         c.addView(u.stepper("Longest answer", "In tokens; 100 tokens are about 75 words", maxNew, new int[] {64, 128, 256, 512, 1024}, "",
                 v -> keep("n", maxNew = v)));
+        c.addView(u.toggle("Varied wording", "Off: the same question always gets the same answer", varied, v -> keep("varied", varied = v)));
         c.addView(u.toggle("Chat format", "Wrap the question the way the model was trained on", chatFormat, v -> keep("fmt", chatFormat = v)));
 
         c.addView(u.heading("Engine"), u.wide(28, 2));

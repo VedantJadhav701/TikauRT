@@ -1256,6 +1256,99 @@ static void test_lookup(const std::string& dir) {
   CHECK(accepted > 0 && accepted < drafted);  // both outcomes were exercised
 }
 
+static void test_sampler(const std::string& dir) {
+  const std::vector<float> l = {1.0f, 3.0f, -1.0f, 2.0f, 3.0f, 0.0f};
+  const auto V = static_cast<int64_t>(l.size());
+  Sampling s;
+  CHECK(sample(l.data(), V, s, nullptr, 0, 7) == 1);  // greedy, lowest id of a tie
+  s.repeat_penalty = 2.0f;
+  const int32_t said[] = {4, 1, 1, 4};
+  CHECK(sample(l.data(), V, s, said, 4, 7) == 3 && sample(l.data(), V, s, said, 1, 7) == 1);
+  s.repeat_last = 1;
+  CHECK(sample(l.data(), V, s, said, 4, 7) == 1);  // only the last one (4) counts
+  const std::vector<float> neg = {-1.0f, -1.5f};
+  const int32_t zero = 0;
+  CHECK(sample(neg.data(), 2, s, &zero, 1, 0) == 1);  // a negative logit gets lower, not higher
+  // How often each token comes: exp(l / T) over what top-k and top-p leave.
+  auto shares = [&](const Sampling& o, const int32_t* recent, int64_t n_recent) {
+    std::vector<double> c(l.size());
+    const int N = 40000;
+    for (int i = 0; i < N; ++i) c[static_cast<size_t>(sample(l.data(), V, o, recent, n_recent, static_cast<uint64_t>(i)))] += 1.0 / N;
+    return c;
+  };
+  auto want = [&](const std::vector<double>& got, std::vector<double> w) {
+    double sum = 0, worst = 0;
+    for (double x : w) sum += x;
+    for (size_t i = 0; i < w.size(); ++i) worst = std::max(worst, std::fabs(got[i] - w[i] / sum));
+    return worst < 0.012;  // about five standard deviations
+  };
+  Sampling t;
+  t.temperature = 0.8f;
+  t.top_k = 0;
+  t.top_p = 1.0f;
+  t.seed = 42;
+  std::vector<double> e;
+  for (float x : l) e.push_back(std::exp(x / 0.8));
+  CHECK(want(shares(t, nullptr, 0), e));
+  t.top_k = 3;
+  CHECK(want(shares(t, nullptr, 0), {0, e[1], 0, e[3], e[4], 0}));
+  t.top_p = 0.8f;  // the two best have 0.87 together, one alone 0.44
+  CHECK(want(shares(t, nullptr, 0), {0, e[1], 0, 0, e[4], 0}));
+  t.top_p = 0.1f;
+  CHECK(want(shares(t, nullptr, 0), {0, 1, 0, 0, 0, 0}));
+  t.top_p = 1.0f;
+  t.top_k = 2;
+  t.repeat_penalty = 3.0f;  // 1 and 4 go from 3 to 1, so 3 is the best and 0 (1.0, lowest id) the second
+  CHECK(want(shares(t, said, 4), {std::exp(1 / 0.8), 0, 0, e[3], 0, 0}));
+  // Another seed, another sequence; the same seed, the same.
+  Sampling t2 = t;
+  t2.seed = 43;
+  int differ = 0;
+  for (uint64_t i = 0; i < 200; ++i) {
+    differ += sample(l.data(), V, t, nullptr, 0, i) != sample(l.data(), V, t2, nullptr, 0, i);
+    CHECK(sample(l.data(), V, t, nullptr, 0, i) == sample(l.data(), V, t, nullptr, 0, i));
+  }
+  CHECK(differ > 50);
+
+  // On a model: guessing ahead changes nothing, and neither does stopping and going on.
+  std::string err;
+  GGUFFile g;
+  Model m;
+  CHECK(write_file(dir + "/sample.gguf", make_tiny_model("llama", 2, 0)) && g.load(dir + "/sample.gguf", &err) && m.load(g, &err));
+  std::vector<int32_t> prompt;
+  for (int i = 0; i < 60; ++i) prompt.push_back(i % 12);
+  int64_t accepted = 0;
+  for (uint64_t seed = 0; seed < 6; ++seed) {
+    Sampling o;
+    o.temperature = 0.3f;
+    o.top_k = 8;
+    o.repeat_penalty = seed % 2 ? 1.1f : 1.0f;
+    o.seed = seed;
+    std::vector<int32_t> plain, looked;
+    for (bool lookup : {false, true}) {
+      Session ses;
+      LookupGenerator gen(ses);
+      gen.enabled = lookup;
+      gen.sampling = o;
+      std::vector<int32_t>& out = lookup ? looked : plain;
+      CHECK(ses.init(m, 400, &err) && gen.begin(prompt, &err));
+      while (out.size() < 150) CHECK(gen.step(&out, &err));
+      out.resize(150);
+      accepted += gen.n_accepted();
+    }
+    CHECK(plain == looked);
+    Session ses;
+    LookupGenerator gen(ses);
+    gen.sampling = o;
+    std::vector<int32_t> text = prompt, rest;
+    text.insert(text.end(), plain.begin(), plain.begin() + 70);
+    CHECK(ses.init(m, 400, &err) && gen.begin(text, &err, 0, static_cast<int64_t>(prompt.size())));
+    while (rest.size() < 80) CHECK(gen.step(&rest, &err));
+    CHECK(std::equal(plain.begin() + 70, plain.end(), rest.begin()));
+  }
+  CHECK(accepted > 0);
+}
+
 static std::vector<uint8_t> read_file(const std::string& path) {
   std::vector<uint8_t> d;
   if (FILE* f = std::fopen(path.c_str(), "rb")) {
@@ -1546,6 +1639,14 @@ static void test_chat(const std::string& dir) {
       questions.push_back(q);
     }
     for (int64_t ctx : {1000, 330}) {
+      // Every other question is answered by sampling, with its own seed.
+      auto pick = [](size_t t) {
+        Sampling o;
+        o.temperature = t % 2 ? 0.7f : 0.0f;
+        o.repeat_penalty = t % 4 == 1 ? 1.1f : 1.0f;
+        o.seed = t;
+        return o;
+      };
       // Returns the tokens written for every question. life: evals until the next kill (0: never).
       auto chat = [&](bool kill, bool check_fresh) {
         std::vector<std::vector<int32_t>> all;
@@ -1567,6 +1668,7 @@ static void test_chat(const std::string& dir) {
           for (bool done = false; !done;) {
             int life = kill && rng.next() > -0.4f ? static_cast<int>((rng.next() + 1.0f) * 14) : 1 << 30;
             ResumableGenerator r(*s, f.get(), 4);
+            r.generator().sampling = pick(t);
             const ChatPrompt p = make_chat_prompt(c, fmt, turns, r.held(), ctx - 80);
             CHECK(static_cast<int64_t>(p.ids.size()) <= ctx - 80);
             r.set_cut(p.cut_begin, p.cut_count);
@@ -1591,6 +1693,7 @@ static void test_chat(const std::string& dir) {
               Session x;
               CHECK(x.init(m, ctx, &err, o));
               ResumableGenerator ref(x, nullptr);
+              ref.generator().sampling = pick(t);
               CHECK(ref.start(p.ids, &err));
               while (ref.written().size() < want) CHECK(ref.step(&err));
               CHECK(std::equal(out.begin(), out.begin() + static_cast<int64_t>(want), ref.written().begin()));
@@ -1795,6 +1898,7 @@ int main(int argc, char** argv) {
       {"gguf", [&] { test_gguf(dir); }},
       {"kv_window", [&] { test_kv_window(dir); }},
       {"lookup", [&] { test_lookup(dir); }},
+      {"sampler", [&] { test_sampler(dir); }},
       {"session_file", [&] { test_session_file(dir); test_old_local(dir); }},
       {"chat", [&] { test_chat(dir); }},
       {"memory_rule", [&] { test_memory_rule(dir); test_release_pages(dir); }},

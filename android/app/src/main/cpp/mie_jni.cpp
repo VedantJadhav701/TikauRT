@@ -214,7 +214,8 @@ JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlo
   return saved;
 }
 
-// Greedy generation, saved to the state file as it goes. chat: question, answer, question, ..., question; the whole
+// Generation, saved to the state file as it goes. temperature 0: always the most likely token; otherwise a random choice
+// that depends only on the seed (see sampler.h), so a resumed run needs the same three values. chat: question, answer, question, ..., question; the whole
 // conversation, of which only what the session does not hold yet is evaluated (see chat.h). format: wrap it in the model's
 // chat format; otherwise only the last question is used, as it is. resume: if the state file holds an interrupted run of
 // this prompt, go on from its last save (its text is sent to the sink first). fresh: use nothing the session holds.
@@ -223,7 +224,9 @@ JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlo
 // restore ms, saves, save ms (all), prompt tokens kept from the chat before, turns left out for lack of room}.
 JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env, jclass, jlong jh, jobjectArray jchat,
                                                                   jboolean format, jint n_new, jboolean resume,
-                                                                  jboolean fresh, jlong threshold_kb, jobject sink) {
+                                                                  jboolean fresh, jfloat temperature,
+                                                                  jfloat repeat_penalty, jlong seed,
+                                                                  jlong threshold_kb, jobject sink) {
   Handle* h = H(jh);
   h->stop = false;
   std::string err;
@@ -260,6 +263,10 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
 
   run.set_reuse(fresh && !resume, resume);
   run.set_cut(chat.cut_begin, chat.cut_count);
+  mie::Sampling& how = run.generator().sampling;
+  how.temperature = temperature;
+  how.repeat_penalty = repeat_penalty;
+  how.seed = static_cast<uint64_t>(seed);
   mie::MemoryRule rule;
   rule.threshold_kb = threshold_kb;
   run.watch_memory(rule, std::min<int64_t>(256, static_cast<int64_t>(prompt.size())));

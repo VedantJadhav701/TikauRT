@@ -157,7 +157,7 @@ bool ResumableGenerator::start(const std::vector<int32_t>& prompt, std::string* 
   }
   std::vector<int32_t> text = prompt;
   text.insert(text.end(), out_.begin(), out_.end());
-  if (!gen_.begin(text, err, done_ + static_cast<int64_t>(out_.size()))) return false;
+  if (!gen_.begin(text, err, done_ + static_cast<int64_t>(out_.size()), n)) return false;
   if (done_ < n) {
     done_ = n;
     save();

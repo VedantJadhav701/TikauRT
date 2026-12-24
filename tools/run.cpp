@@ -10,6 +10,8 @@
 //                       --lookup (generate: guess repeated phrases and check several tokens per pass; same output)
 //                       --state FILE [--save-every N] (generate: keep the session in FILE, saved during the prompt and
 //                         every N new tokens (default 32); run again after a kill to go on from the last save)
+//                       --temp T [--top-k K] [--top-p P] [--repeat-penalty R] [--seed S] (generate, chat: random choice
+//                         instead of the most likely token; see sampler.h. The same seed gives the same text)
 //                       --mem-rule [--mem-threshold MB] [--meminfo FILE] (generate: watch the phone's memory, see
 //                         memory_governor.h; --keep K applies; FILE replaces /proc/meminfo for tests)
 //   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
@@ -91,6 +93,7 @@ int main(int argc_in, char** argv_in) {
   std::string state;
   int64_t chat_ctx = 2048;
   bool reread = false;
+  mie::Sampling sampling;
   int save_every = 32;
   bool mem_rule = false;
   int64_t mem_threshold_mb = 0;
@@ -107,6 +110,11 @@ int main(int argc_in, char** argv_in) {
     else if (a == "--keep" && i + 1 < argc_in) keep = std::atoi(argv_in[++i]);
     else if (a == "--refill") refill = true;
     else if (a == "--reread") reread = true;
+    else if (a == "--temp" && i + 1 < argc_in) sampling.temperature = static_cast<float>(std::atof(argv_in[++i]));
+    else if (a == "--top-k" && i + 1 < argc_in) sampling.top_k = std::atoi(argv_in[++i]);
+    else if (a == "--top-p" && i + 1 < argc_in) sampling.top_p = static_cast<float>(std::atof(argv_in[++i]));
+    else if (a == "--repeat-penalty" && i + 1 < argc_in) sampling.repeat_penalty = static_cast<float>(std::atof(argv_in[++i]));
+    else if (a == "--seed" && i + 1 < argc_in) sampling.seed = std::strtoull(argv_in[++i], nullptr, 10);
     else if (a == "--ctx" && i + 1 < argc_in) chat_ctx = std::atoi(argv_in[++i]);
     else if (a == "--lookup") lookup = true;
     else if (a == "--mem-rule") mem_rule = true;
@@ -329,6 +337,7 @@ int main(int argc_in, char** argv_in) {
     mie::ResumableGenerator run(s, &file, save_every);
     mie::LookupGenerator& gen = run.generator();
     gen.enabled = lookup;
+    gen.sampling = sampling;
     if (mem_rule) {
       mie::MemoryRule rule;
       rule.threshold_kb = mem_threshold_mb << 10;
@@ -420,6 +429,7 @@ int main(int argc_in, char** argv_in) {
       turns.push_back(q);
       mie::ResumableGenerator run(s, &file, save_every);
       run.generator().enabled = lookup;
+      run.generator().sampling = sampling;
       const mie::ChatPrompt p = mie::make_chat_prompt(codec, fmt, turns, run.held(), chat_ctx - std::min(n_new, chat_ctx / 2));
       run.set_cut(p.cut_begin, p.cut_count);
       run.set_reuse(reread, true);

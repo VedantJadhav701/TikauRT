@@ -26,8 +26,8 @@ adb push model.mie.gguf /sdcard/Android/data/dev.mie.testapp/files/
 ## Use
 
 From the screen: ask a question; the model loads with the first one. The model's name at the top opens the list of models, the
-button at the top right the settings and the speed test (the sustained test). The model sees the chat so far (greedy, chat format
-applied from the model's vocabulary) and reads only what is new; when the chat no longer fits its context of 2048 tokens, it loses the
+button at the top right the settings and the speed test (the sustained test). The model sees the chat so far (chat format
+applied from the model's vocabulary; random wording, which can be switched off) and reads only what is new; when the chat no longer fits its context of 2048 tokens, it loses the
 oldest questions, and a line in the chat shows from where on the model still sees it. The questions and answers stay on screen until
 they are cleared, in the app's private storage (`transcript.json`); clearing also empties the engine's own file (`session.kv`). Light and dark follow the phone.
 
@@ -40,7 +40,8 @@ adb shell am start -n dev.mie.testapp/.MainActivity --es model Llama-3.2-1B-Inst
 # one generation
 adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate \
     --es prompt "'What is the capital of France?'" --ei n 64
-# the same as part of the chat on screen (without it a question from adb is answered on its own)
+# the same as part of the chat on screen (without it a question from adb is answered on its own); --ef temp 0.6 --el seed 1
+# for random wording (without it always the most likely words)
 adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate \
     --es prompt "'And of Spain?'" --ez keep true --ez chat true
 adb pull /sdcard/Android/data/dev.mie.testapp/files/   # results

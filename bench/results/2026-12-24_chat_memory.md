@@ -4,8 +4,29 @@ Until now every question was answered on its own. Now the model sees the chat so
 prompt of the next answer and finds how much of it the session still holds; `ResumableGenerator` evaluates the rest. The session file
 is the same as before, so a chat that was closed or killed goes on without being read again.
 
-**Status: checked on the PC only.** Speeds below are from the PC's portable kernels under load and say nothing about a phone; the token
-counts are what matters. Phone run (speed, memory of a long chat, kills in the app): still to do.
+Checked on the PC and on the Moto G54, there also in the app with kills.
+
+## On the Moto G54
+
+Same four questions as below, command line, 2 A78 threads, FP16 cache: the text is the same with and without `--reread`.
+
+| Time to read question 2 / 3 / 4 | With chat memory | Whole chat again |
+|---|---|---|
+| Llama-3.2-1B | 0.38 / 0.35 / 0.44 s | 1.41 / 2.06 / 2.66 s |
+| Gemma-3-1B | 0.50 / 0.47 / 0.57 s | 1.48 / 2.41 / 3.26 s |
+
+**Kills in the app** (`tools/chat_test.sh`): four questions as one chat, with random wording (temperature 0.7 and penalty 1.1 for Llama, 0.6
+and none for Gemma, fixed seeds), once undisturbed and once with SIGKILL while reading and while writing. Llama: 6 kills, same four
+answers. Gemma: 6 kills, same four answers.
+
+**A chat longer than the context** (app, Llama-3.2-1B, context 2048): a text of 1468 tokens with a question, a follow-up (14 tokens read,
+1508 kept), a second text of 567 tokens, which pushed the first one out, and a follow-up to that (17 read, 677 kept). All four answers fit
+their text. Private memory after each: 133, 137, 112, 120 MB, so up to 137 MB with a nearly full cache; 87 MB (Llama) and 82 MB (Gemma) after
+the short chat. The phone was warm from an hour of tests (battery 40 °C) and charging, so no speeds from this run.
+
+## On the PC
+
+Speeds are left out: they are from the PC's portable kernels under load and say nothing about a phone.
 
 ## Same text as reading everything again
 

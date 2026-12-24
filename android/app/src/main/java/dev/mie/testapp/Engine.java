@@ -58,7 +58,8 @@ final class Engine {
     static native boolean park(long h);
 
     /**
-     * Greedy generation, saved to the state file as it goes. chat: question, answer, question, ..., question. The model
+     * Generation, saved to the state file as it goes. temperature 0: always the most likely token; above, a random choice
+     * among the likely ones that depends only on the seed (resume with the same values). repeatPenalty: 1 for none. chat: question, answer, question, ..., question. The model
      * reads only what it does not hold yet; the oldest turns are left out when the chat is longer than its context.
      * format: use the model's chat format (ChatML, Llama 3 or Gemma, from its vocabulary); without it only the last
      * question counts. resume: go on with an interrupted run of the same chat (its text comes first). fresh: read everything
@@ -68,7 +69,7 @@ final class Engine {
      * memory_governor.h).
      */
     static native double[] generate(long h, String[] chat, boolean format, int nNew, boolean resume, boolean fresh,
-                                    long thresholdKb, TextSink sink);
+                                    float temperature, float repeatPenalty, long seed, long thresholdKb, TextSink sink);
 
     /** What the memory governor did during the last generate, one line per change; "" if nothing. */
     static native String memoryEvents(long h);
