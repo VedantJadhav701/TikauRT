@@ -36,4 +36,5 @@ kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
 dependencies {
     implementation(project(":mie"))
+    implementation("androidx.work:work-runtime:2.12.0")  // only for DownloadWorker
 }
