@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Android library (android/mie) as an app developer uses it, tested through the sample app (android/sample, shrunk release
 # build): a chat with and without the app being force-stopped in the middle, stopping an answer, and asking something else
-# instead of continuing. With `more`: answers in a JSON form and about a document, with and without force-stops. Opens the sample on the phone; stops if another app comes to the front. Uses a model already in the
+# instead of continuing; two chats in turns, and the memory given back in the background. With `more`: answers in a JSON form and about a document, with and without force-stops. Opens the sample on the phone; stops if another app comes to the front. Uses a model already in the
 # test app's directory and removes its copy and the sample at the end.
 #   TASKS=:sample:assembleRelease tools/build_app.sh && tools/library_test.sh Qwen2.5-0.5B-Instruct-Q4_K_M.mie.gguf [more]
 set -euo pipefail
@@ -61,6 +61,18 @@ if [ "$2" != more ]; then
   logcat -c; go --es ask "Explain in detail how rain forms." --ei n 400; sleep 4; am force-stop $A
   go --ez leave true --es ask "What is my dog's name?"; turns 6
   S=${T##*Stopped Explain in detail how rain forms}; case "$S" in ". -> "?????*" | "*) echo "ok   kept: $(echo "$S" | cut -c1-110)";; *) echo "FAIL kept: $S"; FAIL=1;; esac
+  # Two chats, one after the other and then in turns with force-stops in between: the same answers, so each sees only its own.
+  clear2() { for C in a b; do logcat -c; go --es chat $C --es do clear; wait_for cleared 1; done; logcat -c; }
+  say() { C=$(log | grep -c ^answer); go --es chat "$1" --es ask "$2"; wait_for answer $((C + 1)); }
+  P1="I have a dog called Bruno."; P2="I have a cat called Minka."; P3="What is my pet called?"
+  clear2; say a "$P1"; say a "$P3"; say b "$P2"; say b "$P3"; ONE=$(log | grep ^answer | sort)
+  clear2; say a "$P1"; say b "$P2"; am force-stop $A; say b "$P3"; am force-stop $A; say a "$P3"
+  check "$(log | grep ^answer | sort)" "$ONE" "two chats in turns: $(echo "$ONE" | grep -o 'Your pet[^.]*')"
+  # In the background the memory is given back, and the chat goes on afterwards.
+  pss() { dumpsys meminfo $A | grep -m1 "TOTAL PSS" | grep -oE "[0-9]+" | head -1; }
+  B=$(pss); input keyevent HOME; sleep 2; E=$(pss)
+  [ "$E" -lt $((B / 3)) ] && echo "ok   in the background $((B / 1024)) -> $((E / 1024)) MB" || { echo "FAIL in the background $B -> $E kB"; FAIL=1; }
+  go --es ask "And what kind of animal is it?"; wait_for answer 5; echo "     then: $(log | grep ^answer | tail -1)"
 else
   cp /data/local/tmp/mie/lease.txt $F/
   fresh; go --es ask "x" --es schema '{"type":"integer","minimum":3}'; wait_for refused 1; turns 0; check "$(log | grep ^refused)" 'refused: schema: "minimum" is not supported' "a schema it cannot use is refused"

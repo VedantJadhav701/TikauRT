@@ -111,5 +111,10 @@ text does not answer. Show the passages next to the answer.
 
 ## Tested
 
-On a Moto G54 (Android 15) through the sample app, as a shrunk release build (`tools/library_test.sh`): the same three answers with and
-without five force-stops in the middle, stopping an answer, and asking something else after a force-stop. No other phone yet.
+On a Moto G54 (Android 15) through the sample app, as a shrunk release build. No other phone yet.
+
+- `tools/library_test.sh`: the same chat with and without 4 to 7 force-stops in the middle, also with JSON answers and a document; stopping an answer;
+  asking something else after a force-stop; two chats in turns; in the background the app goes from 486 to 57 MB and the chat goes on afterwards.
+- `tools/download_test.sh`: lost connections, a busy server, a damaged file, 8 force-stops. From a server on the computer, not yet over the
+  internet.
+- A separate app built with only the AAR file, Kotlin 2.1 and the code on this page. Built, not run.

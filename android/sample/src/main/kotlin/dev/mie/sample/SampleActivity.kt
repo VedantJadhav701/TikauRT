@@ -34,6 +34,7 @@ class SampleActivity : Activity() {
     private var chat: MieChat? = null
     private var writing: Job? = null
     private var document: Document? = null
+    private val early = ArrayList<Intent>()  // came while the model was loading
     private lateinit var text: TextView
     private lateinit var input: EditText
 
@@ -56,11 +57,12 @@ class SampleActivity : Activity() {
             try {
                 val model = getExternalFilesDir(null)?.listFiles()?.firstOrNull { it.name.endsWith(".gguf") } ?: download()
                 val m = Mie.load(this@SampleActivity, model).also { mie = it }
-                val c = m.chat().also { chat = it }
+                val c = m.chat(intent.getStringExtra("chat") ?: "default").also { chat = it }
                 showTurns(c)
                 // The app was killed in the middle of an answer.
                 if (c.unfinished && !leave) show(c.resume())
                 command(intent)
+                early.forEach(::command)
             } catch (e: MieException) {
                 text.append("\n${e.message}")
                 Log.i("sample", "failed: ${e.message}")
@@ -122,15 +124,15 @@ class SampleActivity : Activity() {
         super.onDestroy()
     }
 
-    // For the test scripts (tools/library_test.sh, download_test.sh): am start with --es ask "..." [--es schema '{...}'] [--es doc file] or
+    // For the test scripts (tools/library_test.sh, download_test.sh): am start with --es ask "..." [--es schema '{...}'] [--es doc file] [--es chat name] or
     // --es do clear, stop, turns; --ez leave true: do not go on; --es url, --es sha256: get this model
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)  // while the model is still loading, it waits for that
-        command(intent)
+        if (chat == null) early += intent else command(intent)
     }
 
     private fun command(intent: Intent) {
+        intent.getStringExtra("chat")?.let { name -> chat = mie?.chat(name)?.also(::showTurns) }
         val c = chat ?: return
         intent.getStringExtra("ask")?.let {
             text.append("\n> $it\n")
