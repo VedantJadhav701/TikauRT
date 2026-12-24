@@ -75,7 +75,7 @@ if [ "$2" != more ]; then
   go --es ask "And what kind of animal is it?"; wait_for answer 5; echo "     then: $(log | grep ^answer | tail -1)"
 else
   cp /data/local/tmp/mie/lease.txt $F/
-  fresh; go --es ask "x" --es schema '{"type":"integer","minimum":3}'; wait_for refused 1; turns 0; check "$(log | grep ^refused)" 'refused: schema: "minimum" is not supported' "a schema it cannot use is refused"
+  fresh; go --es ask "x" --es schema '{"type":"integer","multipleOf":3}'; wait_for refused 1; turns 0; check "$(log | grep ^refused)" 'refused: schema: "multipleOf" is not supported' "a schema it cannot use is refused"
   same "4 5 6" "0.9 1.7 1.9"
   rm -f $F/lease.txt
 fi
