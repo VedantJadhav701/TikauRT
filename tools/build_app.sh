@@ -17,7 +17,7 @@ win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; 
 
 cd "$REPO_ROOT/android"
 echo "sdk.dir=$(win "$ANDROID_SDK")" > local.properties
-./gradlew --no-daemon -q assembleDebug
+./gradlew --no-daemon -q ${TASKS:-:app:assembleDebug}
 apk="$REPO_ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 echo "Built: $apk ($(du -h "$apk" | cut -f1))"
 if [ "${1:-}" = install ]; then

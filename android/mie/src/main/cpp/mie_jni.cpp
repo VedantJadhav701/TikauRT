@@ -1,14 +1,15 @@
-// JNI bridge between the test app (dev.mie.testapp.Engine) and the mie engine.
+// JNI bridge between the Android library (dev.mie.NativeEngine) and the mie engine.
 // One Handle per loaded model. The Java side calls a handle from one thread at a time; stop() is the only call that
 // may come from another thread.
 #include <jni.h>
 
 #include <android/log.h>
-#include <sys/mman.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -80,11 +81,36 @@ size_t complete_utf8(const std::string& s) {
   return s.size();  // no lead byte in the last 4: invalid anyway, pass it through
 }
 
+// question, answer, question, ..., question
+std::vector<mie::ChatTurn> to_turns(JNIEnv* env, jobjectArray jchat) {
+  std::vector<mie::ChatTurn> turns;
+  for (jsize i = 0, n = env->GetArrayLength(jchat); i < n; ++i) {
+    auto s = static_cast<jstring>(env->GetObjectArrayElement(jchat, i));
+    if (i % 2 == 0) turns.push_back({to_std(env, s), std::string()});
+    else turns.back().answer = to_std(env, s);
+    env->DeleteLocalRef(s);
+  }
+  return turns;
+}
+
+mie::ChatPrompt make_prompt(Handle* h, const std::vector<mie::ChatTurn>& turns, bool format, int64_t n_new,
+                            const std::vector<int32_t>& held) {
+  mie::ChatFormat fmt;
+  if (format && mie::detect_chat_format(h->tok, &fmt)) {
+    // Room for the longest answer asked for, at most half of the context.
+    const int64_t room = std::min(n_new, h->session.n_ctx() / 2);
+    return mie::make_chat_prompt(mie::chat_codec(h->tok), fmt, turns, held, h->session.n_ctx() - room);
+  }
+  mie::ChatPrompt p;
+  p.ids = h->tok.encode(turns.back().user, true);
+  return p;
+}
+
 }  // namespace
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_dev_mie_testapp_Engine_load(JNIEnv* env, jclass, jstring jpath, jint threads,
+JNIEXPORT jlong JNICALL Java_dev_mie_NativeEngine_load(JNIEnv* env, jclass, jstring jpath, jint threads,
                                                        jintArray jcpus, jint n_ctx, jboolean adapt,
                                                        jboolean kv_f16) {
   auto h = std::make_unique<Handle>();
@@ -112,11 +138,11 @@ JNIEXPORT jlong JNICALL Java_dev_mie_testapp_Engine_load(JNIEnv* env, jclass, js
   return reinterpret_cast<jlong>(h.release());
 }
 
-JNIEXPORT void JNICALL Java_dev_mie_testapp_Engine_free(JNIEnv*, jclass, jlong h) { delete H(h); }
+JNIEXPORT void JNICALL Java_dev_mie_NativeEngine_free(JNIEnv*, jclass, jlong h) { delete H(h); }
 
-JNIEXPORT void JNICALL Java_dev_mie_testapp_Engine_stop(JNIEnv*, jclass, jlong h) { H(h)->stop = true; }
+JNIEXPORT void JNICALL Java_dev_mie_NativeEngine_stop(JNIEnv*, jclass, jlong h) { H(h)->stop = true; }
 
-JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_info(JNIEnv* env, jclass, jlong jh) {
+JNIEXPORT jstring JNICALL Java_dev_mie_NativeEngine_info(JNIEnv* env, jclass, jlong jh) {
   Handle* h = H(jh);
   const mie::ModelConfig& c = h->model.config();
   std::string s = h->gguf.get_string("general.name", h->gguf.get_string("general.architecture", "?"));
@@ -134,19 +160,19 @@ JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_info(JNIEnv* env, jclass, 
 }
 
 // What the memory governor did during the last generate, one line per change ("" if nothing).
-JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_memoryEvents(JNIEnv* env, jclass, jlong jh) {
+JNIEXPORT jstring JNICALL Java_dev_mie_NativeEngine_memoryEvents(JNIEnv* env, jclass, jlong jh) {
   return env->NewStringUTF(H(jh)->memory_events.c_str());
 }
 
 // The CPU governor's current plan and how many plans it has made ("" without adapt_cpus).
-JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_cpuPlan(JNIEnv* env, jclass, jlong jh) {
+JNIEXPORT jstring JNICALL Java_dev_mie_NativeEngine_cpuPlan(JNIEnv* env, jclass, jlong jh) {
   Handle* h = H(jh);
   const std::string p = h->session.cpu_plan();
   return env->NewStringUTF(p.empty() ? "" : (p + " | plans " + std::to_string(h->session.cpu_replans())).c_str());
 }
 
 // The real clock of the cluster the engine runs on: {top kHz, hardware max kHz, mean kHz}; zeros if not known yet.
-JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_clock(JNIEnv* env, jclass, jlong jh) {
+JNIEXPORT jlongArray JNICALL Java_dev_mie_NativeEngine_clock(JNIEnv* env, jclass, jlong jh) {
   const mie::ClockStatus c = H(jh)->session.clock_status();
   const jlong v[3] = {c.valid ? c.top_khz : 0, c.valid ? c.max_khz : 0, c.valid ? c.avg_khz : 0};
   jlongArray a = env->NewLongArray(3);
@@ -156,7 +182,7 @@ JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_clock(JNIEnv* env, jcla
 
 // The process's memory as the kernel accounts it, plus the engine's own buffers:
 // {RssAnon kB, RssFile kB, VmSwap kB, major faults, major faults per s x1000, engine buffer bytes}.
-JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_memory(JNIEnv* env, jclass, jlong jh) {
+JNIEXPORT jlongArray JNICALL Java_dev_mie_NativeEngine_memory(JNIEnv* env, jclass, jlong jh) {
   Handle* h = H(jh);
   // Read now: the session's own sample dates from the last eval, so it would miss what parking has freed since.
   const mie::MemoryStatus m = mie::read_memory_status();
@@ -167,19 +193,19 @@ JNIEXPORT jlongArray JNICALL Java_dev_mie_testapp_Engine_memory(JNIEnv* env, jcl
   return a;
 }
 
-JNIEXPORT jint JNICALL Java_dev_mie_testapp_Engine_cpuReplans(JNIEnv*, jclass, jlong jh) {
+JNIEXPORT jint JNICALL Java_dev_mie_NativeEngine_cpuReplans(JNIEnv*, jclass, jlong jh) {
   return H(jh)->session.cpu_replans();
 }
 
 // Forget the conversation: nothing of it stays in memory or in the state file.
-JNIEXPORT void JNICALL Java_dev_mie_testapp_Engine_forget(JNIEnv*, jclass, jlong jh) {
+JNIEXPORT void JNICALL Java_dev_mie_NativeEngine_forget(JNIEnv*, jclass, jlong jh) {
   Handle* h = H(jh);
   h->file.forget();
   h->session.reset();
 }
 
 // Keep the session in this file (see session_file.h). Returns what was found there, for the log.
-JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_openState(JNIEnv* env, jclass, jlong jh, jstring jpath) {
+JNIEXPORT jstring JNICALL Java_dev_mie_NativeEngine_openState(JNIEnv* env, jclass, jlong jh, jstring jpath) {
   Handle* h = H(jh);
   std::string err;
   const double t0 = now_s();
@@ -196,7 +222,7 @@ JNIEXPORT jstring JNICALL Java_dev_mie_testapp_Engine_openState(JNIEnv* env, jcl
 // For the time in the background: save the session, then free the cache, the working buffers and the weights' pages (they
 // come back by themselves at the next use). Android kills the largest background app first. Returns whether a session was
 // saved to go on with.
-JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlong jh) {
+JNIEXPORT jboolean JNICALL Java_dev_mie_NativeEngine_park(JNIEnv*, jclass, jlong jh) {
   Handle* h = H(jh);
   // Only a session the file describes; anything else (a benchmark's random tokens) is not worth keeping.
   bool saved = false;
@@ -214,6 +240,28 @@ JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlo
   return saved;
 }
 
+// Of an answer that was cut off (the app was killed): what the state file has of it, as UTF-8. Empty if the file holds no
+// run of this chat, or only a part of its prompt. The arguments as for generate().
+JNIEXPORT jbyteArray JNICALL Java_dev_mie_NativeEngine_unfinishedText(JNIEnv* env, jclass, jlong jh, jobjectArray jchat, jint n_new) {
+  Handle* h = H(jh);
+  std::string text;
+  const std::vector<mie::ChatTurn> turns = to_turns(env, jchat);
+  const std::string& note = h->file.note();
+  if (!turns.empty() && note.size() > 4) {
+    mie::ResumableGenerator run(h->session, &h->file);
+    const std::vector<int32_t> held = run.held();
+    const std::vector<int32_t> prompt = make_prompt(h, turns, true, n_new, held).ids;
+    int32_t len;
+    std::memcpy(&len, note.data(), 4);
+    if (len == static_cast<int32_t>(prompt.size()) && held.size() > prompt.size() && std::equal(prompt.begin(), prompt.end(), held.begin()))
+      for (size_t i = prompt.size(); i < held.size() && !h->tok.is_eog(held[i]); ++i) text += h->tok.decode_token(held[i]);
+  }
+  const auto n = static_cast<jsize>(complete_utf8(text));
+  jbyteArray b = env->NewByteArray(n);
+  env->SetByteArrayRegion(b, 0, n, reinterpret_cast<const jbyte*>(text.data()));
+  return b;
+}
+
 // Generation, saved to the state file as it goes. temperature 0: always the most likely token; otherwise a random choice
 // that depends only on the seed (see sampler.h), so a resumed run needs the same three values. chat: question, answer, question, ..., question; the whole
 // conversation, of which only what the session does not hold yet is evaluated (see chat.h). format: wrap it in the model's
@@ -222,7 +270,7 @@ JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_park(JNIEnv*, jclass, jlo
 // sink.onText(byte[]) receives UTF-8 text as it is produced (always whole characters) and returns false to stop.
 // Returns {prompt tokens evaluated, prefill s, tokens written, decode s, prompt tokens restored, written tokens restored,
 // restore ms, saves, save ms (all), prompt tokens kept from the chat before, turns left out for lack of room}.
-JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env, jclass, jlong jh, jobjectArray jchat,
+JNIEXPORT jdoubleArray JNICALL Java_dev_mie_NativeEngine_generate(JNIEnv* env, jclass, jlong jh, jobjectArray jchat,
                                                                   jboolean format, jint n_new, jboolean resume,
                                                                   jboolean fresh, jfloat temperature,
                                                                   jfloat repeat_penalty, jlong seed,
@@ -230,28 +278,13 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
   Handle* h = H(jh);
   h->stop = false;
   std::string err;
-  std::vector<mie::ChatTurn> turns;
-  for (jsize i = 0, n = env->GetArrayLength(jchat); i < n; ++i) {
-    auto s = static_cast<jstring>(env->GetObjectArrayElement(jchat, i));
-    if (i % 2 == 0) turns.push_back({to_std(env, s), std::string()});
-    else turns.back().answer = to_std(env, s);
-    env->DeleteLocalRef(s);
-  }
+  const std::vector<mie::ChatTurn> turns = to_turns(env, jchat);
   if (turns.empty()) {
     throw_java(env, "no question");
     return nullptr;
   }
   mie::ResumableGenerator run(h->session, &h->file);
-  mie::ChatFormat fmt;
-  mie::ChatPrompt chat;
-  if (format && mie::detect_chat_format(h->tok, &fmt)) {
-    // Room for the longest answer asked for, at most half of the context.
-    const int64_t room = std::min<int64_t>(n_new, h->session.n_ctx() / 2);
-    chat = mie::make_chat_prompt(mie::chat_codec(h->tok), fmt, turns, fresh && !resume ? std::vector<int32_t>() : run.held(),
-                                 h->session.n_ctx() - room);
-  } else {
-    chat.ids = h->tok.encode(turns.back().user, true);
-  }
+  const mie::ChatPrompt chat = make_prompt(h, turns, format, n_new, fresh && !resume ? std::vector<int32_t>() : run.held());
   const std::vector<int32_t>& prompt = chat.ids;
   if (prompt.empty() || static_cast<int64_t>(prompt.size()) >= h->session.n_ctx()) {
     throw_java(env, "prompt has " + std::to_string(prompt.size()) + " tokens; context is " +
@@ -318,23 +351,9 @@ JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_generate(JNIEnv* env,
   return out;
 }
 
-// For HogService (low-memory test): never freed.
-JNIEXPORT jboolean JNICALL Java_dev_mie_testapp_Engine_takeMemory(JNIEnv*, jclass, jint mb) {
-  static uint64_t x = 88172645463325252ull;
-  const size_t bytes = static_cast<size_t>(mb) << 20;
-  void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (p == MAP_FAILED) return false;
-  auto* w = static_cast<uint64_t*>(p);
-  for (size_t i = 0; i < bytes / 8; ++i) {
-    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-    w[i] = x;
-  }
-  return true;
-}
-
 // Throughput as mie_bench measures it: n_prompt random tokens in one batch, then n_gen tokens one at a time.
 // Returns {prompt tok/s, generation tok/s} (0 for a phase with no tokens).
-JNIEXPORT jdoubleArray JNICALL Java_dev_mie_testapp_Engine_bench(JNIEnv* env, jclass, jlong jh, jint n_prompt,
+JNIEXPORT jdoubleArray JNICALL Java_dev_mie_NativeEngine_bench(JNIEnv* env, jclass, jlong jh, jint n_prompt,
                                                                jint n_gen) {
   Handle* h = H(jh);
   const int64_t n_vocab = h->model.config().n_vocab;

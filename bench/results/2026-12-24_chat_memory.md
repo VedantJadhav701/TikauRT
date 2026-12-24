@@ -17,7 +17,8 @@ Same four questions as below, command line, 2 A78 threads, FP16 cache: the text 
 
 **Kills in the app** (`tools/chat_test.sh`): four questions as one chat, with random wording (temperature 0.7 and penalty 1.1 for Llama, 0.6
 and none for Gemma, fixed seeds), once undisturbed and once with SIGKILL while reading and while writing. Llama: 6 kills, same four
-answers. Gemma: 6 kills, same four answers.
+answers. Gemma: 6 kills, same four answers. Repeated after the engine code moved into the library, both at 0.6 without penalty: Llama 6 kills,
+Qwen2.5-0.5B 8 kills, same answers.
 
 **A chat longer than the context** (app, Llama-3.2-1B, context 2048): a text of 1468 tokens with a question, a follow-up (14 tokens read,
 1508 kept), a second text of 567 tokens, which pushed the first one out, and a follow-up to that (17 read, 677 kept). All four answers fit
@@ -69,5 +70,6 @@ quality. A perplexity-like comparison over many cuts is still to do.
 
 - Changing the model or the cache format in the middle of a chat means reading the chat again once.
 - If the memory rule had to shrink the cache in the middle of a chat, a later cut may need a full read too.
-- An answer that was interrupted and not continued is left out of the chat.
+- In the test app, an answer that was interrupted and not continued is left out of the chat. The library (`docs/LIBRARY.md`) keeps it as far
+  as it was saved.
 - Gemma 3 can step back at most 32 tokens. Asking something else instead of continuing an interrupted answer reads the chat again.

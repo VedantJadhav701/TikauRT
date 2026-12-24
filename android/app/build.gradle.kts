@@ -1,5 +1,5 @@
-// mie test app: plain Java and platform widgets only (no AndroidX), so the app adds nothing between the user and
-// the engine and needs no libraries beyond the Android Gradle plugin.
+// mie test app: plain Java and platform widgets only (no AndroidX). The engine comes from the library in ../mie,
+// used through its low-level class because the tests need more than an app does.
 plugins {
     id("com.android.application")
 }
@@ -38,4 +38,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging { jniLibs { useLegacyPackaging = false } }
+}
+
+dependencies {
+    implementation(project(":mie"))
 }

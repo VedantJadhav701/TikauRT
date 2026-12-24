@@ -15,7 +15,14 @@ import android.util.Log;
  * 256 MB of random data at a time, down to 400 MB available, then holds it for 10 s. Ends its process after 90 s at the latest.
  */
 public class HogService extends Service {
+    static {
+        System.loadLibrary("miehog");
+    }
+
     private static boolean running;
+
+    /** Take this much memory for good, filled with random data (zram cannot shrink it). */
+    private static native boolean takeMemory(int mb);
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -30,7 +37,7 @@ public class HogService extends Service {
                     long avail = DeviceStats.systemMemory(this)[0];
                     Log.i("miehog", "hog " + mb + " MB, available " + avail + " MB");
                     if (avail < 400) { why = "floor"; break; }
-                    if (!Engine.takeMemory(256)) { why = "no more memory"; break; }
+                    if (!takeMemory(256)) { why = "no more memory"; break; }
                     mb += 256;
                     SystemClock.sleep(400);
                 }

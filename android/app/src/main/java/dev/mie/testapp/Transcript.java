@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * The questions and answers on screen, kept in the app's private storage so they are still there after the app was closed.
- * The model gets them with every new question (see Engine.generate), so what is on screen is what it can refer to.
+ * The model gets them with every new question (see NativeEngine.generate), so what is on screen is what it can refer to.
  */
 final class Transcript {
     enum State { RUNNING, DONE, STOPPED, INTERRUPTED, FAILED }

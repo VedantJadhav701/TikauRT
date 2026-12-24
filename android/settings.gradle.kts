@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "mie-testapp"
-include(":app")
+include(":mie", ":app", ":sample")

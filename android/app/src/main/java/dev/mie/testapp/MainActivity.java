@@ -33,6 +33,8 @@ import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import dev.mie.NativeEngine;
+
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
@@ -161,7 +163,7 @@ public class MainActivity extends Activity {
         long[] sys = DeviceStats.systemMemory(this);
         String eng = "";
         if (handle != 0) {
-            long[] m = Engine.memory(handle);
+            long[] m = NativeEngine.memory(handle);
             eng = String.format(Locale.US, ", engine anon %d MB file %d MB swap %d MB", m[0] >> 10, m[1] >> 10, m[2] >> 10);
         }
         appLog("onTrimMemory " + DeviceStats.trimLevelName(level) + ": system avail " + sys[0] + " MB (threshold "
@@ -172,7 +174,7 @@ public class MainActivity extends Activity {
             worker.execute(() -> {
                 if (handle == 0 || mode != Mode.IDLE) return;
                 String before = memoryLine();
-                boolean saved = Engine.park(handle);
+                boolean saved = NativeEngine.park(handle);
                 appLog("parked (" + (saved ? "session saved" : "no session") + "): " + before + " -> " + memoryLine());
             });
     }
@@ -251,9 +253,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         stopRequested = true;
-        if (handle != 0) Engine.stop(handle);
+        if (handle != 0) NativeEngine.stop(handle);
         final long h = handle;
-        worker.execute(() -> { if (h != 0) Engine.free(h); });
+        worker.execute(() -> { if (h != 0) NativeEngine.free(h); });
         worker.shutdown();
         super.onDestroy();
     }
@@ -349,7 +351,7 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 if (handle != 0) {
-                    Engine.free(handle);
+                    NativeEngine.free(handle);
                     handle = 0;
                     loadedKey = "";
                 }
@@ -358,12 +360,12 @@ public class MainActivity extends Activity {
                 // placement to the scheduler.
                 int[] cpus = nth <= big.length ? Arrays.copyOfRange(big, big.length - nth, big.length) : null;
                 long t0 = SystemClock.elapsedRealtime();
-                handle = Engine.load(new File(dir, name).getAbsolutePath(), nth, cpus, 2048, follow, half);
+                handle = NativeEngine.load(new File(dir, name).getAbsolutePath(), nth, cpus, 2048, follow, half);
                 loadedName = name;
                 loadedKey = wanted;
-                info = Engine.info(handle);
+                info = NativeEngine.info(handle);
                 appLog("loaded " + name + " in " + (SystemClock.elapsedRealtime() - t0) + " ms: " + info);
-                appLog("state: " + Engine.openState(handle, new File(getNoBackupFilesDir(), "session.kv").getAbsolutePath()));
+                appLog("state: " + NativeEngine.openState(handle, new File(getNoBackupFilesDir(), "session.kv").getAbsolutePath()));
                 appLog("memory after load: " + memoryLine());
                 ExitLog.setState(this, "loaded " + name);
                 ui.post(() -> {
@@ -418,7 +420,7 @@ public class MainActivity extends Activity {
                         && chat == chat().getBoolean("fmt", true) && inChat == chat().getBoolean("chat", false)
                         && how.temp == chat().getFloat("temp", 0) && how.penalty == chat().getFloat("penalty", 1) && how.seed == chat().getLong("seed", 0);
                 markRunning(loadedName, user, n, chat, inChat, how);
-                double[] r = Engine.generate(handle, talk, chat, n, resume, !inChat, how.temp, how.penalty, how.seed, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
+                double[] r = NativeEngine.generate(handle, talk, chat, n, resume, !inChat, how.temp, how.penalty, how.seed, DeviceStats.systemMemory(this)[1] << 10, utf8 -> {
                     String s = new String(utf8, StandardCharsets.UTF_8);
                     synchronized (live) {
                         live.append(s);
@@ -453,7 +455,7 @@ public class MainActivity extends Activity {
                 markEnded();
                 appLog("output: " + text.replace("\n", "\\n"));
                 appLog("generate: " + stats);
-                String mem = Engine.memoryEvents(handle);
+                String mem = NativeEngine.memoryEvents(handle);
                 if (!mem.isEmpty()) appLog(mem.replace("\n", "; "));
                 appLog("memory after generate: " + memoryLine());
                 ui.post(this::ended);
@@ -525,20 +527,20 @@ public class MainActivity extends Activity {
                     khzSum.set(0);
                     khzN.set(0);
                     khzMin.set(Long.MAX_VALUE);
-                    double[] r = Engine.bench(handle, pp, tg);
+                    double[] r = NativeEngine.bench(handle, pp, tg);
                     DeviceStats.Battery b = DeviceStats.battery(this);
                     int st = DeviceStats.thermalStatus(this);
                     float head = DeviceStats.thermalHeadroom(this);
                     long n = khzN.get();
                     long avg = n > 0 ? khzSum.get() / n : -1, min = n > 0 ? khzMin.get() : -1;
-                    String plan = Engine.cpuPlan(handle);
-                    int plans = Engine.cpuReplans(handle);
+                    String plan = NativeEngine.cpuPlan(handle);
+                    int plans = NativeEngine.cpuReplans(handle);
                     if (!plan.equals(lastPlan)) {  // a re-plan, or the decode tuner dropped or restored a core
                         appLog("cpu plan at " + el + " s: " + plan);
                         lastPlan = plan;
                     }
-                    long[] clk = Engine.clock(handle);
-                    long[] mem = Engine.memory(handle);
+                    long[] clk = NativeEngine.clock(handle);
+                    long[] mem = NativeEngine.memory(handle);
                     long[] sys = DeviceStats.systemMemory(this);
                     String line = String.format(Locale.US, "%d,%.2f,%.2f,%d,%.3f,%.1f,%d,%d,%s,%d,%d,\"%s\",%d,%d", el, r[1], r[0], st, head,
                             b.tempC, avg, min, b.plugged, b.pct, plans, plan.replace(" | plans " + plans, ""), clk[0], clk[1])
@@ -629,7 +631,7 @@ public class MainActivity extends Activity {
         long[] sys = DeviceStats.systemMemory(this);
         String s = String.format(Locale.US, "system avail %d MB (threshold %d, low %b)", sys[0], sys[1], sys[2] == 1);
         if (handle == 0) return s;
-        long[] m = Engine.memory(handle);
+        long[] m = NativeEngine.memory(handle);
         return String.format(Locale.US, "anon %d MB, file %d MB, swap %d MB, engine buffers %.1f MB, %d major faults; ",
                 m[0] >> 10, m[1] >> 10, m[2] >> 10, m[5] / 1048576.0, m[3]) + s;
     }
@@ -839,7 +841,7 @@ public class MainActivity extends Activity {
     private void sendOrStop() {
         if (mode == Mode.GENERATING) {
             stopRequested = true;
-            if (handle != 0) Engine.stop(handle);
+            if (handle != 0) NativeEngine.stop(handle);
             return;
         }
         String q = input.getText().toString().trim();
@@ -860,7 +862,7 @@ public class MainActivity extends Activity {
                     transcript.save();
                     markEnded();
                     // The engine's file has the conversation too. A file without a loaded model is not open anywhere.
-                    if (handle != 0) worker.execute(() -> { if (handle != 0) Engine.forget(handle); });
+                    if (handle != 0) worker.execute(() -> { if (handle != 0) NativeEngine.forget(handle); });
                     else if (!new File(getNoBackupFilesDir(), "session.kv").delete()) Log.i(TAG, "no session file to delete");
                     showMessages();
                     showState();

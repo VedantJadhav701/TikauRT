@@ -33,3 +33,17 @@ jobs:
             "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -lW "$f" \
               | awk '/LOAD/ { if ($NF != "0x4000") { print FILENAME ": LOAD align " $NF; bad = 1 } } END { exit bad }' FILENAME="$f"
           done
+
+  library:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build the Android library, the sample and the test app
+        run: |
+          cd android
+          bash ./gradlew --no-daemon -q :mie:assembleRelease :sample:assembleRelease :app:assembleDebug
+          ls -l mie/build/outputs/aar/mie-release.aar

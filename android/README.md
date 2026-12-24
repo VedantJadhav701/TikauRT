@@ -10,9 +10,11 @@ A chat app around the engine, and the place for the tests the command-line tools
 - **Low-memory-killer behaviour.** Android never kills `adb shell` processes. The app records how each of its runs
   ended from Android's own record (`ApplicationExitInfo`: `LOW_MEMORY`, `CRASH_NATIVE`, `ANR`, ...) together with
   what it was doing at the time.
-- A first look at the SDK surface: the JNI bridge (`app/src/main/cpp/mie_jni.cpp`) is the engine's whole API as an app sees it.
 
-Plain Java and platform widgets, no AndroidX: nothing but the engine between the user and the model. The native
+The engine comes from the library in `mie/` ([how to use it in an app](../docs/LIBRARY.md)); this app uses its low-level class
+`NativeEngine`, because the tests need more than an app does. `sample/` is the smallest app on the library's normal interface.
+
+Plain Java and platform widgets, no AndroidX. The native
 library is the engine built from the repository sources with the same flags as the command-line build, and it
 produces exactly the same text as `mie_run` (checked on Qwen2.5-0.5B, Llama-3.2-1B and Gemma-3-1B).
 

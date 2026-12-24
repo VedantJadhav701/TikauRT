@@ -2,7 +2,7 @@
 # Does a chat in the test app survive kills? The same questions twice, as one chat: once undisturbed, once with the app killed
 # (SIGKILL) while it reads or writes and started again. The answers must be the same. Opens the app on the phone; stops if
 # another app comes to the front. The chat that was in the app is put back at the end. Needs the app and the model in place.
-#   tools/chat_test.sh <model file> [temperature = 0.6]
+#   tools/chat_test.sh <model file> [temperature = 0.6] [kill times = "3,2.5 1.2 3,2 0.6"]  (s, for each question)
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 export MSYS_NO_PATHCONV=1
@@ -29,9 +29,11 @@ run() {  # <tag> <seconds until a kill, per question, several with ,>
       [ "$S" = - ] && break
       ask "$Q" $I; sleep $S; P=$(pidof $A)
       if [ "$(count)" = "$C" ] && [ -n "$P" ]; then own "kill -9 $P"; K=$((K + 1)); sleep 0.5; fi
+      [ "$(count)" = "$C" ] || break  # a fast model was done before
     done
     shift
-    ask "$Q" $I; N=0
+    [ "$(count)" = "$C" ] && ask "$Q" $I
+    N=0
     while [ "$(count)" = "$C" ] && [ $N -lt 300 ]; do sleep 0.1; N=$((N + 1)); done
   done < $D/q
   tail -n +$((FROM + 1)) $L > $D/$TAG.log
@@ -44,11 +46,11 @@ What is my dog's name?
 Write a short poem about my dog.
 What is my name, and where do I live?
 Q
-run calm - - - -; run killed 3,2.5 1.2 3,2 0.6
+run calm - - - -; run killed $3
 cat $D/calm.txt; echo "--- undisturbed"; grep '  generate: ' $D/calm.log | cut -c22-240; grep 'memory after gen' $D/calm.log | tail -1 | cut -c22-200
 echo "--- killed: $(tail -1 $D/killed.log)"; grep '  generate: ' $D/killed.log | cut -c22-260
 if [ "$(wc -l < $D/calm.txt)" = 4 ] && cmp -s $D/calm.txt $D/killed.txt; then echo "RESULT: PASS, same answers"; else echo "RESULT: FAIL"; cat $D/killed.txt; fi
 clean
 PHONE
 "$ADB" push "$(win "$TMP")" "$PHONE_DIR/chat_test_phone.sh" >/dev/null
-"$ADB" shell "timeout 200 sh $PHONE_DIR/chat_test_phone.sh '$1' '${2:-0.6}'" </dev/null
+"$ADB" shell "timeout 200 sh $PHONE_DIR/chat_test_phone.sh '$1' '${2:-0.6}' '${3:-3,2.5 1.2 3,2 0.6}'" </dev/null
