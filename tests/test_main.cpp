@@ -1581,6 +1581,12 @@ static void test_json_schema(const std::string& dir) {
       {R"({"type": "string"})", {"\"\"", "\"a b\"", "\"\\n\\\"\"", "\"\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80\""},
        {"\"", "\"a\"b", "\"\n\"", "\"\\x\"", "\"\xC3\"", "\"\xC0\x80\"", "\"\xED\xA0\x80\"", "\"\xF4\x90\x80\x80\"", "\"\x80\""}},
       {R"({"type": "string", "minLength": 2, "maxLength": 3})", {"\"ab\"", "\"\xE2\x82\xAC\\n\xC3\xA9\""}, {"\"a\"", "\"abcd\""}},
+      {R"({"type": "string", "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"})", {"\"2026-12-24\"", "\"1999-01-31\""}, {"\"2026-13-01\"", "\"2026-1-01\"", "\"2026-12-32\"", "\"\"", "\"2026-12-24 \""}},
+      {R"({"type": "string", "pattern": "^\\+?[0-9][0-9 ()-]{5,14}$"})", {"\"+44 (0)20-7946\"", "\"0431 555 210\""}, {"\"+\"", "\"12345\"", "\"0431 555 210 12345\"", "\"abc123456\""}},
+      {R"({"type": "string", "pattern": "^(?:ab|c)*d?[^a-z]+(e|)$"})", {"\"1\"", "\"ababcd!E\"", "\"ccc- e\""}, {"\"abd\"", "\"d\"", "\"1ee\"", "\"dd1\""}},
+      {R"({"type": "string", "pattern": "^\\w+@[\\w.-]+\\.[a-z]{2,}$"})", {"\"a_1@b-c.example.org\""}, {"\"a@b\"", "\"a@b.c\"", "\"@b.org\"", "\"a b@c.org\""}},
+      {R"({"type": "string", "pattern": "^é+\"\\\\.\\.(a*)*$"})", {"\"\xC3\xA9\xC3\xA9\\\"\\\\x.aaa\"", "\"\xC3\xA9\\\"\\\\\xE2\x82\xAC.\""}, {"\"\xC3\xA9\"", "\"\\\"\\\\x.\"", "\"\xC3\xA9\\\"\\\\xx\""}},
+      {R"({"type": "string", "pattern": "^$"})", {"\"\""}, {"\"a\""}},
       {R"({"enum": ["red", "re", 5, null, {"a": [1, "x"]}]})", {"\"red\"", "\"re\"", "5", "null", "{\"a\": [1, \"x\"]}"}, {"\"r\"", "red", "55"}},
       {R"({"const": "a\u00e9\ud83d\ude00\"\n"})", {"\"a\xC3\xA9\xF0\x9F\x98\x80\\\"\\n\""}, {"\"a\""}},
       {R"({"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 3})", {"[1]", "[1, 2]", "[1,2, 3]"}, {"[]", "[1, 2, 3, 4]", "[1,]", "[,1]", "[1 ,2]"}},
@@ -1620,8 +1626,33 @@ static void test_json_schema(const std::string& dir) {
       CHECK(!fits(&st, t));
     }
   }
+  // Limits of whole numbers: every number near them.
+  const std::vector<std::pair<int64_t, int64_t>> limits = {{0, 0}, {0, 9}, {1, 10}, {7, 123}, {18, 99}, {100, 100}, {199, 1001}, {2026, 2030}, {-5, 5}, {-120, -7}, {-1, 0}, {-1000, 45}, {3, 3000}};
+  for (const auto& l : limits)
+    for (bool exclusive : {false, true}) {
+      const std::string lo = std::to_string(exclusive ? l.first - 1 : l.first), hi = std::to_string(exclusive ? l.second + 1 : l.second);
+      const auto g = grammar(exclusive ? ("{\"type\": \"integer\", \"exclusiveMinimum\": " + lo + ", \"exclusiveMaximum\": " + hi + "}").c_str()
+                                       : ("{\"type\": \"integer\", \"minimum\": " + lo + ", \"maximum\": " + hi + "}").c_str());
+      if (!g) continue;
+      GrammarState st(g);
+      int wrong = 0;
+      for (int64_t v = -1300; v <= 3300; ++v) wrong += fits(&st, std::to_string(v)) != (v >= l.first && v <= l.second);
+      CHECK(wrong == 0);
+      CHECK(!fits(&st, "-0") && !fits(&st, "007") && !fits(&st, "") && !fits(&st, "-"));
+    }
+  {
+    GrammarState from(grammar(R"({"type": "integer", "minimum": 18})")), to(grammar(R"({"type": "integer", "maximum": -3})"));
+    CHECK(fits(&from, "18") && fits(&from, "999999999999999999") && !fits(&from, "17") && !fits(&from, "-20"));
+    CHECK(fits(&to, "-3") && fits(&to, "-999999999999999999") && !fits(&to, "-2") && !fits(&to, "0"));
+  }
+
   // What it cannot do is an error, not something silently left out.
-  for (const char* bad : {"", "{", "{\"type\": \"integer\"} x", "[]", "false", R"({"type": "integer", "minimum": 3})", R"({"type": "text"})", R"({"type": "string", "pattern": "a+"})",
+  for (const char* bad : {"", "{", "{\"type\": \"integer\"} x", "[]", "false", R"({"type": "number", "minimum": 3})", R"({"type": "integer", "minimum": 3, "maximum": 2})", R"({"type": "integer", "minimum": 0.5})",
+                          R"({"type": "integer", "exclusiveMinimum": 3, "exclusiveMaximum": 4})", R"({"minimum": 3})", R"({"type": "text"})", R"({"type": "string", "pattern": "a+"})", R"({"type": "string", "pattern": "^a|b$"})", R"({"type": "string", "pattern": "^(a$"})",
+                          R"({"type": "string", "pattern": "^[a$"})", R"({"type": "string", "pattern": "^a{3,2}$"})", R"({"type": "string", "pattern": "^a{x}$"})", R"({"type": "string", "pattern": "^*$"})",
+                          R"({"type": "string", "pattern": "^(?=a)b$"})", R"({"type": "string", "pattern": "^\\bword$"})", R"({"type": "string", "pattern": "^[z-a]$"})", R"({"type": "string", "pattern": "^a\\$"})",
+                          R"({"type": "string", "pattern": "^[\"]$"})", R"({"type": "string", "pattern": "^a+?$"})", R"({"type": "string", "pattern": "^a\u0000$"})", R"({"type": "string", "pattern": "^a$", "maxLength": 3})", R"({"pattern": "^a$"})",
+                          R"({"type": "string", "pattern": "^((a{1000}){1000}){1000}$"})",
                           R"({"properties": {"a": {}}, "required": ["b"]})", R"({"$ref": "#/$defs/none"})", R"({"$ref": "other.json"})", R"({"$ref": "#"})",
                           R"({"anyOf": [{"type": "null"}, {"$ref": "#"}]})", R"({"type": "string", "minLength": 3, "maxLength": 2})", R"({"type": "string", "maxLength": -1})",
                           R"({"type": "object", "additionalProperties": true})", R"({"anyOf": [{"type": "null"}], "type": "string"})", R"({"minLength": 2})", R"({"enum": []})",

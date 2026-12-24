@@ -4,9 +4,10 @@
 // off by its length limit).
 //
 // Supported: type (object, array, string, integer, number, boolean, null, or a list of these), properties, required, items,
-// minItems, maxItems, minLength, maxLength, enum, const, anyOf / oneOf, $ref to "#" or "#/$defs/...".
+// minItems, maxItems, minimum, maximum, exclusiveMinimum and exclusiveMaximum (of integers), minLength, maxLength, enum, const, anyOf / oneOf, $ref to "#" or "#/$defs/...".
 // Objects are written with their properties in the order of the schema and no others. Other keywords are an error rather than
 // ignored, except for descriptions (title, description, default, examples, $schema, $id, format, additionalProperties: false).
+// pattern: a regular expression for the whole string, "^...$", with . [ ] ( ) | * + ? {m,n} \\d \\w \\s.
 // An empty schema ({}) or `true` means any JSON, {"type": "object"} alone any object. Strings are written without \u escapes.
 //
 // What may follow depends only on the text of the answer, so nothing has to be saved for a resumed run: it is replayed.

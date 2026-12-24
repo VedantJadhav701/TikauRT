@@ -299,11 +299,168 @@ struct SchemaCompiler {
     else times(lo, hi, [&](int64_t) { call("#char", [&] { character(); }); });
     text("\"");
   }
+  // ---- pattern: a regular expression for the whole string. Its parts are written as they are read; a part that repeats is read
+  // again for each time.
+  bool bad_pattern(const std::string& what) {
+    if (err.empty()) err = "schema: pattern: " + what;
+    return false;
+  }
+  // The end of the piece that starts at i: a character, an escape, a [class] or a (group).
+  size_t piece_end(const std::string& p, size_t i, size_t end) {
+    const auto c = static_cast<unsigned char>(p[i]);
+    if (c == '\\') return i + 1 < end ? i + 2 : (bad_pattern("ends with a backslash"), end);
+    if (c == '[') {
+      for (size_t k = i + 1; k < end; ++k) {
+        if (p[k] == '\\') ++k;
+        else if (p[k] == ']' && k > i + 1 + (p[i + 1] == '^')) return k + 1;
+      }
+      return bad_pattern("[ without ]"), end;
+    }
+    if (c == '(') {
+      for (size_t k = i + 1; k < end; k = piece_end(p, k, end))
+        if (p[k] == ')') return k + 1;
+      return bad_pattern("( without )"), end;
+    }
+    return std::min(end, i + (c < 0xC0 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4));
+  }
+  static bool named_class(char c, std::bitset<256>* s) {
+    if (c == 's') return s->set(' '), true;
+    if (c != 'd' && c != 'w') return false;
+    for (size_t k = '0'; k <= '9'; ++k) s->set(k);
+    if (c == 'w') {
+      s->set('_');
+      for (size_t k = 0; k < 26; ++k) s->set('a' + k).set('A' + k);
+    }
+    return true;
+  }
+  void char_class(const std::string& p, size_t i, size_t end) {
+    const bool negated = p[i] == '^';
+    std::bitset<256> s;
+    int before = -1;  // the character a range may start with
+    for (i += negated; i < end; ++i) {
+      const bool range = p[i] == '-' && before >= 0 && i + 1 < end;
+      if (range) ++i;
+      const bool escaped = p[i] == '\\';
+      if (escaped) ++i;
+      const auto c = static_cast<unsigned char>(p[i]);
+      if (escaped && std::isalnum(c)) {
+        if (range || !named_class(p[i], &s)) return void(bad_pattern("\\" + std::string(1, p[i]) + " is not supported here"));
+        before = -1;
+        continue;
+      }
+      if (c >= 0x80) return void(bad_pattern("only ASCII characters in [ ]"));
+      if (range && c < before) return void(bad_pattern("a range in [ ] runs backwards"));
+      for (int k = range ? before : c; k <= c; ++k) s.set(static_cast<size_t>(k));
+      before = range ? -1 : c;
+    }
+    std::bitset<256> plain;  // what a JSON string holds as it is; without the others the answer fits just as well
+    for (size_t c = 0x20; c < 0x7F; ++c) plain.set(c, c != '"' && c != '\\');
+    s = negated ? plain & ~s : plain & s;
+    if (s.none()) return void(bad_pattern("[ ] leaves no character"));
+    set(s);
+  }
+  void piece(const std::string& p, size_t i, size_t end) {
+    const char c = p[i];
+    if (c == '(') {
+      if (p.compare(i + 1, 2, "?:") == 0) i += 2;
+      else if (p[i + 1] == '?') return void(bad_pattern("(? is not supported"));
+      return alternatives(p, i + 1, end - 1);
+    }
+    if (c == '[') return char_class(p, i + 1, end - 1);
+    if (c == '.') return call("#char", [this] { character(); });
+    if (c == '\\' && std::isalnum(static_cast<unsigned char>(p[i + 1]))) {
+      std::bitset<256> s;
+      if (!named_class(p[i + 1], &s)) return void(bad_pattern("\\" + std::string(1, p[i + 1]) + " is not supported"));
+      return set(s);
+    }
+    if (std::strchr("^$*+?{", c)) return void(bad_pattern(std::string(1, c) + " is not supported here"));
+    std::string t;
+    write_string(p.substr(i + (c == '\\'), end - i - (c == '\\')), &t);
+    text(t.substr(1, t.size() - 2));
+  }
+  void sequence(const std::string& p, size_t i, size_t end) {
+    while (i < end && err.empty()) {
+      const size_t e = piece_end(p, i, end);
+      int64_t lo = 1, hi = 1;
+      size_t next = e;
+      if (next < end && std::strchr("*+?", p[next])) {
+        lo = p[next] == '+';
+        hi = p[next] == '?' ? 1 : -1;
+        ++next;
+      } else if (next < end && p[next] == '{') {
+        const char* at = p.c_str() + next + 1;
+        char* after = nullptr;
+        lo = hi = std::strtol(at, &after, 10);
+        bool ok = std::isdigit(static_cast<unsigned char>(*at));
+        if (*after == ',') {
+          at = after + 1;
+          hi = *at == '}' ? -1 : std::strtol(at, &after, 10);
+          if (*at == '}') after = const_cast<char*>(at);
+          else ok = ok && std::isdigit(static_cast<unsigned char>(*at));
+        }
+        if (!ok || *after != '}' || lo > 10000 || hi > 10000 || (hi >= 0 && hi < lo)) return void(bad_pattern("cannot read the number of times in { }"));
+        next = static_cast<size_t>(after - p.c_str()) + 1;
+      }
+      times(lo, hi, [&](int64_t) { piece(p, i, e); });
+      i = next;
+    }
+  }
+  void alternatives(const std::string& p, size_t i, size_t end) {
+    std::vector<std::pair<size_t, size_t>> parts = {{i, end}};
+    for (size_t k = i; k < end && err.empty(); k = piece_end(p, k, end))
+      if (p[k] == '|') parts.back().second = k, parts.emplace_back(k + 1, end);
+    if (err.empty()) choice(parts.size(), [&](size_t k) { sequence(p, parts[k].first, parts[k].second); });
+  }
+  void pattern(const std::string& p, const std::string& path) {
+    // In JSON Schema a pattern may match anywhere in the string, which is hardly ever meant.
+    const size_t n = p.size();
+    if (n < 2 || p[0] != '^' || p[n - 1] != '$' || p[n - 2] == '\\') return fail(path, "a pattern must start with ^ and end with $");
+    for (size_t k = 1; k < n - 1 && err.empty(); k = piece_end(p, k, n - 1))
+      if (p[k] == '|') return fail(path, "put ( ) around the alternatives of a pattern: ^(a|b)$");
+    if (p.find('\0') != std::string::npos) return fail(path, "a pattern cannot contain \\u0000");
+    text("\"");
+    if (err.empty()) sequence(p, 1, n - 1);
+    text("\"");
+  }
+
   void integer() {
     maybe([&] { text("-"); });
     choice(2, [&](size_t i) {
       if (i == 0) text("0");
       else range('1', '9'), times(0, 17, [&](int64_t) { range('0', '9'); });
+    });
+  }
+  // The numbers from a to b, digits of the same length.
+  void digits(const std::string& a, const std::string& b) {
+    if (a.empty() || !err.empty()) return;
+    const std::string a1 = a.substr(1), b1 = b.substr(1), low(a1.size(), '0'), high(a1.size(), '9');
+    if (a == "0" + low && b == "9" + high) return times(static_cast<int64_t>(a.size()), static_cast<int64_t>(a.size()), [&](int64_t) { range('0', '9'); });
+    if (a[0] == b[0]) {
+      range(a[0], a[0]);
+      return digits(a1, b1);
+    }
+    // The first digit of a, those in between, the first digit of b.
+    const bool between = b[0] - a[0] > 1;
+    choice(between ? 3 : 2, [&](size_t i) {
+      if (i == 0) range(a[0], a[0]), digits(a1, high);
+      else if (i == 1) range(b[0], b[0]), digits(low, b1);
+      else range(a[0] + 1, b[0] - 1), digits(low, high);
+    });
+  }
+  void integer_from_to(int64_t lo, int64_t hi) {  // 0 <= lo <= hi
+    const std::string a = std::to_string(lo), b = std::to_string(hi);
+    choice(b.size() - a.size() + 1, [&](size_t i) {
+      const size_t n = a.size() + i;
+      digits(i == 0 ? a : "1" + std::string(n - 1, '0'), n == b.size() ? b : std::string(n, '9'));
+    });
+  }
+  void integer(int64_t lo, int64_t hi) {
+    if (lo >= 0) return integer_from_to(lo, hi);
+    auto negative = [&] { text("-"), integer_from_to(std::max<int64_t>(1, -hi), -lo); };
+    if (hi < 0) return negative();
+    choice(2, [&](size_t i) {
+      if (i == 0) negative();
+      else integer_from_to(0, hi);
     });
   }
   void number() {
@@ -412,12 +569,26 @@ struct SchemaCompiler {
     return n;
   }
 
+  // A limit of an integer. As many digits as integer() writes.
+  int64_t limit(const Json& s, const char* key, int64_t otherwise, const std::string& path) {
+    const Json* v = s.get(key);
+    if (!v) return otherwise;
+    char* end = nullptr;
+    const long long n = std::strtoll(v->s.c_str(), &end, 10);
+    if (v->type != Json::Number || *end || n > kMost || n < -kMost) {
+      fail(path, std::string(key) + " must be a whole number of at most 18 digits");
+      return otherwise;
+    }
+    return n;
+  }
+  static constexpr int64_t kMost = 999999999999999999;
+
   void schema(const Json& s, const std::string& path) {
     if (!err.empty()) return;
     if (s.type == Json::Bool && s.b) return any_value();
     if (s.type != Json::Object) return fail(path, "expected an object");
-    static const char* const known[] = {"type", "properties", "required", "items", "minItems", "maxItems", "minLength", "maxLength", "enum", "const",
-                                        "anyOf", "oneOf", "$ref", "$defs", "definitions", "title", "description", "default", "examples", "$schema",
+    static const char* const known[] = {"type", "properties", "required", "items", "minItems", "maxItems", "minLength", "maxLength", "pattern", "enum", "const",
+                                        "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "anyOf", "oneOf", "$ref", "$defs", "definitions", "title", "description", "default", "examples", "$schema",
                                         "$id", "format", "additionalProperties"};
     for (const auto& m : s.members)
       if (std::none_of(std::begin(known), std::end(known), [&](const char* k) { return m.first == k; })) return fail(path, "\"" + m.first + "\" is not supported");
@@ -426,7 +597,8 @@ struct SchemaCompiler {
     // These stand alone here; what is beside them would have to hold as well.
     for (const char* k : {"$ref", "const", "enum", "anyOf", "oneOf"})
       if (s.get(k))
-        for (const char* other : {"$ref", "const", "enum", "anyOf", "oneOf", "type", "properties", "required", "items", "minItems", "maxItems", "minLength", "maxLength"})
+        for (const char* other : {"$ref", "const", "enum", "anyOf", "oneOf", "type", "properties", "required", "items", "minItems", "maxItems", "minLength", "maxLength", "pattern",
+                                  "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"})
           if (k != std::string(other) && s.get(other) && !(other == std::string("type") && (k == std::string("enum") || k == std::string("const"))))
             return fail(path, std::string("\"") + other + "\" beside \"" + k + "\" is not supported");
     if (const Json* r = s.get("$ref")) {
@@ -463,7 +635,7 @@ struct SchemaCompiler {
     if (!t && (s.get("properties") || s.get("required"))) return object(s, path);
     if (!t && s.get("items")) return typed("array", s, path);
     if (!t) {
-      for (const char* k : {"minItems", "maxItems", "minLength", "maxLength"})
+      for (const char* k : {"minItems", "maxItems", "minLength", "maxLength", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"})
         if (s.get(k)) return fail(path, std::string(k) + " needs a type");
       return any_value();
     }
@@ -475,12 +647,25 @@ struct SchemaCompiler {
   void typed(const std::string& t, const Json& s, const std::string& path) {
     if (t == "object") return s.get("properties") || s.get("required") || s.get("additionalProperties") ? object(s, path) : any_object();
     if (t == "string") {
+      if (const Json* p = s.get("pattern")) {
+        if (p->type != Json::String || s.get("minLength") || s.get("maxLength")) return fail(path, "pattern must be a string, without minLength and maxLength");
+        return pattern(p->s, path);
+      }
       const int64_t lo = count(s, "minLength", 0, path), hi = count(s, "maxLength", -1, path);
       if (hi >= 0 && hi < lo) return fail(path, "maxLength is under minLength");
       return string(lo, hi);
     }
-    if (t == "integer") return integer();
-    if (t == "number") return number();
+    if (t == "integer") {
+      const int64_t lo = std::max(limit(s, "minimum", -kMost, path), limit(s, "exclusiveMinimum", -kMost - 1, path) + 1);
+      const int64_t hi = std::min(limit(s, "maximum", kMost, path), limit(s, "exclusiveMaximum", kMost + 1, path) - 1);
+      if (lo > hi) return fail(path, "no whole number is within the limits");
+      return lo == -kMost && hi == kMost ? integer() : integer(lo, hi);
+    }
+    if (t == "number") {
+      for (const char* k : {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"})
+        if (s.get(k)) return fail(path, std::string("\"") + k + "\" is only supported for integers");
+      return number();
+    }
     if (t == "boolean") return choice(2, [&](size_t i) { text(i ? "false" : "true"); });
     if (t == "null") return text("null");
     if (t == "array") {
