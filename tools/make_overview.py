@@ -528,12 +528,16 @@ DOC = [
         ["**Answers in a JSON form.** Only words that still fit the form can be chosen", "All 64 answers could be read", "Known idea, our code", L("Test", "2026-12-24_json_download_documents.md")],
         ["**Questions about a document.** Finds the passages by their telling words, without a second model", "The right passage was among those given for 12 of 12 questions about a lease",
          "Known method (BM25), our code", L("Test", "2026-12-24_json_download_documents.md")],
+        ["**Doubting the question.** When half of a question's words, or a number in it, are missing from the passages, the model may say that the text has no answer, and the app can show a hint",
+         "Made-up answers without a hint: 19 of 72, instead of 47; costs 3 of 85 right answers", "Ours", L("Test", "2026-12-25_document_answers.md")],
     ]),
     ("h3", "Tried and left out"),
     ("list", [
         "**Coarser rounding in the prompt kernels:** accuracy loss would have grown from 0.16 to 0.52%, too much for a guessed 10% of speed. " + L("Numbers", "2026-12-25_prompt_speed.md"),
         "**Wide matrices in parts that fit the first cache:** no gain with 64 tokens, slower with 512. " + L("Numbers", "2026-12-25_prompt_speed.md"),
         "**Slowing down by Android's heat signal:** on this phone the signal does not see the slowdown. " + L("Numbers", "2026-12-16_thermal_signals.md"),
+        "**Using how sure the model is of its words to find made-up answers:** worked for Llama, hardly for Gemma, and added nothing to counting words. " + L("Numbers", "2026-12-25_document_answers.md"),
+        "**Asking the model afterwards whether the text has the answer:** no better than counting words, and it needs a second pass. " + L("Numbers", "2026-12-25_document_answers.md"),
     ]),
 
     ("h2", "trust", "How we know it is right"),

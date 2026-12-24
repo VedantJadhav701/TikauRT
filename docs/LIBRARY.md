@@ -130,8 +130,20 @@ chat.turns.value.last().passages   // where the answer comes from
 
 The library finds the passages that share the most telling words with the question and gives the model those. No second model is needed,
 but a question in other words than the text's ("cost" for "price") can miss. Getting text out of a PDF is up to the app.
-Answers can be wrong: in our test Llama 3.2 1B got 18 of 20 questions about two short texts right, and made something up for 2 of 6 that the
-text does not answer. Show the passages next to the answer.
+Answers can be wrong, and small models make something up when the text does not say. Two things help: if half of a question's words, or
+a number in it, are not in the passages, the model is told that it may say so; and `turn.unsure` is true for such a question, and for an
+answer with a number that the passages do not have. Show a hint then, and the passages next to every answer:
+
+```kotlin
+val turn = chat.turns.value.last()
+if (turn.unsure) hint("The text may not say this.")
+```
+
+Measured on 56 questions about four texts: Llama 3.2 1B made something up for 8 of the 24 that the text does not answer (14 without this),
+5 of them without the hint. The price: 2 of 32 answers that are in the text were denied. Qwen2.5 0.5B is too small to say that it does not
+know; there only the hint helps ([results](../bench/results/2026-12-25_document_answers.md)).
+
+For a question about a document the model always takes the most likely words, unless you give a `sampling`.
 
 ## Good to know
 
