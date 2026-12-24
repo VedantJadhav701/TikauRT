@@ -52,3 +52,8 @@ for byte those of the build before, and the unit tests compare every kernel with
 
 90% of the time is now in the matrix products. In Q4_0, 40 of 112 vector instructions per block turn integers into floats, because every 32
 activations have their own scale. MNN's format has a scale per 128 weights.
+
+**Tried and left out:** one scale per 256 activations, as our K-quant kernels have, for all layers except `ffn_down`. Perplexity over the
+usual 20 chunks of WikiText-2 (5,100 tokens) rises from 11.5937 to 11.6364, that is from 0.16% to 0.52% above the exact calculation
+(difference 0.0037 +- 0.0015 nats per token). For a guessed 10% of prompt speed that is a bad trade: accuracy is what the format is good at.
+The kernel for it was never written; the numbers come from the present kernel with coarser scales put in.
