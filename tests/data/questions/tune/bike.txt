@@ -1,0 +1,22 @@
+VOLTARA CITY 5: OWNER'S MANUAL (SHORT VERSION)
+
+Before the first ride
+Charge the battery completely before the first ride. An empty battery takes about 5 hours to charge; the light on the charger turns from red to green when it is full. Set the saddle so that your leg is almost straight at the lowest point of the pedal, and check that both brakes grip.
+
+Battery
+The battery holds 504 watt-hours and is enough for 60 to 110 kilometres, depending on the mode, the hills and the wind. It can be charged on the bicycle or taken out with the key. Do not charge it below 0 or above 40 degrees. If you do not ride for a longer time, store it half full in a dry room. After about 700 full charges it still has 70 percent of its capacity.
+
+Motor and modes
+The motor sits at the bottom bracket and helps up to 25 kilometres per hour. There are four modes: Eco, Tour, Sport and Boost. Hold the minus button for two seconds to get help with pushing, for example up a ramp. The display shows speed, mode and remaining range; press the light button to switch the lamps on and off.
+
+Tyres and brakes
+The tyres need between 2.5 and 4 bar. Use the lower value for gravel and snow, the higher one for asphalt. The disc brakes work with mineral oil; never fill in brake fluid for cars. Change the pads when they are thinner than 1 millimetre.
+
+Care
+Clean the bicycle with a soft brush and little water. Do not use a pressure washer: water can get into the motor. Oil the chain every 300 kilometres and after each ride in the rain. Have the first service done after 500 kilometres, and then once a year.
+
+If something is wrong
+Error 12 means that the speed sensor has lost its magnet: push the magnet on the spoke back to the mark. Error 31 means that the battery is too hot; let it cool for half an hour. For all other errors, turn the system off and on again and see a dealer if the message stays.
+
+Guarantee
+The frame is guaranteed for five years, the motor and the battery for two. The guarantee does not cover worn parts such as tyres, pads and the chain, nor damage from tuning kits.

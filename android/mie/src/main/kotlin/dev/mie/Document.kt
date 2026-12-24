@@ -113,6 +113,24 @@ public class Document(text: String) {
             return out
         }
 
+        private val NUMBER = Regex("\\d+(?:[.,]\\d+)*")
+        private val LIST = Regex("(?m)^\\s*\\d+[.)]\\s")
+
+        private fun numbers(text: String) = NUMBER.findAll(text).map { it.value.replace(Regex("[.,]"), "") }.toSet()
+
+        /**
+         * Whether the passages may not have the answer: half of the question's words are not in them, or a number of the question or of
+         * the answer is not.
+         */
+        fun doubtful(question: String, answer: String, passages: List<String>): Boolean {
+            val text = passages.joinToString("\n")
+            val known = numbers(text)
+            if (!known.containsAll(numbers(question)) || !(known + numbers(question)).containsAll(numbers(answer.replace(LIST, "")))) return true
+            val asked = terms(question).toSet()
+            val there = terms(text).toHashSet()
+            return asked.isNotEmpty() && asked.count { it in there } <= 0.5 * asked.size
+        }
+
         /** Words, cut to their beginning so that forms of a word are one ("payments", "payment"); pairs of characters where words are not separated. */
         fun terms(text: String): List<String> {
             val out = ArrayList<String>()
@@ -131,6 +149,6 @@ public class Document(text: String) {
         // Rare words count more by themselves, but in a short text these are not frequent enough to tell.
         private val COMMON = ("a an the is are was were be been am do does did has have had will would can could should shall may might must of in on at to for from by with as " +
             "and or not no if than then that this these those it its he she they we you i me my your our their his her who whom what when where which why how " +
-            "there here so but about into over under much many any some all please tell").split(' ').toHashSet()
+            "there here so but about into over under much many long often any some all please tell s").split(' ').toHashSet()
     }
 }

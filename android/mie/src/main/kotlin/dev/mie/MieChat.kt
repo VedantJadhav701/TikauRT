@@ -41,12 +41,28 @@ public class Turn internal constructor(
     internal fun with(answer: String, state: State) = Turn(question, answer, state, passages)
 
     /**
-     * The question as the model reads it. Measured (bench/results/2026-12-24_json_download_documents.md): asked to say when the
-     * text has no answer, small models say so of things that are in it.
+     * An answer about a [Document] that may be made up: half of the question's words are not in the [passages], or a number of the
+     * question or the answer is not. Show the passages then, or a hint. It does not find everything a model makes up.
+     */
+    public val unsure: Boolean
+        get() = passages.isNotEmpty() && state != State.Unfinished && Document.doubtful(question, answer, passages)
+
+    /**
+     * The question as the model reads it. Asked to say when the text has no answer, small models say so of things that are in it
+     * (bench/results/2026-12-24_json_download_documents.md), so they are asked that only where the question's words are missing from
+     * the passages (bench/results/2026-12-25_document_answers.md).
      */
     internal val asked: String
-        get() = if (passages.isEmpty()) question
-        else "${passages.joinToString("\n\n")}\n\nUse only the text above to answer in one or two sentences: $question"
+        get() = when {
+            passages.isEmpty() -> question
+            Document.doubtful(question, "", passages) -> "${passages.joinToString("\n\n")}\n\n$ASK_DOUBTFUL$question"
+            else -> "${passages.joinToString("\n\n")}\n\n$ASK$question"
+        }
+
+    internal companion object {
+        const val ASK = "Use only the text above to answer in one or two sentences: "
+        const val ASK_DOUBTFUL = "Use only the text above to answer in one or two sentences, or say that it is not mentioned: "
+    }
 }
 
 /**
@@ -73,6 +89,7 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
      * stops the model; the answer so far stays in the chat. An unfinished answer before it is kept as far as it was written.
      *
      * @param maxTokens the longest answer; 100 tokens are about 75 words.
+     * @param sampling how words are chosen; if not given, `Sampling()`, and [Sampling.Exact] for a question about a document.
      * @param jsonSchema if given, the answer is JSON that fits this schema (docs/LIBRARY.md lists what it may contain). Only the
      *   form is certain, not that the content is right; say in the question what you want in it. An answer that reaches
      *   [maxTokens] is cut off, and then not complete JSON: its [Turn.state] is [Turn.State.Stopped].
@@ -82,7 +99,7 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
     public fun send(
         question: String,
         maxTokens: Int = 512,
-        sampling: Sampling = Sampling(),
+        sampling: Sampling? = null,
         jsonSchema: String? = null,
         document: Document? = null,
     ): Flow<String> {
@@ -91,7 +108,8 @@ public class MieChat internal constructor(private val mie: Mie, public val name:
         if (jsonSchema != null) NativeEngine.schemaError(jsonSchema).let { require(it.isEmpty()) { it } }
         return answer(resume = false) {
             if (unfinished) finish(unfinishedText(it), Turn.State.Stopped)
-            run = Run(maxTokens, sampling.temperature, sampling.repeatPenalty, Random.nextLong(), jsonSchema)
+            val how = sampling ?: if (document == null) Sampling() else Sampling.Exact
+            run = Run(maxTokens, how.temperature, how.repeatPenalty, Random.nextLong(), jsonSchema)
             val passages = document?.find(question, _turns.value.lastOrNull()?.takeIf { it.passages.isNotEmpty() }?.question).orEmpty()
             _turns.value += Turn(question, "", Turn.State.Unfinished, passages)
             save()

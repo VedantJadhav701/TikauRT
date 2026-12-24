@@ -32,6 +32,34 @@ class DocumentTest {
     }
 
     @Test
+    fun knowsWhenTheTextMayNotSay() {
+        val d = Document(lease)
+        fun doubtful(q: String, a: String = "") = Document.doubtful(q, a, d.find(q))
+        for (q in listOf("When is the rent due?", "Which company services the boiler?", "How long is the tenant's notice period?", "When does the lease of 14 Harbour Street begin?"))
+            assertTrue(q, !doubtful(q))
+        for (q in listOf("Is there a swimming pool?", "What is the landlord's name?", "What happens in 2031?")) assertTrue(q, doubtful(q))
+        assertTrue(!doubtful("How much is the deposit?", "The deposit is 1680 euros:\n1. three instalments"))
+        assertTrue(doubtful("How much is the deposit?", "The deposit is 2,000 euros."))
+        assertTrue(!Document.doubtful("And when?", "", listOf("Something.")))  // no word to go by
+    }
+
+    /** Not a test: the input of tools/question_test.sh, when MIE_QUESTIONS names the file to write. */
+    @Test
+    fun writesTheQuestionsWithTheirPassages() {
+        val out = File(System.getenv("MIE_QUESTIONS") ?: return)
+        out.bufferedWriter().use { w ->
+            for (set in listOf("tune", "check")) for (f in File("../../tests/data/questions/$set").listFiles()!!.filter { it.extension == "tsv" }.sorted()) {
+                val d = Document(File(f.path.removeSuffix("tsv") + "txt").readText())
+                for (line in f.readLines()) {
+                    val (has, question, pattern) = line.split('\t').let { Triple(it[0], it[1], it.getOrElse(2) { "" }) }
+                    val p = d.find(question)
+                    w.write("$set${if (Document.doubtful(question, "", p)) "?" else ""}\t$has\t$question\t$pattern\n${p.joinToString("\n\n")}\n%%\n")
+                }
+            }
+        }
+    }
+
+    @Test
     fun keepsToTheLimitAndTheOrder() {
         val d = Document(lease.repeat(20))
         for (q in listOf("rent", "What does the tenant pay the landlord?", "xyzzy", "")) {

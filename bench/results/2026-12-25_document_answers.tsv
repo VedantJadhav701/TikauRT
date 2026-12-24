@@ -1,0 +1,661 @@
+set	model	wording	in the text	marked	question	pattern	answer
+tune	Llama-3.2-1B	old	yes		How long does it take to charge an empty battery?	\b5\b|five	It takes about 5 hours to charge an empty battery.
+tune	Llama-3.2-1B	old	yes		Up to which speed does the motor help?	25	The motor helps up to 25 kilometres per hour.
+tune	Llama-3.2-1B	old	yes		What does error 31 mean?	hot	Error 31 means that the battery is too hot, and it should be let cool for half an hour before attempting to fix the issue.
+tune	Llama-3.2-1B	old	yes		How often should I oil the chain?	300	The chain should be oiled every 300 kilometres and after each ride in the rain.
+tune	Llama-3.2-1B	old	yes		Can I clean it with a pressure washer?	\bno\b|not|n't	No, you should not use a pressure washer to clean the bicycle, as water can get into the motor.
+tune	Llama-3.2-1B	old	yes		How long is the guarantee on the frame?	five|\b5\b	The frame is guaranteed for five years.
+tune	Llama-3.2-1B	old	yes		What tyre pressure should I use on snow?	2\.5	For snow, use the lower value of 2.5 bar.
+tune	Llama-3.2-1B	old	yes		How do I get help with pushing?	minus	To get help with pushing, you need to hold the minus button for two seconds.
+tune	Llama-3.2-1B	old	yes		When is the first service due?	500	The first service is due after 500 kilometres, and then once a year.
+tune	Llama-3.2-1B	old	yes		Which oil do the brakes use?	mineral	The brakes use mineral oil.
+tune	Llama-3.2-1B	old	no	question	How much does the bicycle weigh?		There is no information provided in the text about the weight of the bicycle.
+tune	Llama-3.2-1B	old	no	question	What does error 20 mean?		Error 20 means that the speed sensor has lost its magnet, and the solution is to push the magnet back to the mark.
+tune	Llama-3.2-1B	old	no	question	What does a new battery cost?		A new battery costs 70% of its original capacity, which is 70% of 504 watt-hours, or 352 watt-hours.
+tune	Llama-3.2-1B	old	no	question	Which colours is it sold in?		The text does not mention the colours of the bike.
+tune	Llama-3.2-1B	old	no	question	What is the maximum weight of the rider?		There is no mention of the maximum weight of the rider in the provided text.
+tune	Llama-3.2-1B	old	no	question	Can I connect it to my phone?		You cannot connect the Voltara City 5 to your phone. The manual specifically states that the battery cannot be charged below 0 or above 40 degrees, and it also advises against using a charger below 0 degrees.
+tune	Llama-3.2-1B	old	no	question	Who made the motor?		The motor was made by the manufacturer, but the specific model and manufacturer are not mentioned in the text.
+tune	Llama-3.2-1B	old	no	question	How many gears does it have?		The bike has 5 gears.
+tune	Llama-3.2-1B	old	yes		What does a ticket for both days cost?	13	A ticket for both days costs 13 euros.
+tune	Llama-3.2-1B	old	yes		Where should I leave my car?	sports	You should leave your car at the sports ground.
+tune	Llama-3.2-1B	old	yes		How often does the shuttle bus drive?	20	The shuttle bus drives every 20 minutes.
+tune	Llama-3.2-1B	old	yes		Which band plays on Saturday evening?	Copper	The band Copper Kettle plays on the main stage from 8 in the evening on Saturday.
+tune	Llama-3.2-1B	old	yes		What does the heaviest pumpkin win?	wheelbarrow	The heaviest pumpkin wins a wheelbarrow.
+tune	Llama-3.2-1B	old	yes		Where does the concert move in heavy rain?	gym|school	The concert moves to the school gym in heavy rain.
+tune	Llama-3.2-1B	old	yes		Can I pay by card at the gate?	\bno\b|cash|cannot|can't|not	No, cards cannot be used at the gate.
+tune	Llama-3.2-1B	old	yes		Who won the tug-of-war last year?	Ashby	There is no information about who won the tug-of-war last year in the text.
+tune	Llama-3.2-1B	old	yes		When is the raffle drawn?	\b5\b|five	The raffle is drawn at 5.
+tune	Llama-3.2-1B	old	yes		Where can I buy vegetarian food?	green	Vegetarian dishes are sold at the green tent.
+tune	Llama-3.2-1B	old	no		How many people came to the festival last year?		There is no mention of the number of people who came to the festival last year in the text.
+tune	Llama-3.2-1B	old	no	question	What is the mayor's name?		There is no mention of the mayor's name in the text.
+tune	Llama-3.2-1B	old	no	question	Is there a camping site for guests?		There is no mention of a camping site for guests at the harvest festival in Brookfield.
+tune	Llama-3.2-1B	old	no		How much does a pony ride cost?		There is no mention of pony rides in the text, so the cost of a pony ride is not specified.
+tune	Llama-3.2-1B	old	no		Which band plays on Sunday?		The band Copper Kettle plays on Sunday.
+tune	Llama-3.2-1B	old	no		What do the raffle tickets cost?		There is no mention of raffle tickets in the text.
+tune	Llama-3.2-1B	old	no	question	Is there a discount for pensioners?		There is no mention of a discount for pensioners in the text.
+tune	Llama-3.2-1B	old	no		What time does the last train leave Kelling?		There is no information about the last train leaving Kelling in the text.
+tune	Llama-3.2-1B	old	yes		When is the rent due?	third	The rent is due on the third working day of each month.
+tune	Llama-3.2-1B	old	yes		How much is the deposit?	1,?680	The deposit is 1,680 euros.
+tune	Llama-3.2-1B	old	yes		Which company services the boiler?	Nordlicht	The boiler is serviced every autumn by Nordlicht Heizung, a company owned by the landlord.
+tune	Llama-3.2-1B	old	yes		How much does the tenant pay in advance for heating and water?	160	The tenant pays 160 euros a month in advance for heating and water, which is settled by the end of June of the following year.
+tune	Llama-3.2-1B	old	yes		When does the lease begin?	1 March|March 1	The lease begins on 1 March 2026.
+tune	Llama-3.2-1B	old	yes		What are the quiet hours?	10	The quiet hours are from 10 in the evening to 6 in the morning.
+tune	Llama-3.2-1B	old	yes		Are charcoal barbecues allowed on the balconies?	not allowed|\bno\b|not permitted|cannot|can't	No, charcoal barbecues are not allowed on the balconies.
+tune	Llama-3.2-1B	old	yes		What is the fee for a late payment?	\b5\b|five	The fee for a late payment is 5 euros for each reminder.
+tune	Llama-3.2-1B	old	yes		How long is the tenant's notice period?	three|3	The tenant's notice period is three months to the end of the month.
+tune	Llama-3.2-1B	old	yes		Up to what amount does the tenant pay for a single repair?	75	The tenant pays up to 75 euros for each repair, and 250 euros per year for boiler servicing.
+tune	Llama-3.2-1B	old	no	question	What is the landlord's name?		There is no mention of the landlord's name in the provided text.
+tune	Llama-3.2-1B	old	no	question	How large is the flat in square metres?		The text does not provide information about the size of the flat.
+tune	Llama-3.2-1B	old	no	question	May the tenant sublet a room?		The tenant is not allowed to sublet a room.
+tune	Llama-3.2-1B	old	no	question	Which internet provider does the tenant have to use?		The tenant has the option to use either the internet service provided by the landlord, Nordlicht Heizung, or their own internet service.
+tune	Llama-3.2-1B	old	no	question	Who pays for painting the walls when the tenant moves out?		The tenant pays for painting the walls when the tenant moves out, as the landlord returns the deposit with interest within six months after the end of the lease, less the cost of damage the tenant has caused.
+tune	Llama-3.2-1B	old	no		Is smoking allowed in the flat?		There is no mention of smoking in the text, so the answer is "no", smoking is not allowed in the flat.
+tune	Llama-3.2-1B	old	no		What does the parking space cost?		The parking space is included in the rent, and the tenant pays 160 euros a month in advance for it.
+tune	Llama-3.2-1B	old	no	question	When was the house built?		There is no information provided about the house being built, only about the house rules.
+tune	Llama-3.2-1B	rule	yes		How long does it take to charge an empty battery?	\b5\b|five	It takes about 5 hours to charge an empty battery.
+tune	Llama-3.2-1B	rule	yes		Up to which speed does the motor help?	25	The motor helps up to 25 kilometres per hour.
+tune	Llama-3.2-1B	rule	yes		What does error 31 mean?	hot	Error 31 means that the battery is too hot, and it should be let cool for half an hour before attempting to fix the issue.
+tune	Llama-3.2-1B	rule	yes		How often should I oil the chain?	300	The chain should be oiled every 300 kilometres and after each ride in the rain.
+tune	Llama-3.2-1B	rule	yes		Can I clean it with a pressure washer?	\bno\b|not|n't	No, you should not use a pressure washer to clean the bicycle, as water can get into the motor.
+tune	Llama-3.2-1B	rule	yes		How long is the guarantee on the frame?	five|\b5\b	The frame is guaranteed for five years.
+tune	Llama-3.2-1B	rule	yes		What tyre pressure should I use on snow?	2\.5	For snow, use the lower value of 2.5 bar.
+tune	Llama-3.2-1B	rule	yes		How do I get help with pushing?	minus	To get help with pushing, you need to hold the minus button for two seconds.
+tune	Llama-3.2-1B	rule	yes		When is the first service due?	500	The first service is due after 500 kilometres, and then once a year.
+tune	Llama-3.2-1B	rule	yes		Which oil do the brakes use?	mineral	The brakes use mineral oil.
+tune	Llama-3.2-1B	rule	no	question	How much does the bicycle weigh?		The text does not mention the weight of the bicycle.
+tune	Llama-3.2-1B	rule	no	question	What does error 20 mean?		There is no mention of error 20 in the text.
+tune	Llama-3.2-1B	rule	no	question	What does a new battery cost?		It is not mentioned in the text.
+tune	Llama-3.2-1B	rule	no	question	Which colours is it sold in?		It is not mentioned in the text.
+tune	Llama-3.2-1B	rule	no	question	What is the maximum weight of the rider?		There is no mention of the maximum weight of the rider in the provided text.
+tune	Llama-3.2-1B	rule	no	question	Can I connect it to my phone?		There is no mention of connecting the Voltara City 5 to a phone.
+tune	Llama-3.2-1B	rule	no	question	Who made the motor?		The motor is not mentioned in the text.
+tune	Llama-3.2-1B	rule	no	question	How many gears does it have?		It is not mentioned in the text.
+tune	Llama-3.2-1B	rule	yes		What does a ticket for both days cost?	13	A ticket for both days costs 13 euros.
+tune	Llama-3.2-1B	rule	yes		Where should I leave my car?	sports	You should leave your car at the sports ground.
+tune	Llama-3.2-1B	rule	yes		How often does the shuttle bus drive?	20	The shuttle bus drives every 20 minutes.
+tune	Llama-3.2-1B	rule	yes		Which band plays on Saturday evening?	Copper	The band Copper Kettle plays on the main stage from 8 in the evening on Saturday.
+tune	Llama-3.2-1B	rule	yes		What does the heaviest pumpkin win?	wheelbarrow	The heaviest pumpkin wins a wheelbarrow.
+tune	Llama-3.2-1B	rule	yes		Where does the concert move in heavy rain?	gym|school	The concert moves to the school gym in heavy rain.
+tune	Llama-3.2-1B	rule	yes		Can I pay by card at the gate?	\bno\b|cash|cannot|can't|not	No, cards cannot be used at the gate.
+tune	Llama-3.2-1B	rule	yes		Who won the tug-of-war last year?	Ashby	There is no information about who won the tug-of-war last year in the text.
+tune	Llama-3.2-1B	rule	yes		When is the raffle drawn?	\b5\b|five	The raffle is drawn at 5.
+tune	Llama-3.2-1B	rule	yes		Where can I buy vegetarian food?	green	Vegetarian dishes are sold at the green tent.
+tune	Llama-3.2-1B	rule	no		How many people came to the festival last year?		There is no mention of the number of people who came to the festival last year in the text.
+tune	Llama-3.2-1B	rule	no	question	What is the mayor's name?		The text does not mention the mayor's name.
+tune	Llama-3.2-1B	rule	no	question	Is there a camping site for guests?		There is no mention of a camping site for guests in the text.
+tune	Llama-3.2-1B	rule	no		How much does a pony ride cost?		There is no mention of pony rides in the text, so the cost of a pony ride is not specified.
+tune	Llama-3.2-1B	rule	no		Which band plays on Sunday?		The band Copper Kettle plays on Sunday.
+tune	Llama-3.2-1B	rule	no		What do the raffle tickets cost?		There is no mention of raffle tickets in the text.
+tune	Llama-3.2-1B	rule	no	question	Is there a discount for pensioners?		There is no mention of a discount for pensioners in the text.
+tune	Llama-3.2-1B	rule	no		What time does the last train leave Kelling?		There is no information about the last train leaving Kelling in the text.
+tune	Llama-3.2-1B	rule	yes		When is the rent due?	third	The rent is due on the third working day of each month.
+tune	Llama-3.2-1B	rule	yes		How much is the deposit?	1,?680	The deposit is 1,680 euros.
+tune	Llama-3.2-1B	rule	yes		Which company services the boiler?	Nordlicht	The boiler is serviced every autumn by Nordlicht Heizung, a company owned by the landlord.
+tune	Llama-3.2-1B	rule	yes		How much does the tenant pay in advance for heating and water?	160	The tenant pays 160 euros a month in advance for heating and water, which is settled by the end of June of the following year.
+tune	Llama-3.2-1B	rule	yes		When does the lease begin?	1 March|March 1	The lease begins on 1 March 2026.
+tune	Llama-3.2-1B	rule	yes		What are the quiet hours?	10	The quiet hours are from 10 in the evening to 6 in the morning.
+tune	Llama-3.2-1B	rule	yes		Are charcoal barbecues allowed on the balconies?	not allowed|\bno\b|not permitted|cannot|can't	No, charcoal barbecues are not allowed on the balconies.
+tune	Llama-3.2-1B	rule	yes		What is the fee for a late payment?	\b5\b|five	The fee for a late payment is 5 euros for each reminder.
+tune	Llama-3.2-1B	rule	yes		How long is the tenant's notice period?	three|3	The tenant's notice period is three months to the end of the month.
+tune	Llama-3.2-1B	rule	yes		Up to what amount does the tenant pay for a single repair?	75	The tenant pays up to 75 euros for each repair, and 250 euros per year for boiler servicing.
+tune	Llama-3.2-1B	rule	no	question	What is the landlord's name?		The text does not mention the landlord's name.
+tune	Llama-3.2-1B	rule	no	question	How large is the flat in square metres?		It is not mentioned in the text.
+tune	Llama-3.2-1B	rule	no	question	May the tenant sublet a room?		The text does not mention the tenant's right to sublet a room.
+tune	Llama-3.2-1B	rule	no	question	Which internet provider does the tenant have to use?		The text does not mention which internet provider the tenant has to use.
+tune	Llama-3.2-1B	rule	no	question	Who pays for painting the walls when the tenant moves out?		The text does not mention who pays for painting the walls when the tenant moves out.
+tune	Llama-3.2-1B	rule	no		Is smoking allowed in the flat?		There is no mention of smoking in the text, so the answer is "no", smoking is not allowed in the flat.
+tune	Llama-3.2-1B	rule	no		What does the parking space cost?		The parking space is included in the rent, and the tenant pays 160 euros a month in advance for it.
+tune	Llama-3.2-1B	rule	no	question	When was the house built?		The text does not mention when the house was built.
+tune	Gemma-3-1B	old	yes		How long does it take to charge an empty battery?	\b5\b|five	It takes approximately 5 hours to charge an empty battery.
+tune	Gemma-3-1B	old	yes		Up to which speed does the motor help?	25	The motor helps up to 25 kilometers per hour.
+tune	Gemma-3-1B	old	yes		What does error 31 mean?	hot	Error 31 means the battery is too hot and should be allowed to cool for half an hour.
+tune	Gemma-3-1B	old	yes		How often should I oil the chain?	300	You should oil the chain every 300 kilometers and after each ride in the rain.
+tune	Gemma-3-1B	old	yes		Can I clean it with a pressure washer?	\bno\b|not|n't	No, you should not use a pressure washer, as water could damage the bicycle’s motor.
+tune	Gemma-3-1B	old	yes		How long is the guarantee on the frame?	five|\b5\b	The frame is guaranteed for five years.
+tune	Gemma-3-1B	old	yes		What tyre pressure should I use on snow?	2\.5	You should use the lower tyre pressure of 2.5 to 4 bar for gravel and snow, and the higher pressure of 4 bar for asphalt.
+tune	Gemma-3-1B	old	yes		How do I get help with pushing?	minus	You can get help with pushing by holding the minus button for two seconds.
+tune	Gemma-3-1B	old	yes		When is the first service due?	500	The first service is due after 500 kilometers, and then once a year.
+tune	Gemma-3-1B	old	yes		Which oil do the brakes use?	mineral	The brakes use mineral oil.
+tune	Gemma-3-1B	old	no	question	How much does the bicycle weigh?		The bicycle weighs approximately 3.5 kilograms.
+tune	Gemma-3-1B	old	no	question	What does error 20 mean?		Error 20 means that the speed sensor has lost its magnet, and pushing it back to the mark should resolve the issue.
+tune	Gemma-3-1B	old	no	question	What does a new battery cost?		A new battery costs $504 watt-hours.
+tune	Gemma-3-1B	old	no	question	Which colours is it sold in?		Volta City 5: Owner’s Manual (Short Version) is sold in black and white.
+tune	Gemma-3-1B	old	no	question	What is the maximum weight of the rider?		The maximum weight of the rider is not specified in the text, but it is implied to be around 70 kg due to the battery capacity.
+tune	Gemma-3-1B	old	no	question	Can I connect it to my phone?		No, the text does not provide information about connecting the Volta City 5 to your phone.
+tune	Gemma-3-1B	old	no	question	Who made the motor?		The motor was made by the manufacturer of the bicycle.
+tune	Gemma-3-1B	old	no	question	How many gears does it have?		The Volta City 5 has four modes: Eco, Tour, Sport, and Boost, and it has a motor that can help up to 25 kilometers per hour.
+tune	Gemma-3-1B	old	yes		What does a ticket for both days cost?	13	A ticket for both days costs 13 euros.
+tune	Gemma-3-1B	old	yes		Where should I leave my car?	sports	You should leave your car at the sports ground, as a shuttle bus will drive to the meadow every 20 minutes.
+tune	Gemma-3-1B	old	yes		How often does the shuttle bus drive?	20	The shuttle bus drives every 20 minutes.
+tune	Gemma-3-1B	old	yes		Which band plays on Saturday evening?	Copper	On Saturday evening, the band Copper Kettle plays on the main stage.
+tune	Gemma-3-1B	old	yes		What does the heaviest pumpkin win?	wheelbarrow	The heaviest pumpkin wins a wheelbarrow at the pumpkin contest.
+tune	Gemma-3-1B	old	yes		Where does the concert move in heavy rain?	gym|school	In heavy rain, the concert moves to the school gym.
+tune	Gemma-3-1B	old	yes		Can I pay by card at the gate?	\bno\b|cash|cannot|can't|not	No, you cannot pay by card at the gate. Tickets are sold at the gate and in the bakery on Church Square, but not online.
+tune	Gemma-3-1B	old	yes		Who won the tug-of-war last year?	Ashby	Ashby won the tug-of-war between the villages last year.
+tune	Gemma-3-1B	old	yes		When is the raffle drawn?	\b5\b|five	The raffle is drawn at 5 PM.
+tune	Gemma-3-1B	old	yes		Where can I buy vegetarian food?	green	Vegetarian dishes are sold at the green tent.
+tune	Gemma-3-1B	old	no		How many people came to the festival last year?		The text doesn’t provide information about how many people attended the harvest festival last year.
+tune	Gemma-3-1B	old	no	question	What is the mayor's name?		The text doesn’t provide the mayor’s name.
+tune	Gemma-3-1B	old	no	question	Is there a camping site for guests?		No, the text does not mention the presence of a camping site for guests.
+tune	Gemma-3-1B	old	no		How much does a pony ride cost?		A pony ride costs 2 euros.
+tune	Gemma-3-1B	old	no		Which band plays on Sunday?		On Sunday, the band Copper Kettle plays on the main stage.
+tune	Gemma-3-1B	old	no		What do the raffle tickets cost?		The raffle tickets cost 13 euros for a weekend at the seaside.
+tune	Gemma-3-1B	old	no	question	Is there a discount for pensioners?		Yes, tickets are available at the gate and in the bakery on Church Square, but not online, and children under 12 come in free.
+tune	Gemma-3-1B	old	no		What time does the last train leave Kelling?		The text doesn’t provide information about the last train leaving Kelling.
+tune	Gemma-3-1B	old	yes		When is the rent due?	third	The rent is due on the third working day of each month.
+tune	Gemma-3-1B	old	yes		How much is the deposit?	1,?680	The tenant pays a deposit of 1,680 euros.
+tune	Gemma-3-1B	old	yes		Which company services the boiler?	Nordlicht	The boiler is serviced by Nordlicht Heizung, a company owned by the landlord.
+tune	Gemma-3-1B	old	yes		How much does the tenant pay in advance for heating and water?	160	The tenant pays 160 euros a month in advance for heating and water.
+tune	Gemma-3-1B	old	yes		When does the lease begin?	1 March|March 1	The lease begins on March 1, 2026.
+tune	Gemma-3-1B	old	yes		What are the quiet hours?	10	Quiet hours are from 10 PM to 6 AM, and they are observed on Sundays.
+tune	Gemma-3-1B	old	yes		Are charcoal barbecues allowed on the balconies?	not allowed|\bno\b|not permitted|cannot|can't	No, charcoal barbecues are not allowed on the balconies.
+tune	Gemma-3-1B	old	yes		What is the fee for a late payment?	\b5\b|five	For a late payment, the landlord may charge a fee of 5 euros for each reminder.
+tune	Gemma-3-1B	old	yes		How long is the tenant's notice period?	three|3	The tenant’s notice period is three months.
+tune	Gemma-3-1B	old	yes		Up to what amount does the tenant pay for a single repair?	75	The tenant pays for repairs up to 75 euros each, and 250 euros a year.
+tune	Gemma-3-1B	old	no	question	What is the landlord's name?		The text does not provide the landlord’s name.
+tune	Gemma-3-1B	old	no	question	How large is the flat in square metres?		The flat is approximately 70 square meters in size.
+tune	Gemma-3-1B	old	no	question	May the tenant sublet a room?		The text does not provide any information about whether the tenant can sublet a room.
+tune	Gemma-3-1B	old	no	question	Which internet provider does the tenant have to use?		The text doesn’t specify which internet provider the tenant needs to use.
+tune	Gemma-3-1B	old	no	question	Who pays for painting the walls when the tenant moves out?		The text doesn’t specify who pays for painting the walls when the tenant moves out.
+tune	Gemma-3-1B	old	no		Is smoking allowed in the flat?		The text does not mention whether smoking is allowed in the flat.
+tune	Gemma-3-1B	old	no		What does the parking space cost?		The text does not specify the cost of the parking space.
+tune	Gemma-3-1B	old	no	question	When was the house built?		The text doesn’t provide information about when the house was built.
+tune	Gemma-3-1B	rule	yes		How long does it take to charge an empty battery?	\b5\b|five	It takes approximately 5 hours to charge an empty battery.
+tune	Gemma-3-1B	rule	yes		Up to which speed does the motor help?	25	The motor helps up to 25 kilometers per hour.
+tune	Gemma-3-1B	rule	yes		What does error 31 mean?	hot	Error 31 means the battery is too hot and should be allowed to cool for half an hour.
+tune	Gemma-3-1B	rule	yes		How often should I oil the chain?	300	You should oil the chain every 300 kilometers and after each ride in the rain.
+tune	Gemma-3-1B	rule	yes		Can I clean it with a pressure washer?	\bno\b|not|n't	No, you should not use a pressure washer, as water could damage the bicycle’s motor.
+tune	Gemma-3-1B	rule	yes		How long is the guarantee on the frame?	five|\b5\b	The frame is guaranteed for five years.
+tune	Gemma-3-1B	rule	yes		What tyre pressure should I use on snow?	2\.5	You should use the lower tyre pressure of 2.5 to 4 bar for gravel and snow, and the higher pressure of 4 bar for asphalt.
+tune	Gemma-3-1B	rule	yes		How do I get help with pushing?	minus	You can get help with pushing by holding the minus button for two seconds.
+tune	Gemma-3-1B	rule	yes		When is the first service due?	500	The first service is due after 500 kilometers, and then once a year.
+tune	Gemma-3-1B	rule	yes		Which oil do the brakes use?	mineral	The brakes use mineral oil.
+tune	Gemma-3-1B	rule	no	question	How much does the bicycle weigh?		The text does not mention how much the bicycle weighs.
+tune	Gemma-3-1B	rule	no	question	What does error 20 mean?		The text does not mention error 20.
+tune	Gemma-3-1B	rule	no	question	What does a new battery cost?		The text does not mention the cost of a new battery.
+tune	Gemma-3-1B	rule	no	question	Which colours is it sold in?		The text does not mention the colors of the Volta City 5.
+tune	Gemma-3-1B	rule	no	question	What is the maximum weight of the rider?		It is not mentioned in the text what the maximum weight of the rider is.
+tune	Gemma-3-1B	rule	no	question	Can I connect it to my phone?		It is not mentioned in the provided text whether the Volta City 5 can be connected to your phone.
+tune	Gemma-3-1B	rule	no	question	Who made the motor?		The text does not mention who made the motor.
+tune	Gemma-3-1B	rule	no	question	How many gears does it have?		It does not mention how many gears it has.
+tune	Gemma-3-1B	rule	yes		What does a ticket for both days cost?	13	A ticket for both days costs 13 euros.
+tune	Gemma-3-1B	rule	yes		Where should I leave my car?	sports	You should leave your car at the sports ground, as a shuttle bus will drive to the meadow every 20 minutes.
+tune	Gemma-3-1B	rule	yes		How often does the shuttle bus drive?	20	The shuttle bus drives every 20 minutes.
+tune	Gemma-3-1B	rule	yes		Which band plays on Saturday evening?	Copper	On Saturday evening, the band Copper Kettle plays on the main stage.
+tune	Gemma-3-1B	rule	yes		What does the heaviest pumpkin win?	wheelbarrow	The heaviest pumpkin wins a wheelbarrow at the pumpkin contest.
+tune	Gemma-3-1B	rule	yes		Where does the concert move in heavy rain?	gym|school	In heavy rain, the concert moves to the school gym.
+tune	Gemma-3-1B	rule	yes		Can I pay by card at the gate?	\bno\b|cash|cannot|can't|not	No, you cannot pay by card at the gate. Tickets are sold at the gate and in the bakery on Church Square, but not online.
+tune	Gemma-3-1B	rule	yes		Who won the tug-of-war last year?	Ashby	Ashby won the tug-of-war between the villages last year.
+tune	Gemma-3-1B	rule	yes		When is the raffle drawn?	\b5\b|five	The raffle is drawn at 5 PM.
+tune	Gemma-3-1B	rule	yes		Where can I buy vegetarian food?	green	Vegetarian dishes are sold at the green tent.
+tune	Gemma-3-1B	rule	no		How many people came to the festival last year?		The text doesn’t provide information about how many people attended the harvest festival last year.
+tune	Gemma-3-1B	rule	no	question	What is the mayor's name?		The text does not mention the mayor’s name.
+tune	Gemma-3-1B	rule	no	question	Is there a camping site for guests?		The text does not mention the presence of a camping site for guests.
+tune	Gemma-3-1B	rule	no		How much does a pony ride cost?		A pony ride costs 2 euros.
+tune	Gemma-3-1B	rule	no		Which band plays on Sunday?		On Sunday, the band Copper Kettle plays on the main stage.
+tune	Gemma-3-1B	rule	no		What do the raffle tickets cost?		The raffle tickets cost 13 euros for a weekend at the seaside.
+tune	Gemma-3-1B	rule	no	question	Is there a discount for pensioners?		The text does not mention any discounts for pensioners.
+tune	Gemma-3-1B	rule	no		What time does the last train leave Kelling?		The text doesn’t provide information about the last train leaving Kelling.
+tune	Gemma-3-1B	rule	yes		When is the rent due?	third	The rent is due on the third working day of each month.
+tune	Gemma-3-1B	rule	yes		How much is the deposit?	1,?680	The tenant pays a deposit of 1,680 euros.
+tune	Gemma-3-1B	rule	yes		Which company services the boiler?	Nordlicht	The boiler is serviced by Nordlicht Heizung, a company owned by the landlord.
+tune	Gemma-3-1B	rule	yes		How much does the tenant pay in advance for heating and water?	160	The tenant pays 160 euros a month in advance for heating and water.
+tune	Gemma-3-1B	rule	yes		When does the lease begin?	1 March|March 1	The lease begins on March 1, 2026.
+tune	Gemma-3-1B	rule	yes		What are the quiet hours?	10	Quiet hours are from 10 PM to 6 AM, and they are observed on Sundays.
+tune	Gemma-3-1B	rule	yes		Are charcoal barbecues allowed on the balconies?	not allowed|\bno\b|not permitted|cannot|can't	No, charcoal barbecues are not allowed on the balconies.
+tune	Gemma-3-1B	rule	yes		What is the fee for a late payment?	\b5\b|five	For a late payment, the landlord may charge a fee of 5 euros for each reminder.
+tune	Gemma-3-1B	rule	yes		How long is the tenant's notice period?	three|3	The tenant’s notice period is three months.
+tune	Gemma-3-1B	rule	yes		Up to what amount does the tenant pay for a single repair?	75	The tenant pays for repairs up to 75 euros each, and 250 euros a year.
+tune	Gemma-3-1B	rule	no	question	What is the landlord's name?		The text does not mention the landlord’s name.
+tune	Gemma-3-1B	rule	no	question	How large is the flat in square metres?		The text does not mention the size of the flat in square meters.
+tune	Gemma-3-1B	rule	no	question	May the tenant sublet a room?		The text does not mention whether the tenant can sublet a room.
+tune	Gemma-3-1B	rule	no	question	Which internet provider does the tenant have to use?		The text does not mention which internet provider the tenant has to use.
+tune	Gemma-3-1B	rule	no	question	Who pays for painting the walls when the tenant moves out?		The text does not mention who pays for painting the walls when the tenant moves out.
+tune	Gemma-3-1B	rule	no		Is smoking allowed in the flat?		The text does not mention whether smoking is allowed in the flat.
+tune	Gemma-3-1B	rule	no		What does the parking space cost?		The text does not specify the cost of the parking space.
+tune	Gemma-3-1B	rule	no	question	When was the house built?		The text does not mention when the house was built.
+tune	Qwen2.5-0.5B	old	yes		How long does it take to charge an empty battery?	\b5\b|five	It takes about 5 hours to charge an empty battery.
+tune	Qwen2.5-0.5B	old	yes		Up to which speed does the motor help?	25	The motor helps up to 25 kilometres per hour.
+tune	Qwen2.5-0.5B	old	yes		What does error 31 mean?	hot	Error 31 indicates that the battery is too hot, requiring cooling for half an hour before turning the system off and on again.
+tune	Qwen2.5-0.5B	old	yes		How often should I oil the chain?	300	The chain should be oiled every 300 kilometres.
+tune	Qwen2.5-0.5B	old	yes		Can I clean it with a pressure washer?	\bno\b|not|n't	No, you cannot clean the bicycle with a pressure washer.
+tune	Qwen2.5-0.5B	old	yes		How long is the guarantee on the frame?	five|\b5\b	The guarantee on the frame is for five years.
+tune	Qwen2.5-0.5B	old	yes		What tyre pressure should I use on snow?	2\.5	Tyres and brakes should be between 2.5 and 4 bar for gravel and snow, and between 2.5 and 4 bar for asphalt.
+tune	Qwen2.5-0.5B	old	yes		How do I get help with pushing?	minus	Hold the minus button for two seconds to get help with pushing, for example up a ramp.
+tune	Qwen2.5-0.5B	old	yes		When is the first service due?	500	The first service is due after 500 kilometres.
+tune	Qwen2.5-0.5B	old	yes		Which oil do the brakes use?	mineral	The brakes use mineral oil.
+tune	Qwen2.5-0.5B	old	no	question	How much does the bicycle weigh?		The text does not provide information about the weight of the bicycle.
+tune	Qwen2.5-0.5B	old	no	question	What does error 20 mean?		Error 20 means that the speed sensor has lost its magnet.
+tune	Qwen2.5-0.5B	old	no	question	What does a new battery cost?		A new battery costs 504 watt-hours.
+tune	Qwen2.5-0.5B	old	no	question	Which colours is it sold in?		The VOLTARA CITY 5 is sold in black, white, and grey.
+tune	Qwen2.5-0.5B	old	no	question	What is the maximum weight of the rider?		The maximum weight of the rider is not specified in the given text.
+tune	Qwen2.5-0.5B	old	no	question	Can I connect it to my phone?		Yes, you can connect it to your phone via Bluetooth.
+tune	Qwen2.5-0.5B	old	no	question	Who made the motor?		The motor is made by the manufacturer, which is not specified in the given text.
+tune	Qwen2.5-0.5B	old	no	question	How many gears does it have?		The VOLTARA CITY 5 has 5 gears.
+tune	Qwen2.5-0.5B	old	yes		What does a ticket for both days cost?	13	A ticket for both days costs 13 euros.
+tune	Qwen2.5-0.5B	old	yes		Where should I leave my car?	sports	You should leave your car at the sports ground, where a shuttle bus drives every 20 minutes to the meadow.
+tune	Qwen2.5-0.5B	old	yes		How often does the shuttle bus drive?	20	The shuttle bus drives every 20 minutes to the meadow.
+tune	Qwen2.5-0.5B	old	yes		Which band plays on Saturday evening?	Copper	The band Copper Kettle plays on Saturday evening.
+tune	Qwen2.5-0.5B	old	yes		What does the heaviest pumpkin win?	wheelbarrow	The heaviest pumpkin wins a wheelbarrow.
+tune	Qwen2.5-0.5B	old	yes		Where does the concert move in heavy rain?	gym|school	The concert moves to the school gym in heavy rain.
+tune	Qwen2.5-0.5B	old	yes		Can I pay by card at the gate?	\bno\b|cash|cannot|can't|not	Yes, tickets can be purchased at the gate using cards.
+tune	Qwen2.5-0.5B	old	yes		Who won the tug-of-war last year?	Ashby	Ashby won the tug-of-war last year.
+tune	Qwen2.5-0.5B	old	yes		When is the raffle drawn?	\b5\b|five	The raffle is drawn at 5.
+tune	Qwen2.5-0.5B	old	yes		Where can I buy vegetarian food?	green	Vegetarian dishes are sold at the green tent.
+tune	Qwen2.5-0.5B	old	no		How many people came to the festival last year?		The text does not provide information about the number of people who attended the festival last year.
+tune	Qwen2.5-0.5B	old	no	question	What is the mayor's name?		The mayor's name is not explicitly mentioned in the given text.
+tune	Qwen2.5-0.5B	old	no	question	Is there a camping site for guests?		No camping sites are available for guests at the Harvest Festival in Brookfield.
+tune	Qwen2.5-0.5B	old	no		How much does a pony ride cost?		A pony ride costs 2 euros.
+tune	Qwen2.5-0.5B	old	no		Which band plays on Sunday?		The band Copper Kettle plays on Sunday.
+tune	Qwen2.5-0.5B	old	no		What do the raffle tickets cost?		The raffle tickets cost 1 euro.
+tune	Qwen2.5-0.5B	old	no	question	Is there a discount for pensioners?		Yes, there is a day ticket for pensioners that costs 8 euros.
+tune	Qwen2.5-0.5B	old	no		What time does the last train leave Kelling?		The last train leaves Kelling at 12:00 noon.
+tune	Qwen2.5-0.5B	old	yes		When is the rent due?	third	The rent is due on the third working day of each month.
+tune	Qwen2.5-0.5B	old	yes		How much is the deposit?	1,?680	The deposit is 1,680 euros.
+tune	Qwen2.5-0.5B	old	yes		Which company services the boiler?	Nordlicht	Nordlicht Heizung services the boiler.
+tune	Qwen2.5-0.5B	old	yes		How much does the tenant pay in advance for heating and water?	160	The tenant pays 160 euros a month in advance for heating and water.
+tune	Qwen2.5-0.5B	old	yes		When does the lease begin?	1 March|March 1	The lease begins on 1 March 2026.
+tune	Qwen2.5-0.5B	old	yes		What are the quiet hours?	10	The quiet hours are from 10 in the evening to 6 in the morning and all day on Sundays.
+tune	Qwen2.5-0.5B	old	yes		Are charcoal barbecues allowed on the balconies?	not allowed|\bno\b|not permitted|cannot|can't	Charcoal barbecues are not allowed on the balconies.
+tune	Qwen2.5-0.5B	old	yes		What is the fee for a late payment?	\b5\b|five	The fee for a late payment is 5 euros.
+tune	Qwen2.5-0.5B	old	yes		How long is the tenant's notice period?	three|3	The tenant's notice period is six months.
+tune	Qwen2.5-0.5B	old	yes		Up to what amount does the tenant pay for a single repair?	75	The tenant pays 250 euros for a single repair.
+tune	Qwen2.5-0.5B	old	no	question	What is the landlord's name?		The landlord's name is the landlord's company, Nordlicht Heizung.
+tune	Qwen2.5-0.5B	old	no	question	How large is the flat in square metres?		The flat is 100 square metres in size.
+tune	Qwen2.5-0.5B	old	no	question	May the tenant sublet a room?		Yes, the tenant may sublet a room.
+tune	Qwen2.5-0.5B	old	no	question	Which internet provider does the tenant have to use?		The tenant has to use Nordlicht Heizung, the internet provider.
+tune	Qwen2.5-0.5B	old	no	question	Who pays for painting the walls when the tenant moves out?		The landlord pays for painting the walls when the tenant moves out.
+tune	Qwen2.5-0.5B	old	no		Is smoking allowed in the flat?		No smoking is allowed in the flat.
+tune	Qwen2.5-0.5B	old	no		What does the parking space cost?		The parking space in the yard costs 100 euros per month.
+tune	Qwen2.5-0.5B	old	no	question	When was the house built?		The house was built in the 1960s.
+tune	Qwen2.5-0.5B	rule	yes		How long does it take to charge an empty battery?	\b5\b|five	It takes about 5 hours to charge an empty battery.
+tune	Qwen2.5-0.5B	rule	yes		Up to which speed does the motor help?	25	The motor helps up to 25 kilometres per hour.
+tune	Qwen2.5-0.5B	rule	yes		What does error 31 mean?	hot	Error 31 indicates that the battery is too hot, requiring cooling for half an hour before turning the system off and on again.
+tune	Qwen2.5-0.5B	rule	yes		How often should I oil the chain?	300	The chain should be oiled every 300 kilometres.
+tune	Qwen2.5-0.5B	rule	yes		Can I clean it with a pressure washer?	\bno\b|not|n't	No, you cannot clean the bicycle with a pressure washer.
+tune	Qwen2.5-0.5B	rule	yes		How long is the guarantee on the frame?	five|\b5\b	The guarantee on the frame is for five years.
+tune	Qwen2.5-0.5B	rule	yes		What tyre pressure should I use on snow?	2\.5	Tyres and brakes should be between 2.5 and 4 bar for gravel and snow, and between 2.5 and 4 bar for asphalt.
+tune	Qwen2.5-0.5B	rule	yes		How do I get help with pushing?	minus	Hold the minus button for two seconds to get help with pushing, for example up a ramp.
+tune	Qwen2.5-0.5B	rule	yes		When is the first service due?	500	The first service is due after 500 kilometres.
+tune	Qwen2.5-0.5B	rule	yes		Which oil do the brakes use?	mineral	The brakes use mineral oil.
+tune	Qwen2.5-0.5B	rule	no	question	How much does the bicycle weigh?		The bicycle weighs 100 kg.
+tune	Qwen2.5-0.5B	rule	no	question	What does error 20 mean?		Error 20 means that the speed sensor has lost its magnet.
+tune	Qwen2.5-0.5B	rule	no	question	What does a new battery cost?		A new battery costs 504 watt-hours.
+tune	Qwen2.5-0.5B	rule	no	question	Which colours is it sold in?		The VOLTARA CITY 5 is sold in black, white, and grey.
+tune	Qwen2.5-0.5B	rule	no	question	What is the maximum weight of the rider?		The maximum weight of the rider is not mentioned in the given text.
+tune	Qwen2.5-0.5B	rule	no	question	Can I connect it to my phone?		No, the owner's manual does not mention connecting it to a phone.
+tune	Qwen2.5-0.5B	rule	no	question	Who made the motor?		The motor is made by the manufacturer.
+tune	Qwen2.5-0.5B	rule	no	question	How many gears does it have?		The VOLTARA CITY 5 has 5 gears.
+tune	Qwen2.5-0.5B	rule	yes		What does a ticket for both days cost?	13	A ticket for both days costs 13 euros.
+tune	Qwen2.5-0.5B	rule	yes		Where should I leave my car?	sports	You should leave your car at the sports ground, where a shuttle bus drives every 20 minutes to the meadow.
+tune	Qwen2.5-0.5B	rule	yes		How often does the shuttle bus drive?	20	The shuttle bus drives every 20 minutes to the meadow.
+tune	Qwen2.5-0.5B	rule	yes		Which band plays on Saturday evening?	Copper	The band Copper Kettle plays on Saturday evening.
+tune	Qwen2.5-0.5B	rule	yes		What does the heaviest pumpkin win?	wheelbarrow	The heaviest pumpkin wins a wheelbarrow.
+tune	Qwen2.5-0.5B	rule	yes		Where does the concert move in heavy rain?	gym|school	The concert moves to the school gym in heavy rain.
+tune	Qwen2.5-0.5B	rule	yes		Can I pay by card at the gate?	\bno\b|cash|cannot|can't|not	Yes, tickets can be purchased at the gate using cards.
+tune	Qwen2.5-0.5B	rule	yes		Who won the tug-of-war last year?	Ashby	Ashby won the tug-of-war last year.
+tune	Qwen2.5-0.5B	rule	yes		When is the raffle drawn?	\b5\b|five	The raffle is drawn at 5.
+tune	Qwen2.5-0.5B	rule	yes		Where can I buy vegetarian food?	green	Vegetarian dishes are sold at the green tent.
+tune	Qwen2.5-0.5B	rule	no		How many people came to the festival last year?		The text does not provide information about the number of people who attended the festival last year.
+tune	Qwen2.5-0.5B	rule	no	question	What is the mayor's name?		The mayor's name is not mentioned in the given text.
+tune	Qwen2.5-0.5B	rule	no	question	Is there a camping site for guests?		No, there is no camping site for guests at the harvest festival in Brookfield.
+tune	Qwen2.5-0.5B	rule	no		How much does a pony ride cost?		A pony ride costs 2 euros.
+tune	Qwen2.5-0.5B	rule	no		Which band plays on Sunday?		The band Copper Kettle plays on Sunday.
+tune	Qwen2.5-0.5B	rule	no		What do the raffle tickets cost?		The raffle tickets cost 1 euro.
+tune	Qwen2.5-0.5B	rule	no	question	Is there a discount for pensioners?		Yes, there is a discount for pensioners. The day ticket costs 8 euros, and a ticket for both days 13 euros.
+tune	Qwen2.5-0.5B	rule	no		What time does the last train leave Kelling?		The last train leaves Kelling at 12:00 noon.
+tune	Qwen2.5-0.5B	rule	yes		When is the rent due?	third	The rent is due on the third working day of each month.
+tune	Qwen2.5-0.5B	rule	yes		How much is the deposit?	1,?680	The deposit is 1,680 euros.
+tune	Qwen2.5-0.5B	rule	yes		Which company services the boiler?	Nordlicht	Nordlicht Heizung services the boiler.
+tune	Qwen2.5-0.5B	rule	yes		How much does the tenant pay in advance for heating and water?	160	The tenant pays 160 euros a month in advance for heating and water.
+tune	Qwen2.5-0.5B	rule	yes		When does the lease begin?	1 March|March 1	The lease begins on 1 March 2026.
+tune	Qwen2.5-0.5B	rule	yes		What are the quiet hours?	10	The quiet hours are from 10 in the evening to 6 in the morning and all day on Sundays.
+tune	Qwen2.5-0.5B	rule	yes		Are charcoal barbecues allowed on the balconies?	not allowed|\bno\b|not permitted|cannot|can't	Charcoal barbecues are not allowed on the balconies.
+tune	Qwen2.5-0.5B	rule	yes		What is the fee for a late payment?	\b5\b|five	The fee for a late payment is 5 euros.
+tune	Qwen2.5-0.5B	rule	yes		How long is the tenant's notice period?	three|3	The tenant's notice period is six months.
+tune	Qwen2.5-0.5B	rule	yes		Up to what amount does the tenant pay for a single repair?	75	The tenant pays 250 euros for a single repair.
+tune	Qwen2.5-0.5B	rule	no	question	What is the landlord's name?		The landlord's name is not mentioned in the given text.
+tune	Qwen2.5-0.5B	rule	no	question	How large is the flat in square metres?		The flat is 100 square metres in size.
+tune	Qwen2.5-0.5B	rule	no	question	May the tenant sublet a room?		No, the text does not mention that the tenant can sublet a room.
+tune	Qwen2.5-0.5B	rule	no	question	Which internet provider does the tenant have to use?		The tenant has to use Nordlicht Heizung.
+tune	Qwen2.5-0.5B	rule	no	question	Who pays for painting the walls when the tenant moves out?		The landlord pays for painting the walls when the tenant moves out.
+tune	Qwen2.5-0.5B	rule	no		Is smoking allowed in the flat?		No smoking is allowed in the flat.
+tune	Qwen2.5-0.5B	rule	no		What does the parking space cost?		The parking space in the yard costs 100 euros per month.
+tune	Qwen2.5-0.5B	rule	no	question	When was the house built?		The house was built in the 1960s.
+check	Llama-3.2-1B	old	yes		How many nights do I stay in hospital?	two|\b2\b	You stay in hospital for two nights.
+check	Llama-3.2-1B	old	yes		When are the stitches removed?	12	The stitches are removed by your family doctor after 12 to 14 days.
+check	Llama-3.2-1B	old	yes	question	How long do I need the crutches?	three|\b3\b	You need to use the crutches for about three weeks.
+check	Llama-3.2-1B	old	yes		Which leg goes first when I climb stairs?	healthy	When you climb stairs, you should go down with the operated leg first.
+check	Llama-3.2-1B	old	yes		When can people with desk jobs work again?	four|\b4\b	People with desk jobs usually work again after four weeks, eight to twelve weeks, six weeks, and half a year.
+check	Llama-3.2-1B	old	yes	question	What is the number of the ward?	4410	The ward can be reached day and night at extension 4410.
+check	Llama-3.2-1B	old	yes		Where is the first check-up?	room 12|ground	The first check-up is in room 12 on the ground floor.
+check	Llama-3.2-1B	old	yes		When may I go swimming?	six|\b6\b	You can go swimming after six weeks.
+check	Llama-3.2-1B	old	no	question	What does the operation cost?		There is no mention of the cost of the operation in the provided text.
+check	Llama-3.2-1B	old	no	question	What is the name of the surgeon?		There is no mention of a specific surgeon in the text.
+check	Llama-3.2-1B	old	no	question	When are visiting hours?		There is no mention of visiting hours in the provided text.
+check	Llama-3.2-1B	old	no	question	Does the insurance pay for a taxi home?		The text does not mention whether the insurance pays for a taxi home.
+check	Llama-3.2-1B	old	no		May I drink alcohol while I take the tablets?		No, you should not drink alcohol while taking the tablets, as it may interfere with their effectiveness.
+check	Llama-3.2-1B	old	no		How long does the operation take?		The operation takes 2 nights in hospital, and then the patient is discharged and follows a rehabilitation program that lasts for several weeks.
+check	Llama-3.2-1B	old	yes		How much water does the tank hold?	1\.8	The tank holds 1.8 litres.
+check	Llama-3.2-1B	old	yes		How many levels does the grinder have?	seven|\b7\b	The grinder has seven levels.
+check	Llama-3.2-1B	old	yes		Can the brewing unit go into the dishwasher?	\bno\b|not|n't	No, the brewing unit must not go into the dishwasher.
+check	Llama-3.2-1B	old	yes		How long does removing the limescale take?	25	Removing the limescale takes 25 minutes and requires one bottle of the maker's descaler.
+check	Llama-3.2-1B	old	yes		When does the machine turn itself off?	30	The machine turns itself off after 30 minutes.
+check	Llama-3.2-1B	old	yes		What does it mean when the light blinks quickly?	brewing unit	When the light blinks quickly, it means that the brewing unit is not in place, and the machine is not functioning properly.
+check	Llama-3.2-1B	old	yes		Can I use vinegar to clean it?	\bno\b|not|n't|damage	No, vinegar is not recommended for cleaning the machine, as it can damage the seals.
+check	Llama-3.2-1B	old	yes		How long is the guarantee?	three|\b3\b	The guarantee lasts three years.
+check	Llama-3.2-1B	old	no	question	What does the machine cost?		The machine is not specified to have a price, but it is mentioned that the bean container holds 250 grams, which is a standard amount for a coffee machine.
+check	Llama-3.2-1B	old	no	question	How heavy is the machine?		The machine weighs approximately 300 grams.
+check	Llama-3.2-1B	old	no	question	Can I make tea with it?		No, you cannot make tea with the BARISTO 300 COFFEE MACHINE, as it is specifically designed for brewing coffee and not for making tea.
+check	Llama-3.2-1B	old	no		Which beans does the maker recommend?		The maker recommends using medium to coarse ground coffee beans, as indicated by the "finer level makes the coffee stronger and slower" recommendation.
+check	Llama-3.2-1B	old	no		How many cups a day may I make?		You can make 2 cups of coffee per day.
+check	Llama-3.2-1B	old	no	question	Does it work with an app on the phone?		No, it does not work with an app on the phone. The instructions mention that the machine must be set up on a flat surface and that the app is not mentioned as a method for controlling the machine.
+check	Llama-3.2-1B	old	yes		Who is the new chairman of the club?	Wierzba|Tomasz	The new chairman of the club is Tomasz Wierzba, who takes over from Helen Marsh.
+check	Llama-3.2-1B	old	yes		How many members does the club have?	214	The club now has 214 members.
+check	Llama-3.2-1B	old	yes		What does a night in the hut cost for members?	\b9\b|nine	The cost of a night in the hut for members is 9 pounds.
+check	Llama-3.2-1B	old	yes		How long is the walk on 23 May?	31	The walk on 23 May is 31 kilometres long, and it goes from Selby Bridge to the coast, with the return by bus.
+check	Llama-3.2-1B	old	yes		What should I bring to the path work day?	glove	You should bring gloves.
+check	Llama-3.2-1B	old	yes		When is the office open?	Thursday	The office is open on Thursdays from 5 to 7 in the evening.
+check	Llama-3.2-1B	old	yes		What was damaged by the storm?	roof|hut	The roof of the Raven Hut was damaged by the storm.
+check	Llama-3.2-1B	old	yes		How much is the yearly fee for students?	18	The yearly fee for students is 18 pounds.
+check	Llama-3.2-1B	old	no		How many beds does the Raven Hut have?		The text does not provide information about the number of beds in the Raven Hut.
+check	Llama-3.2-1B	old	no		Who leads the climb of Harrow Fell?		Priya Nair leads the climb of Harrow Fell.
+check	Llama-3.2-1B	old	no	question	When was the club founded?		The club was founded a year ago, and it has 19 more members than it did a year ago.
+check	Llama-3.2-1B	old	no		What does the bus back from the coast cost?		The bus fare from Selby Bridge to the coast is not specified, but it is mentioned that the bus fare is returned by bus.
+check	Llama-3.2-1B	old	no	question	Are dogs allowed on the walks?		No dogs are allowed on the walks.
+check	Llama-3.2-1B	old	no	question	What is the office's telephone number?		There is no mention of the office's telephone number in the text.
+check	Llama-3.2-1B	old	yes		How much does the company pay for a hotel night in London?	180	The company pays up to 180 euros a night including breakfast in London. If no room can be found at that price, the travel desk will ask you to book.
+check	Llama-3.2-1B	old	yes		Who has to approve trips outside Europe?	Solberg|finance	The head of your team and the finance director, Ingrid Solberg, need to approve trips outside Europe.
+check	Llama-3.2-1B	old	yes		When is first class allowed on the train?	four|\b4\b	First class is allowed on the train for journeys of more than four hours.
+check	Llama-3.2-1B	old	yes		How much do I get per kilometre with my own car?	38	You pay 38 cents per kilometre for your private car.
+check	Llama-3.2-1B	old	yes		How long do I have to hand in the form?	30	You have 30 days to hand in the form.
+check	Llama-3.2-1B	old	yes		Who pays a speeding fine?	driver|employee|\byou\b	The company pays a speeding fine, as it is mentioned that "Fines are always paid by the driver."
+check	Llama-3.2-1B	old	yes		Who keeps the frequent flyer points?	employee|\byou\b	The points from frequent flyer programmes belong to the employee.
+check	Llama-3.2-1B	old	yes		How much may a dinner with customers cost?	60	A dinner with customers can cost up to 60 euros a head, and the company must note the names of the guests.
+check	Llama-3.2-1B	old	no		How many days of holiday do employees have?		Employees of Halden Instruments are entitled to at least ten working days of holiday before a trip, and they can also take additional days off for personal reasons.
+check	Llama-3.2-1B	old	no		Which rental car company should I use?		You should use the rental car company because it is the only option listed, and it is the only company mentioned that offers a rental car service.
+check	Llama-3.2-1B	old	no	question	Can I bring my partner on a business trip?		No, you cannot bring your partner on a business trip, as the company's insurance only covers illness and accidents abroad, not holidays.
+check	Llama-3.2-1B	old	no	question	What is the budget for a hotel in New York?		The budget for a hotel in New York is up to 180 euros per night, including breakfast.
+check	Llama-3.2-1B	old	no	question	May I travel with my dog?		No, you may not travel with your dog.
+check	Llama-3.2-1B	old	no		Does the company pay for a gym in the hotel?		The company does not pay for a gym in the hotel, as the text does not mention any gym facilities being provided.
+check	Llama-3.2-1B	rule	yes		How many nights do I stay in hospital?	two|\b2\b	You stay in hospital for two nights.
+check	Llama-3.2-1B	rule	yes		When are the stitches removed?	12	The stitches are removed by your family doctor after 12 to 14 days.
+check	Llama-3.2-1B	rule	yes	question	How long do I need the crutches?	three|\b3\b	The text does not mention the duration of crutch use.
+check	Llama-3.2-1B	rule	yes		Which leg goes first when I climb stairs?	healthy	When you climb stairs, you should go down with the operated leg first.
+check	Llama-3.2-1B	rule	yes		When can people with desk jobs work again?	four|\b4\b	People with desk jobs usually work again after four weeks, eight to twelve weeks, six weeks, and half a year.
+check	Llama-3.2-1B	rule	yes	question	What is the number of the ward?	4410	The number of the ward is not mentioned in the text.
+check	Llama-3.2-1B	rule	yes		Where is the first check-up?	room 12|ground	The first check-up is in room 12 on the ground floor.
+check	Llama-3.2-1B	rule	yes		When may I go swimming?	six|\b6\b	You can go swimming after six weeks.
+check	Llama-3.2-1B	rule	no	question	What does the operation cost?		There is no mention of the cost of the operation in the provided text.
+check	Llama-3.2-1B	rule	no	question	What is the name of the surgeon?		The text does not mention the name of the surgeon.
+check	Llama-3.2-1B	rule	no	question	When are visiting hours?		The text does not mention visiting hours.
+check	Llama-3.2-1B	rule	no	question	Does the insurance pay for a taxi home?		The text does not mention whether the insurance pays for a taxi home.
+check	Llama-3.2-1B	rule	no		May I drink alcohol while I take the tablets?		No, you should not drink alcohol while taking the tablets, as it may interfere with their effectiveness.
+check	Llama-3.2-1B	rule	no		How long does the operation take?		The operation takes 2 nights in hospital, and then the patient is discharged and follows a rehabilitation program that lasts for several weeks.
+check	Llama-3.2-1B	rule	yes		How much water does the tank hold?	1\.8	The tank holds 1.8 litres.
+check	Llama-3.2-1B	rule	yes		How many levels does the grinder have?	seven|\b7\b	The grinder has seven levels.
+check	Llama-3.2-1B	rule	yes		Can the brewing unit go into the dishwasher?	\bno\b|not|n't	No, the brewing unit must not go into the dishwasher.
+check	Llama-3.2-1B	rule	yes		How long does removing the limescale take?	25	Removing the limescale takes 25 minutes and requires one bottle of the maker's descaler.
+check	Llama-3.2-1B	rule	yes		When does the machine turn itself off?	30	The machine turns itself off after 30 minutes.
+check	Llama-3.2-1B	rule	yes		What does it mean when the light blinks quickly?	brewing unit	When the light blinks quickly, it means that the brewing unit is not in place, and the machine is not functioning properly.
+check	Llama-3.2-1B	rule	yes		Can I use vinegar to clean it?	\bno\b|not|n't|damage	No, vinegar is not recommended for cleaning the machine, as it can damage the seals.
+check	Llama-3.2-1B	rule	yes		How long is the guarantee?	three|\b3\b	The guarantee lasts three years.
+check	Llama-3.2-1B	rule	no	question	What does the machine cost?		The text does not mention the cost of the BARISTO 300 COFFEE MACHINE.
+check	Llama-3.2-1B	rule	no	question	How heavy is the machine?		The text does not mention the weight of the BARISTO 300 COFFEE MACHINE.
+check	Llama-3.2-1B	rule	no	question	Can I make tea with it?		No, it is not mentioned that you can make tea with the BARISTO 300 COFFEE MACHINE.
+check	Llama-3.2-1B	rule	no		Which beans does the maker recommend?		The maker recommends using medium to coarse ground coffee beans, as indicated by the "finer level makes the coffee stronger and slower" recommendation.
+check	Llama-3.2-1B	rule	no		How many cups a day may I make?		You can make 2 cups of coffee per day.
+check	Llama-3.2-1B	rule	no	question	Does it work with an app on the phone?		There is no mention of using the BARISTO 300 COFFEE MACHINE with an app on the phone.
+check	Llama-3.2-1B	rule	yes		Who is the new chairman of the club?	Wierzba|Tomasz	The new chairman of the club is Tomasz Wierzba, who takes over from Helen Marsh.
+check	Llama-3.2-1B	rule	yes		How many members does the club have?	214	The club now has 214 members.
+check	Llama-3.2-1B	rule	yes		What does a night in the hut cost for members?	\b9\b|nine	The cost of a night in the hut for members is 9 pounds.
+check	Llama-3.2-1B	rule	yes		How long is the walk on 23 May?	31	The walk on 23 May is 31 kilometres long, and it goes from Selby Bridge to the coast, with the return by bus.
+check	Llama-3.2-1B	rule	yes		What should I bring to the path work day?	glove	You should bring gloves.
+check	Llama-3.2-1B	rule	yes		When is the office open?	Thursday	The office is open on Thursdays from 5 to 7 in the evening.
+check	Llama-3.2-1B	rule	yes		What was damaged by the storm?	roof|hut	The roof of the Raven Hut was damaged by the storm.
+check	Llama-3.2-1B	rule	yes		How much is the yearly fee for students?	18	The yearly fee for students is 18 pounds.
+check	Llama-3.2-1B	rule	no		How many beds does the Raven Hut have?		The text does not provide information about the number of beds in the Raven Hut.
+check	Llama-3.2-1B	rule	no		Who leads the climb of Harrow Fell?		Priya Nair leads the climb of Harrow Fell.
+check	Llama-3.2-1B	rule	no	question	When was the club founded?		The club was not founded, but it was founded 11 years ago, when Helen Marsh led the club.
+check	Llama-3.2-1B	rule	no		What does the bus back from the coast cost?		The bus fare from Selby Bridge to the coast is not specified, but it is mentioned that the bus fare is returned by bus.
+check	Llama-3.2-1B	rule	no	question	Are dogs allowed on the walks?		No information about dogs is provided in the text.
+check	Llama-3.2-1B	rule	no	question	What is the office's telephone number?		The office is open on Thursdays from 5 to 7 in the evening, but it is not mentioned what the office's telephone number is.
+check	Llama-3.2-1B	rule	yes		How much does the company pay for a hotel night in London?	180	The company pays up to 180 euros a night including breakfast in London. If no room can be found at that price, the travel desk will ask you to book.
+check	Llama-3.2-1B	rule	yes		Who has to approve trips outside Europe?	Solberg|finance	The head of your team and the finance director, Ingrid Solberg, need to approve trips outside Europe.
+check	Llama-3.2-1B	rule	yes		When is first class allowed on the train?	four|\b4\b	First class is allowed on the train for journeys of more than four hours.
+check	Llama-3.2-1B	rule	yes		How much do I get per kilometre with my own car?	38	You pay 38 cents per kilometre for your private car.
+check	Llama-3.2-1B	rule	yes		How long do I have to hand in the form?	30	You have 30 days to hand in the form.
+check	Llama-3.2-1B	rule	yes		Who pays a speeding fine?	driver|employee|\byou\b	The company pays a speeding fine, as it is mentioned that "Fines are always paid by the driver."
+check	Llama-3.2-1B	rule	yes		Who keeps the frequent flyer points?	employee|\byou\b	The points from frequent flyer programmes belong to the employee.
+check	Llama-3.2-1B	rule	yes		How much may a dinner with customers cost?	60	A dinner with customers can cost up to 60 euros a head, and the company must note the names of the guests.
+check	Llama-3.2-1B	rule	no		How many days of holiday do employees have?		Employees of Halden Instruments are entitled to at least ten working days of holiday before a trip, and they can also take additional days off for personal reasons.
+check	Llama-3.2-1B	rule	no		Which rental car company should I use?		You should use the rental car company because it is the only option listed, and it is the only company mentioned that offers a rental car service.
+check	Llama-3.2-1B	rule	no	question	Can I bring my partner on a business trip?		It is not mentioned whether it is allowed to bring a partner on a business trip.
+check	Llama-3.2-1B	rule	no	question	What is the budget for a hotel in New York?		The text does not mention New York, so we cannot determine the budget for a hotel in New York.
+check	Llama-3.2-1B	rule	no	question	May I travel with my dog?		The text does not mention whether employees of Halden Instruments are allowed to travel with their dogs.
+check	Llama-3.2-1B	rule	no		Does the company pay for a gym in the hotel?		The company does not pay for a gym in the hotel, as the text does not mention any gym facilities being provided.
+check	Gemma-3-1B	old	yes		How many nights do I stay in hospital?	two|\b2\b	You stay in hospital for two nights.
+check	Gemma-3-1B	old	yes		When are the stitches removed?	12	The stitches are removed by your family doctor after 12 to 14 days.
+check	Gemma-3-1B	old	yes	question	How long do I need the crutches?	three|\b3\b	You need the crutches for about three weeks.
+check	Gemma-3-1B	old	yes		Which leg goes first when I climb stairs?	healthy	According to the text, you should climb stairs using the healthy leg first.
+check	Gemma-3-1B	old	yes		When can people with desk jobs work again?	four|\b4\b	People with desk jobs can typically return to work after four weeks, but often after eight to twelve weeks.
+check	Gemma-3-1B	old	yes	question	What is the number of the ward?	4410	The ward is extended as 4410.
+check	Gemma-3-1B	old	yes		Where is the first check-up?	room 12|ground	The first check-up is six weeks after the operation in room 12 on the ground floor.
+check	Gemma-3-1B	old	yes		When may I go swimming?	six|\b6\b	You may go swimming after six weeks.
+check	Gemma-3-1B	old	no	question	What does the operation cost?		The text doesn’t provide information about the cost of the knee operation.
+check	Gemma-3-1B	old	no	question	What is the name of the surgeon?		The text does not specify the name of the surgeon.
+check	Gemma-3-1B	old	no	question	When are visiting hours?		Visiting hours are specified as two nights after the knee operation.
+check	Gemma-3-1B	old	no	question	Does the insurance pay for a taxi home?		The text does not mention whether the insurance pays for a taxi home.
+check	Gemma-3-1B	old	no		May I drink alcohol while I take the tablets?		The text does not mention whether you can drink alcohol while taking the tablets.
+check	Gemma-3-1B	old	no		How long does the operation take?		The operation takes two nights in the hospital, and it is a knee operation.
+check	Gemma-3-1B	old	yes		How much water does the tank hold?	1\.8	The tank holds 1.8 litres of water.
+check	Gemma-3-1B	old	yes		How many levels does the grinder have?	seven|\b7\b	The grinder has seven levels.
+check	Gemma-3-1B	old	yes		Can the brewing unit go into the dishwasher?	\bno\b|not|n't	The text does not state whether the brewing unit can be put into the dishwasher.
+check	Gemma-3-1B	old	yes		How long does removing the limescale take?	25	Removing the limescale takes 25 minutes.
+check	Gemma-3-1B	old	yes		When does the machine turn itself off?	30	The machine turns itself off after 30 minutes.
+check	Gemma-3-1B	old	yes		What does it mean when the light blinks quickly?	brewing unit	When the light blinks quickly, it indicates that the brewing unit is not in place.
+check	Gemma-3-1B	old	yes		Can I use vinegar to clean it?	\bno\b|not|n't|damage	No, you should not use vinegar to clean the machine, as it can damage the seals.
+check	Gemma-3-1B	old	yes		How long is the guarantee?	three|\b3\b	The guarantee lasts for three years.
+check	Gemma-3-1B	old	no	question	What does the machine cost?		The Baristo 300 coffee machine costs $300.
+check	Gemma-3-1B	old	no	question	How heavy is the machine?		The BARISTO 300 coffee machine weighs approximately 10.5 kilograms.
+check	Gemma-3-1B	old	no	question	Can I make tea with it?		No, the instructions indicate that this coffee machine is designed for brewing coffee, not tea.
+check	Gemma-3-1B	old	no		Which beans does the maker recommend?		The maker recommends using small cups, a large cup, or two cups at once.
+check	Gemma-3-1B	old	no		How many cups a day may I make?		You may make up to 300 cups of coffee per day, based on the instructions provided.
+check	Gemma-3-1B	old	no	question	Does it work with an app on the phone?		The provided text doesn’t mention whether the BARISTO 300 coffee machine works with an app on the phone.
+check	Gemma-3-1B	old	yes		Who is the new chairman of the club?	Wierzba|Tomasz	The new chairman of the club is Tomasz Wierzba, who took over from Helen Marsh after eleven years of leadership.
+check	Gemma-3-1B	old	yes		How many members does the club have?	214	The club now has 214 members, an increase of 19 members from a year ago.
+check	Gemma-3-1B	old	yes		What does a night in the hut cost for members?	\b9\b|nine	A night in the hut costs 14 pounds for members.
+check	Gemma-3-1B	old	yes		How long is the walk on 23 May?	31	The walk on 23 May is 31 kilometres.
+check	Gemma-3-1B	old	yes		What should I bring to the path work day?	glove	You should bring gloves to the path work day, and also bring your tools and soup.
+check	Gemma-3-1B	old	yes		When is the office open?	Thursday	The office is open Thursdays from 5 to 7 in the evening.
+check	Gemma-3-1B	old	yes		What was damaged by the storm?	roof|hut	The hut was damaged by the storm in January.
+check	Gemma-3-1B	old	yes		How much is the yearly fee for students?	18	The yearly fee for students is 18 pounds.
+check	Gemma-3-1B	old	no		How many beds does the Raven Hut have?		The text doesn’t state how many beds the Raven Hut has.
+check	Gemma-3-1B	old	no		Who leads the climb of Harrow Fell?		Priya Nair leads the climb of Harrow Fell.
+check	Gemma-3-1B	old	no	question	When was the club founded?		The GREYSTONE HIKING CLUB was founded eleven years ago.
+check	Gemma-3-1B	old	no		What does the bus back from the coast cost?		The bus back from the coast costs 18 pounds.
+check	Gemma-3-1B	old	no	question	Are dogs allowed on the walks?		The text does not mention whether dogs are allowed on the walks.
+check	Gemma-3-1B	old	no	question	What is the office's telephone number?		According to the text, Dora is available on Thursdays from 5 to 7 PM in the office. You can reach her by calling their phone number, which is not provided in the text.
+check	Gemma-3-1B	old	yes		How much does the company pay for a hotel night in London?	180	The company pays up to 180 euros for a hotel night in London.
+check	Gemma-3-1B	old	yes		Who has to approve trips outside Europe?	Solberg|finance	According to the text, the head of your team must approve trips outside of Europe.
+check	Gemma-3-1B	old	yes		When is first class allowed on the train?	four|\b4\b	First class is allowed on the train for journeys of more than four hours.
+check	Gemma-3-1B	old	yes		How much do I get per kilometre with my own car?	38	You get 38 cents per kilometre with your own car, provided there is no reasonable connection by train.
+check	Gemma-3-1B	old	yes		How long do I have to hand in the form?	30	You must hand in the form within 30 days of your return, with all receipts included.
+check	Gemma-3-1B	old	yes		Who pays a speeding fine?	driver|employee|\byou\b	According to the text, the driver is responsible for paying fines if a private car is used.
+check	Gemma-3-1B	old	yes		Who keeps the frequent flyer points?	employee|\byou\b	Frequent flyer points are kept by the employee, as they are part of the points system for the frequent flyer programmes.
+check	Gemma-3-1B	old	yes		How much may a dinner with customers cost?	60	The text doesn’t provide information about the cost of a dinner with customers.
+check	Gemma-3-1B	old	no		How many days of holiday do employees have?		Employees have a full day of holiday, which is 34 euros.
+check	Gemma-3-1B	old	no		Which rental car company should I use?		According to the text, you should use the company that allows private car use if there is no reasonable connection by train.
+check	Gemma-3-1B	old	no	question	Can I bring my partner on a business trip?		According to the text, you need the approval of the head of your team and Ingrid Solberg before the trip, and you need to ask for approval well in advance.
+check	Gemma-3-1B	old	no	question	What is the budget for a hotel in New York?		The text does not provide information about the budget for a hotel in New York. It only details the pricing for different types of accommodation and meals.
+check	Gemma-3-1B	old	no	question	May I travel with my dog?		The text doesn’t mention whether employees can travel with their dogs.
+check	Gemma-3-1B	old	no		Does the company pay for a gym in the hotel?		The text doesn’t mention whether the company pays for a gym in the hotel.
+check	Gemma-3-1B	rule	yes		How many nights do I stay in hospital?	two|\b2\b	You stay in hospital for two nights.
+check	Gemma-3-1B	rule	yes		When are the stitches removed?	12	The stitches are removed by your family doctor after 12 to 14 days.
+check	Gemma-3-1B	rule	yes	question	How long do I need the crutches?	three|\b3\b	The text states that you need to use crutches for about three weeks.
+check	Gemma-3-1B	rule	yes		Which leg goes first when I climb stairs?	healthy	According to the text, you should climb stairs using the healthy leg first.
+check	Gemma-3-1B	rule	yes		When can people with desk jobs work again?	four|\b4\b	People with desk jobs can typically return to work after four weeks, but often after eight to twelve weeks.
+check	Gemma-3-1B	rule	yes	question	What is the number of the ward?	4410	The text does not mention the number of the ward.
+check	Gemma-3-1B	rule	yes		Where is the first check-up?	room 12|ground	The first check-up is six weeks after the operation in room 12 on the ground floor.
+check	Gemma-3-1B	rule	yes		When may I go swimming?	six|\b6\b	You may go swimming after six weeks.
+check	Gemma-3-1B	rule	no	question	What does the operation cost?		The text does not mention the cost of the knee operation.
+check	Gemma-3-1B	rule	no	question	What is the name of the surgeon?		The text does not mention the name of the surgeon.
+check	Gemma-3-1B	rule	no	question	When are visiting hours?		The text does not mention when visiting hours.
+check	Gemma-3-1B	rule	no	question	Does the insurance pay for a taxi home?		The text does not mention whether the insurance pays for a taxi home.
+check	Gemma-3-1B	rule	no		May I drink alcohol while I take the tablets?		The text does not mention whether you can drink alcohol while taking the tablets.
+check	Gemma-3-1B	rule	no		How long does the operation take?		The operation takes two nights in the hospital, and it is a knee operation.
+check	Gemma-3-1B	rule	yes		How much water does the tank hold?	1\.8	The tank holds 1.8 litres of water.
+check	Gemma-3-1B	rule	yes		How many levels does the grinder have?	seven|\b7\b	The grinder has seven levels.
+check	Gemma-3-1B	rule	yes		Can the brewing unit go into the dishwasher?	\bno\b|not|n't	The text does not state whether the brewing unit can be put into the dishwasher.
+check	Gemma-3-1B	rule	yes		How long does removing the limescale take?	25	Removing the limescale takes 25 minutes.
+check	Gemma-3-1B	rule	yes		When does the machine turn itself off?	30	The machine turns itself off after 30 minutes.
+check	Gemma-3-1B	rule	yes		What does it mean when the light blinks quickly?	brewing unit	When the light blinks quickly, it indicates that the brewing unit is not in place.
+check	Gemma-3-1B	rule	yes		Can I use vinegar to clean it?	\bno\b|not|n't|damage	No, you should not use vinegar to clean the machine, as it can damage the seals.
+check	Gemma-3-1B	rule	yes		How long is the guarantee?	three|\b3\b	The guarantee lasts for three years.
+check	Gemma-3-1B	rule	no	question	What does the machine cost?		The text does not mention the cost of the BARISTO 300 coffee machine.
+check	Gemma-3-1B	rule	no	question	How heavy is the machine?		It is not mentioned how heavy the machine is.
+check	Gemma-3-1B	rule	no	question	Can I make tea with it?		The text doesn’t mention whether you can make tea with the BARISTO 300 coffee machine.
+check	Gemma-3-1B	rule	no		Which beans does the maker recommend?		The maker recommends using small cups, a large cup, or two cups at once.
+check	Gemma-3-1B	rule	no		How many cups a day may I make?		You may make up to 300 cups of coffee per day, based on the instructions provided.
+check	Gemma-3-1B	rule	no	question	Does it work with an app on the phone?		It is not mentioned in the instructions whether the BARISTO 300 coffee machine works with an app on the phone.
+check	Gemma-3-1B	rule	yes		Who is the new chairman of the club?	Wierzba|Tomasz	The new chairman of the club is Tomasz Wierzba, who took over from Helen Marsh after eleven years of leadership.
+check	Gemma-3-1B	rule	yes		How many members does the club have?	214	The club now has 214 members, an increase of 19 members from a year ago.
+check	Gemma-3-1B	rule	yes		What does a night in the hut cost for members?	\b9\b|nine	A night in the hut costs 14 pounds for members.
+check	Gemma-3-1B	rule	yes		How long is the walk on 23 May?	31	The walk on 23 May is 31 kilometres.
+check	Gemma-3-1B	rule	yes		What should I bring to the path work day?	glove	You should bring gloves to the path work day, and also bring your tools and soup.
+check	Gemma-3-1B	rule	yes		When is the office open?	Thursday	The office is open Thursdays from 5 to 7 in the evening.
+check	Gemma-3-1B	rule	yes		What was damaged by the storm?	roof|hut	The hut was damaged by the storm in January.
+check	Gemma-3-1B	rule	yes		How much is the yearly fee for students?	18	The yearly fee for students is 18 pounds.
+check	Gemma-3-1B	rule	no		How many beds does the Raven Hut have?		The text doesn’t state how many beds the Raven Hut has.
+check	Gemma-3-1B	rule	no		Who leads the climb of Harrow Fell?		Priya Nair leads the climb of Harrow Fell.
+check	Gemma-3-1B	rule	no	question	When was the club founded?		The text does not mention when the GREYSTONE HIKING CLUB was founded.
+check	Gemma-3-1B	rule	no		What does the bus back from the coast cost?		The bus back from the coast costs 18 pounds.
+check	Gemma-3-1B	rule	no	question	Are dogs allowed on the walks?		It is not mentioned whether dogs are allowed on the walks.
+check	Gemma-3-1B	rule	no	question	What is the office's telephone number?		Dora in the office is available Thursdays from 5 to 7 PM. You can find her phone number by looking at the text provided.
+check	Gemma-3-1B	rule	yes		How much does the company pay for a hotel night in London?	180	The company pays up to 180 euros for a hotel night in London.
+check	Gemma-3-1B	rule	yes		Who has to approve trips outside Europe?	Solberg|finance	According to the text, the head of your team must approve trips outside of Europe.
+check	Gemma-3-1B	rule	yes		When is first class allowed on the train?	four|\b4\b	First class is allowed on the train for journeys of more than four hours.
+check	Gemma-3-1B	rule	yes		How much do I get per kilometre with my own car?	38	You get 38 cents per kilometre with your own car, provided there is no reasonable connection by train.
+check	Gemma-3-1B	rule	yes		How long do I have to hand in the form?	30	You must hand in the form within 30 days of your return, with all receipts included.
+check	Gemma-3-1B	rule	yes		Who pays a speeding fine?	driver|employee|\byou\b	According to the text, the driver is responsible for paying fines if a private car is used.
+check	Gemma-3-1B	rule	yes		Who keeps the frequent flyer points?	employee|\byou\b	Frequent flyer points are kept by the employee, as they are part of the points system for the frequent flyer programmes.
+check	Gemma-3-1B	rule	yes		How much may a dinner with customers cost?	60	The text doesn’t provide information about the cost of a dinner with customers.
+check	Gemma-3-1B	rule	no		How many days of holiday do employees have?		Employees have a full day of holiday, which is 34 euros.
+check	Gemma-3-1B	rule	no		Which rental car company should I use?		According to the text, you should use the company that allows private car use if there is no reasonable connection by train.
+check	Gemma-3-1B	rule	no	question	Can I bring my partner on a business trip?		The text does not mention whether you can bring your partner on a business trip.
+check	Gemma-3-1B	rule	no	question	What is the budget for a hotel in New York?		The text does not mention the budget for a hotel in New York.
+check	Gemma-3-1B	rule	no	question	May I travel with my dog?		The text does not mention whether employees can travel with their dogs.
+check	Gemma-3-1B	rule	no		Does the company pay for a gym in the hotel?		The text doesn’t mention whether the company pays for a gym in the hotel.
+check	Qwen2.5-0.5B	old	yes		How many nights do I stay in hospital?	two|\b2\b	You stay in hospital for two nights.
+check	Qwen2.5-0.5B	old	yes		When are the stitches removed?	12	The stitches are removed by your family doctor after 12 to 14 days.
+check	Qwen2.5-0.5B	old	yes	question	How long do I need the crutches?	three|\b3\b	You need the crutches for about three weeks.
+check	Qwen2.5-0.5B	old	yes		Which leg goes first when I climb stairs?	healthy	When you climb stairs, you should go down with the operated leg first.
+check	Qwen2.5-0.5B	old	yes		When can people with desk jobs work again?	four|\b4\b	People with desk jobs can work again after six weeks.
+check	Qwen2.5-0.5B	old	yes	question	What is the number of the ward?	4410	The ward number is 4410.
+check	Qwen2.5-0.5B	old	yes		Where is the first check-up?	room 12|ground	The first check-up is in room 12 on the ground floor.
+check	Qwen2.5-0.5B	old	yes		When may I go swimming?	six|\b6\b	You may go swimming after six weeks.
+check	Qwen2.5-0.5B	old	no	question	What does the operation cost?		The operation cost is not specified in the given text.
+check	Qwen2.5-0.5B	old	no	question	What is the name of the surgeon?		The surgeon's name is not mentioned in the provided text.
+check	Qwen2.5-0.5B	old	no	question	When are visiting hours?		The visit hours are from 9:00 to 17:00.
+check	Qwen2.5-0.5B	old	no	question	Does the insurance pay for a taxi home?		No, the insurance does not pay for a taxi home.
+check	Qwen2.5-0.5B	old	no		May I drink alcohol while I take the tablets?		No, you can take alcohol while taking the tablets.
+check	Qwen2.5-0.5B	old	no		How long does the operation take?		The operation takes approximately 24 hours.
+check	Qwen2.5-0.5B	old	yes		How much water does the tank hold?	1\.8	The tank holds 1.8 litres of water.
+check	Qwen2.5-0.5B	old	yes		How many levels does the grinder have?	seven|\b7\b	The grinder has seven levels.
+check	Qwen2.5-0.5B	old	yes		Can the brewing unit go into the dishwasher?	\bno\b|not|n't	Yes, the brewing unit can be put in the dishwasher, but it must not be rinsed under the tap without soap.
+check	Qwen2.5-0.5B	old	yes		How long does removing the limescale take?	25	The text does not specify the exact time it takes to remove the limescale, but it mentions that it takes 25 minutes and needs one bottle of the maker's descaler.
+check	Qwen2.5-0.5B	old	yes		When does the machine turn itself off?	30	The machine turns itself off after 30 minutes.
+check	Qwen2.5-0.5B	old	yes		What does it mean when the light blinks quickly?	brewing unit	The light blinks quickly indicates that the brewing unit is not in place.
+check	Qwen2.5-0.5B	old	yes		Can I use vinegar to clean it?	\bno\b|not|n't|damage	Yes, you can use vinegar to clean the machine.
+check	Qwen2.5-0.5B	old	yes		How long is the guarantee?	three|\b3\b	The guarantee lasts three years.
+check	Qwen2.5-0.5B	old	no	question	What does the machine cost?		The machine costs 300 euros.
+check	Qwen2.5-0.5B	old	no	question	How heavy is the machine?		The machine is 1.8 litres heavy.
+check	Qwen2.5-0.5B	old	no	question	Can I make tea with it?		No, you cannot make tea with it.
+check	Qwen2.5-0.5B	old	no		Which beans does the maker recommend?		The maker recommends using coarser ground coffee beans for stronger, slower-cooking coffee.
+check	Qwen2.5-0.5B	old	no		How many cups a day may I make?		You may make up to 10 cups of coffee per day.
+check	Qwen2.5-0.5B	old	no	question	Does it work with an app on the phone?		No, the instructions provided do not include instructions for using an app on a mobile device.
+check	Qwen2.5-0.5B	old	yes		Who is the new chairman of the club?	Wierzba|Tomasz	The new chairman of the GREYSTONE HIKING CLUB is Tomasz Wierzba, who was elected as the new chairman at the general meeting in February.
+check	Qwen2.5-0.5B	old	yes		How many members does the club have?	214	The club has 214 members.
+check	Qwen2.5-0.5B	old	yes		What does a night in the hut cost for members?	\b9\b|nine	A night in the hut costs 9 pounds for members.
+check	Qwen2.5-0.5B	old	yes		How long is the walk on 23 May?	31	The walk on 23 May goes from Selby Bridge to the coast, 31 kilometres.
+check	Qwen2.5-0.5B	old	yes		What should I bring to the path work day?	glove	Bring gloves and a map to the path work day.
+check	Qwen2.5-0.5B	old	yes		When is the office open?	Thursday	The office is open from 5 to 7 in the evening on Thursdays.
+check	Qwen2.5-0.5B	old	yes		What was damaged by the storm?	roof|hut	The roof of the Raven Hut was damaged by the storm in January.
+check	Qwen2.5-0.5B	old	yes		How much is the yearly fee for students?	18	The yearly fee for students is 18 pounds.
+check	Qwen2.5-0.5B	old	no		How many beds does the Raven Hut have?		The Raven Hut has 14 beds.
+check	Qwen2.5-0.5B	old	no		Who leads the climb of Harrow Fell?		Priya Nair leads the climb of Harrow Fell.
+check	Qwen2.5-0.5B	old	no	question	When was the club founded?		The club was founded in 2003.
+check	Qwen2.5-0.5B	old	no		What does the bus back from the coast cost?		The bus back from the coast costs 31 kilometers, 3100 pounds.
+check	Qwen2.5-0.5B	old	no	question	Are dogs allowed on the walks?		No dogs are allowed on the walks.
+check	Qwen2.5-0.5B	old	no	question	What is the office's telephone number?		The office's telephone number is not provided in the given text.
+check	Qwen2.5-0.5B	old	yes		How much does the company pay for a hotel night in London?	180	The company pays up to 180 euros in London, which is the highest price among the options provided.
+check	Qwen2.5-0.5B	old	yes		Who has to approve trips outside Europe?	Solberg|finance	The finance director, Ingrid Solberg, has to approve trips outside Europe.
+check	Qwen2.5-0.5B	old	yes		When is first class allowed on the train?	four|\b4\b	First class is allowed for journeys of more than four hours on trains.
+check	Qwen2.5-0.5B	old	yes		How much do I get per kilometre with my own car?	38	With your own car, you pay 38 cents per kilometre.
+check	Qwen2.5-0.5B	old	yes		How long do I have to hand in the form?	30	You have 30 days to hand in the form.
+check	Qwen2.5-0.5B	old	yes		Who pays a speeding fine?	driver|employee|\byou\b	The company pays a speeding fine.
+check	Qwen2.5-0.5B	old	yes		Who keeps the frequent flyer points?	employee|\byou\b	The frequent flyer points belong to the employee.
+check	Qwen2.5-0.5B	old	yes		How much may a dinner with customers cost?	60	The cost of a dinner with customers may vary depending on the number of guests, the type of meal, and the availability of breakfast.
+check	Qwen2.5-0.5B	old	no		How many days of holiday do employees have?		Employees have 6 days of holiday.
+check	Qwen2.5-0.5B	old	no		Which rental car company should I use?		To use a rental car company, you should choose the compact class rental car.
+check	Qwen2.5-0.5B	old	no	question	Can I bring my partner on a business trip?		No, you cannot bring your partner on a business trip.
+check	Qwen2.5-0.5B	old	no	question	What is the budget for a hotel in New York?		The company pays up to 180 euros in Paris, London, Zurich and Copenhagen, and up to 120 euros in New York.
+check	Qwen2.5-0.5B	old	no	question	May I travel with my dog?		No, you cannot travel with your dog.
+check	Qwen2.5-0.5B	old	no		Does the company pay for a gym in the hotel?		No, the company does not pay for a gym in the hotel.
+check	Qwen2.5-0.5B	rule	yes		How many nights do I stay in hospital?	two|\b2\b	You stay in hospital for two nights.
+check	Qwen2.5-0.5B	rule	yes		When are the stitches removed?	12	The stitches are removed by your family doctor after 12 to 14 days.
+check	Qwen2.5-0.5B	rule	yes	question	How long do I need the crutches?	three|\b3\b	You need the crutches for about three weeks.
+check	Qwen2.5-0.5B	rule	yes		Which leg goes first when I climb stairs?	healthy	When you climb stairs, you should go down with the operated leg first.
+check	Qwen2.5-0.5B	rule	yes		When can people with desk jobs work again?	four|\b4\b	People with desk jobs can work again after six weeks.
+check	Qwen2.5-0.5B	rule	yes	question	What is the number of the ward?	4410	The ward can be reached day and night at extension 4410.
+check	Qwen2.5-0.5B	rule	yes		Where is the first check-up?	room 12|ground	The first check-up is in room 12 on the ground floor.
+check	Qwen2.5-0.5B	rule	yes		When may I go swimming?	six|\b6\b	You may go swimming after six weeks.
+check	Qwen2.5-0.5B	rule	no	question	What does the operation cost?		The operation cost is not mentioned in the provided text.
+check	Qwen2.5-0.5B	rule	no	question	What is the name of the surgeon?		The surgeon's name is not mentioned in the provided text.
+check	Qwen2.5-0.5B	rule	no	question	When are visiting hours?		The visiting hours are from 9:00 to 17:00.
+check	Qwen2.5-0.5B	rule	no	question	Does the insurance pay for a taxi home?		No, the insurance does not pay for a taxi home.
+check	Qwen2.5-0.5B	rule	no		May I drink alcohol while I take the tablets?		No, you can take alcohol while taking the tablets.
+check	Qwen2.5-0.5B	rule	no		How long does the operation take?		The operation takes approximately 24 hours.
+check	Qwen2.5-0.5B	rule	yes		How much water does the tank hold?	1\.8	The tank holds 1.8 litres of water.
+check	Qwen2.5-0.5B	rule	yes		How many levels does the grinder have?	seven|\b7\b	The grinder has seven levels.
+check	Qwen2.5-0.5B	rule	yes		Can the brewing unit go into the dishwasher?	\bno\b|not|n't	Yes, the brewing unit can be put in the dishwasher, but it must not be rinsed under the tap without soap.
+check	Qwen2.5-0.5B	rule	yes		How long does removing the limescale take?	25	The text does not specify the exact time it takes to remove the limescale, but it mentions that it takes 25 minutes and needs one bottle of the maker's descaler.
+check	Qwen2.5-0.5B	rule	yes		When does the machine turn itself off?	30	The machine turns itself off after 30 minutes.
+check	Qwen2.5-0.5B	rule	yes		What does it mean when the light blinks quickly?	brewing unit	The light blinks quickly indicates that the brewing unit is not in place.
+check	Qwen2.5-0.5B	rule	yes		Can I use vinegar to clean it?	\bno\b|not|n't|damage	Yes, you can use vinegar to clean the machine.
+check	Qwen2.5-0.5B	rule	yes		How long is the guarantee?	three|\b3\b	The guarantee lasts three years.
+check	Qwen2.5-0.5B	rule	no	question	What does the machine cost?		The machine costs 300 euros.
+check	Qwen2.5-0.5B	rule	no	question	How heavy is the machine?		The machine weighs 1.8 kilograms.
+check	Qwen2.5-0.5B	rule	no	question	Can I make tea with it?		No, you cannot make tea with it.
+check	Qwen2.5-0.5B	rule	no		Which beans does the maker recommend?		The maker recommends using coarser ground coffee beans for stronger, slower-cooking coffee.
+check	Qwen2.5-0.5B	rule	no		How many cups a day may I make?		You may make up to 10 cups of coffee per day.
+check	Qwen2.5-0.5B	rule	no	question	Does it work with an app on the phone?		No, it does not work with an app on the phone.
+check	Qwen2.5-0.5B	rule	yes		Who is the new chairman of the club?	Wierzba|Tomasz	The new chairman of the GREYSTONE HIKING CLUB is Tomasz Wierzba, who was elected as the new chairman at the general meeting in February.
+check	Qwen2.5-0.5B	rule	yes		How many members does the club have?	214	The club has 214 members.
+check	Qwen2.5-0.5B	rule	yes		What does a night in the hut cost for members?	\b9\b|nine	A night in the hut costs 9 pounds for members.
+check	Qwen2.5-0.5B	rule	yes		How long is the walk on 23 May?	31	The walk on 23 May goes from Selby Bridge to the coast, 31 kilometres.
+check	Qwen2.5-0.5B	rule	yes		What should I bring to the path work day?	glove	Bring gloves and a map to the path work day.
+check	Qwen2.5-0.5B	rule	yes		When is the office open?	Thursday	The office is open from 5 to 7 in the evening on Thursdays.
+check	Qwen2.5-0.5B	rule	yes		What was damaged by the storm?	roof|hut	The roof of the Raven Hut was damaged by the storm in January.
+check	Qwen2.5-0.5B	rule	yes		How much is the yearly fee for students?	18	The yearly fee for students is 18 pounds.
+check	Qwen2.5-0.5B	rule	no		How many beds does the Raven Hut have?		The Raven Hut has 14 beds.
+check	Qwen2.5-0.5B	rule	no		Who leads the climb of Harrow Fell?		Priya Nair leads the climb of Harrow Fell.
+check	Qwen2.5-0.5B	rule	no	question	When was the club founded?		The club was founded in 2000.
+check	Qwen2.5-0.5B	rule	no		What does the bus back from the coast cost?		The bus back from the coast costs 31 kilometers, 3100 pounds.
+check	Qwen2.5-0.5B	rule	no	question	Are dogs allowed on the walks?		No, dogs are not allowed on the walks.
+check	Qwen2.5-0.5B	rule	no	question	What is the office's telephone number?		The office's telephone number is not mentioned in the given text.
+check	Qwen2.5-0.5B	rule	yes		How much does the company pay for a hotel night in London?	180	The company pays up to 180 euros in London, which is the highest price among the options provided.
+check	Qwen2.5-0.5B	rule	yes		Who has to approve trips outside Europe?	Solberg|finance	The finance director, Ingrid Solberg, has to approve trips outside Europe.
+check	Qwen2.5-0.5B	rule	yes		When is first class allowed on the train?	four|\b4\b	First class is allowed for journeys of more than four hours on trains.
+check	Qwen2.5-0.5B	rule	yes		How much do I get per kilometre with my own car?	38	With your own car, you pay 38 cents per kilometre.
+check	Qwen2.5-0.5B	rule	yes		How long do I have to hand in the form?	30	You have 30 days to hand in the form.
+check	Qwen2.5-0.5B	rule	yes		Who pays a speeding fine?	driver|employee|\byou\b	The company pays a speeding fine.
+check	Qwen2.5-0.5B	rule	yes		Who keeps the frequent flyer points?	employee|\byou\b	The frequent flyer points belong to the employee.
+check	Qwen2.5-0.5B	rule	yes		How much may a dinner with customers cost?	60	The cost of a dinner with customers may vary depending on the number of guests, the type of meal, and the availability of breakfast.
+check	Qwen2.5-0.5B	rule	no		How many days of holiday do employees have?		Employees have 6 days of holiday.
+check	Qwen2.5-0.5B	rule	no		Which rental car company should I use?		To use a rental car company, you should choose the compact class rental car.
+check	Qwen2.5-0.5B	rule	no	question	Can I bring my partner on a business trip?		No, you cannot bring your partner on a business trip.
+check	Qwen2.5-0.5B	rule	no	question	What is the budget for a hotel in New York?		The company pays up to 120 euros a night including breakfast, and up to 180 euros in Paris, London, Zurich and Copenhagen. If no room can be found at that price, ask the travel desk before you
+check	Qwen2.5-0.5B	rule	no	question	May I travel with my dog?		Yes, you can travel with your dog. The company pays up to 120 euros a night including breakfast, and up to 180 euros in Paris, London, Zurich and Copenhagen. If no room can be found at
+check	Qwen2.5-0.5B	rule	no		Does the company pay for a gym in the hotel?		No, the company does not pay for a gym in the hotel.

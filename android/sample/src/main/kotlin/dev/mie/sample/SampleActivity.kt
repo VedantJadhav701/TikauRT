@@ -18,6 +18,7 @@ import dev.mie.MieChat
 import dev.mie.MieException
 import dev.mie.ModelDownload
 import dev.mie.Sampling
+import dev.mie.Turn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -116,8 +117,10 @@ class SampleActivity : Activity() {
 
     private fun showTurns(c: MieChat) {
         text.text = ""
-        for (t in c.turns.value) text.append("\n> ${t.question}\n${t.answer}\n")
+        for (t in c.turns.value) text.append("\n> ${t.question}\n${t.answer}\n${hint(t)}")
     }
+
+    private fun hint(t: Turn?) = if (t?.unsure == true) "(Not sure: the text may not say this.)\n" else ""
 
     private fun sendOrStop() {
         val c = chat ?: return
@@ -135,6 +138,7 @@ class SampleActivity : Activity() {
         writing = scope.launch {
             try {
                 answer.collect { text.append(it) }
+                text.append("\n" + hint(chat?.turns?.value?.lastOrNull()))
                 Log.i("sample", "answer: " + chat?.turns?.value?.lastOrNull()?.let { "${it.state} ${it.answer.replace("\n", "\\n")}" })
             } catch (e: MieException) {
                 text.append("\n${e.message}")

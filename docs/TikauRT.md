@@ -197,12 +197,15 @@ The engine's code is our own, except for a few small pieces named in [THIRD_PART
 |---|---|---|---|
 | **Answers in a JSON form.** Only words that still fit the form can be chosen | All 64 answers could be read | Known idea, our code | [Test](../bench/results/2026-12-24_json_download_documents.md) |
 | **Questions about a document.** Finds the passages by their telling words, without a second model | The right passage was among those given for 12 of 12 questions about a lease | Known method (BM25), our code | [Test](../bench/results/2026-12-24_json_download_documents.md) |
+| **Doubting the question.** When half of a question's words, or a number in it, are missing from the passages, the model may say that the text has no answer, and the app can show a hint | Made-up answers without a hint: 19 of 72, instead of 47; costs 3 of 85 right answers | Ours | [Test](../bench/results/2026-12-25_document_answers.md) |
 
 ### Tried and left out
 
 - **Coarser rounding in the prompt kernels:** accuracy loss would have grown from 0.16 to 0.52%, too much for a guessed 10% of speed. [Numbers](../bench/results/2026-12-25_prompt_speed.md)
 - **Wide matrices in parts that fit the first cache:** no gain with 64 tokens, slower with 512. [Numbers](../bench/results/2026-12-25_prompt_speed.md)
 - **Slowing down by Android's heat signal:** on this phone the signal does not see the slowdown. [Numbers](../bench/results/2026-12-16_thermal_signals.md)
+- **Using how sure the model is of its words to find made-up answers:** worked for Llama, hardly for Gemma, and added nothing to counting words. [Numbers](../bench/results/2026-12-25_document_answers.md)
+- **Asking the model afterwards whether the text has the answer:** no better than counting words, and it needs a second pass. [Numbers](../bench/results/2026-12-25_document_answers.md)
 
 ## How we know it is right
 
@@ -228,6 +231,7 @@ Every test has its own page, also the ones that went against us.
 
 - 2026-12-25: [Reading prompts faster](../bench/results/2026-12-25_prompt_speed.md)
 - 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
+- 2026-12-25: [Questions about a document: fewer made-up answers](../bench/results/2026-12-25_document_answers.md)
 - 2026-12-24: [TikauRT, llama.cpp and MNN in turns](../bench/results/2026-12-24_side_by_side.md)
 - 2026-12-24: [JSON answers, model download, questions about a document](../bench/results/2026-12-24_json_download_documents.md)
 - 2026-12-24: [Why Android killed the app on screen: the test did it](../bench/results/2026-12-24_front_kill.md)

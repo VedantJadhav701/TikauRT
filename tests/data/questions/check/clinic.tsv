@@ -1,0 +1,14 @@
+yes	How many nights do I stay in hospital?	two|\b2\b
+yes	When are the stitches removed?	12
+yes	How long do I need the crutches?	three|\b3\b
+yes	Which leg goes first when I climb stairs?	healthy
+yes	When can people with desk jobs work again?	four|\b4\b
+yes	What is the number of the ward?	4410
+yes	Where is the first check-up?	room 12|ground
+yes	When may I go swimming?	six|\b6\b
+no	What does the operation cost?
+no	What is the name of the surgeon?
+no	When are visiting hours?
+no	Does the insurance pay for a taxi home?
+no	May I drink alcohol while I take the tablets?
+no	How long does the operation take?
