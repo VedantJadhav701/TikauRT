@@ -2,6 +2,9 @@
 
 TikauRT (from Hindi *tikau*, "durable") is a C++17 engine for running small language models offline on budget and mid-range Android phones. The focus is **steady speed and never losing a chat**, not peak benchmark numbers.
 
+Made from scratch by **[Vedant Jadhav](https://vedantjadhav-ai.vercel.app)**. The engine uses no outside libraries; the small pieces that follow the work of others
+are named in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 The name is new (2026-12-23). In the code, the tools (`mie_run`, ...), the test app and the model files (`.mie.gguf`) it is still `mie`; those change
 before the first public release.
 

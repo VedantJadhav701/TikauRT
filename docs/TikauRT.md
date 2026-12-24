@@ -2,6 +2,8 @@
 
 **The phone inference engine that does not lose your chat**
 
+Made from scratch by **[Vedant Jadhav](https://vedantjadhav-ai.vercel.app)**.
+
 TikauRT runs AI language models on an ordinary Android phone, without internet. We wrote the engine ourselves in C++, without outside libraries. Its name comes from the Hindi word *tikau*, durable, and that is the aim: a chat that keeps going when the phone is hot, busy or short of memory.
 
 On our test phone, a mid-range Moto G54, it **writes as fast as llama.cpp**, the best-known engine of this kind, while using **11 to 28 times less private memory**. In 50 stress runs the app was killed 60 times, and **no answer was lost**.
@@ -155,11 +157,58 @@ Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [ap
 
 *The chat is on flash before Android kills the app, so there is something to go on with.*
 
+## The techniques
+
+The engine's code is our own, except for a few small pieces named in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md). The ideas are not all new. *Ours* means that we worked it out for this engine; we have not searched papers or patents for the same idea, so we do not call it an invention. *Known* means that others published or used the idea before, and we built our own version. All numbers are from the Moto G54.
+
+### Keeping the chat
+
+| What we do | Measured | Whose idea | Details |
+|---|---|---|---|
+| **Session log.** The chat's cache is saved in small pieces that are only ever added, each with a checksum tied to the piece before it. The text's tokens are in the same piece, so the two can never disagree | A 1,176-token chat is back in 41 to 44 ms, instead of 29.5 s | Ours; saving a cache is known | [Log](../bench/results/2026-12-23_session_file.md) |
+| **Same words after a kill.** The random number for a word depends only on a seed and the word's position, so nothing about it has to be saved | Same answers after 6 to 8 kills in a chat with random wording | Ours | [Test](../bench/results/2026-12-24_chat_memory.md) |
+| **Reading only what is new.** The next question goes on from the tokens the model really wrote; the oldest turns are cut out as whole turns | Fourth question read in 0.44 s, instead of 2.66 s | Known idea | [Test](../bench/results/2026-12-24_chat_memory.md) |
+| **Sliding cache.** When it is full, the first tokens and the newest half stay and move together, in place | 18 ms, against about 12 s for reading again; costs 1 to 2% in accuracy | Known idea | [Test](../bench/results/2026-12-23_kv_window.md) |
+
+### Using little memory
+
+| What we do | Measured | Whose idea | Details |
+|---|---|---|---|
+| **Packed model file.** The weights are put in the order the fast code needs once, in the file, not at every start in private memory. No bit of them is lost | 95 MB private memory, against 1,031 MB with llama.cpp | Known idea (MNN's mapped file does the same); our layout | [Test](../bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md) |
+| **Parking.** In the background the chat is saved and nearly all memory is given back | 859 to 15 MB in 90 ms; first word again after 109 ms | Ours | [Test](../bench/results/2026-12-23_memory_rule.md) |
+| **Memory governor.** Three levels, cheapest step first: save more often, free buffers, and only then shorten the chat memory | Works in tests with pretended shortage; never needed so far on the 12 GB phone | Ours | [Rule](../bench/results/2026-12-23_memory_rule.md) |
+| **Half-size cache.** Numbers in the cache take 16 bits instead of 32 | Half the memory, no measurable loss of accuracy | Known idea | [Test](../bench/results/2026-12-16_kv_fp16.md) |
+| **Forgetting what Gemma cannot see.** Most of its layers look only at the last 512 tokens, so older pages are given back | 27 MB less at 1,800 tokens | Ours | [Test](../bench/results/2026-12-23_gemma_old_pages.md) |
+
+### Being fast
+
+| What we do | Measured | Whose idea | Details |
+|---|---|---|---|
+| **CPU governor.** One cheap check before each step notices that Android took a core away, and moves the work to the best cores left | Writing in the background 7.35 to 15.5 tok/s | Ours | [Test](../bench/results/2026-12-16_cpu_governor.md) |
+| **Dealing out work in pieces.** A core that another app keeps busy takes fewer; one that holds the others back is dropped | Prompts 35% faster with a busy core | Known idea for the pieces; dropping a core is ours | [Test](../bench/results/2026-12-16_cpu_governor.md) |
+| **Interleaved kernels.** The numbers of 8 tokens lie side by side, so one instruction stream serves all 8 | Prompts 4.5 to 15% faster per step, with the same bits as result | Known idea, our code | [Test](../bench/results/2026-12-25_prompt_speed.md) |
+| **Attention in blocks.** Four tokens and all heads that share a piece of the cache use it while it is close to the core | Prompts from 22.2 to 25.8 tok/s | Known idea, our code | [Test](../bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md) |
+| **Prompt lookup.** Guesses that a phrase repeats and checks several tokens at once. The text stays the same | 30 to 62% faster writing in three tasks that repeat their input; nothing elsewhere | Known idea | [Test](../bench/results/2026-12-23_lookup.md) |
+| **Reading the real clock.** Android reported no heat while the phone slowed down, so the engine reads the cores' own counters | Shows the drop that Android's signal missed | Ours | [Test](../bench/results/2026-12-16_thermal_signals.md) |
+
+### Useful answers
+
+| What we do | Measured | Whose idea | Details |
+|---|---|---|---|
+| **Answers in a JSON form.** Only words that still fit the form can be chosen | All 64 answers could be read | Known idea, our code | [Test](../bench/results/2026-12-24_json_download_documents.md) |
+| **Questions about a document.** Finds the passages by their telling words, without a second model | The right passage was among those given for 12 of 12 questions about a lease | Known method (BM25), our code | [Test](../bench/results/2026-12-24_json_download_documents.md) |
+
+### Tried and left out
+
+- **Coarser rounding in the prompt kernels:** accuracy loss would have grown from 0.16 to 0.52%, too much for a guessed 10% of speed. [Numbers](../bench/results/2026-12-25_prompt_speed.md)
+- **Wide matrices in parts that fit the first cache:** no gain with 64 tokens, slower with 512. [Numbers](../bench/results/2026-12-25_prompt_speed.md)
+- **Slowing down by Android's heat signal:** on this phone the signal does not see the slowdown. [Numbers](../bench/results/2026-12-16_thermal_signals.md)
+
 ## How we know it is right
 
 - **Checked against Hugging Face**, the usual reference: same text for SmolLM2 and Qwen 2.5 0.5B. For Llama 3.2 and Gemma 3 the check used their first layers, because the full reference did not fit in our PC's memory.
 - **Phone and PC give identical text**, token by token, for Llama 3.2 1B and Gemma 3 1B in the latest test.
-- **69,106 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.
+- **88,175 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.
 
 ## What is missing
 
@@ -173,4 +222,44 @@ Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [ap
 
 Moto G54 5G (Dimensity 7020: two Cortex-A78 and six Cortex-A55 cores), 12 GB of memory, Android 15. TikauRT and llama.cpp (version cc08aba) ran the same model, with 2 threads on the two fast cores. For TikauRT the file was packed beforehand, which changes only the order of the bytes. llama.cpp's 1,031 MB with Qwen comes from a run with 4 threads, which changes private memory very little. Speeds move by 5 to 10% with the phone's temperature. Every run, with its raw data, is in [bench/results](../bench/results/). Speeds are in tokens per second (tok/s); a token is a word or part of one.
 
-As of 24 December 2026. This page is made by `tools/make_overview.py`; change the text there, not here.
+## All results
+
+Every test has its own page, also the ones that went against us.
+
+- 2026-12-25: [Reading prompts faster](../bench/results/2026-12-25_prompt_speed.md)
+- 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
+- 2026-12-24: [TikauRT, llama.cpp and MNN in turns](../bench/results/2026-12-24_side_by_side.md)
+- 2026-12-24: [JSON answers, model download, questions about a document](../bench/results/2026-12-24_json_download_documents.md)
+- 2026-12-24: [Why Android killed the app on screen: the test did it](../bench/results/2026-12-24_front_kill.md)
+- 2026-12-24: [TikauRT and llama.cpp, 20 minutes of load each, twice](../bench/results/2026-12-24_compare_sustained.md)
+- 2026-12-24: [Chat memory: the next question reads only what is new](../bench/results/2026-12-24_chat_memory.md)
+- 2026-12-24: [50 stress runs and three 30-minute chats in the app (2026-12-23/24)](../bench/results/2026-12-24_app_stress.md)
+- 2026-12-23: [Surviving a kill: the session on flash](../bench/results/2026-12-23_session_file.md)
+- 2026-12-23: [Memory rule: get small in the background, react in steps in use](../bench/results/2026-12-23_memory_rule.md)
+- 2026-12-23: [Prompt lookup: several tokens per pass, same output](../bench/results/2026-12-23_lookup.md)
+- 2026-12-23: [Bounded KV cache: keep the start, slide the rest](../bench/results/2026-12-23_kv_window.md)
+- 2026-12-23: [Gemma 3: give back cache pages it can no longer see](../bench/results/2026-12-23_gemma_old_pages.md)
+- 2026-12-23: [Test app on battery, on screen for the full 20 min: Llama-3.2-1B, 2 threads](../bench/results/2026-12-23_app_battery_llama1b.md)
+- 2026-12-16: [Thermal: what an app can see on the Moto G54, and a clock monitor](../bench/results/2026-12-16_thermal_signals.md)
+- 2026-12-16: [Memory: what an app can see, and a KV cache that costs only what is used](../bench/results/2026-12-16_memory_signals.md)
+- 2026-12-16: [KV cache in FP16](../bench/results/2026-12-16_kv_fp16.md)
+- 2026-12-16: [CPU governor: keeping speed when the app goes to the background](../bench/results/2026-12-16_cpu_governor.md)
+- 2026-12-16: [Test app on battery: Llama-3.2-1B, 2 threads, 20 min](../bench/results/2026-12-16_app_unplugged_llama1b.md)
+- 2026-12-15: [Heavy sustained test: llama.cpp, Qwen2.5-1.5B Q4_0, 4 threads, 512-token prompt, 20 min](../bench/results/2026-12-15_sustained_qwen1.5b_t4_p512_20min.md)
+- 2026-12-15: [Heavy sustained test: MNN 3.6.2, Qwen2.5-1.5B 4-bit, 4 threads, 512-token prompt, 20 min](../bench/results/2026-12-15_sustained_mnn_t4_p512_20min.md)
+- 2026-12-15: [Heavy sustained test, UNPLUGGED: llama.cpp, Qwen2.5-1.5B Q4_0, 4 threads, 512-token prompt, 20 min](../bench/results/2026-12-15_sustained_llama_t4_p512_20min_unplugged.md)
+- 2026-12-15: [Heavy sustained test, repeat: llama.cpp, Qwen2.5-1.5B Q4_0, 4 threads, 512-token prompt, 20 min](../bench/results/2026-12-15_sustained_llama_t4_p512_20min_repeat.md)
+- 2026-12-15: [Quality: perplexity of the fast path vs the exact path and llama.cpp](../bench/results/2026-12-15_quality_perplexity.md)
+- 2026-12-15: [Phase 2: mie fast path vs llama.cpp, Qwen2.5-1.5B-Instruct Q4_0](../bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md)
+- 2026-12-15: [MNN 3.6.2 baseline: Qwen2.5-1.5B-Instruct, 4-bit](../bench/results/2026-12-15_mnn_qwen1.5b_4bit.md)
+- 2026-12-15: [Memory test: llama.cpp, Qwen2.5-1.5B Q4_0 (937 MB file), 4 threads](../bench/results/2026-12-15_memory_qwen1.5b_q4_0.md)
+- 2026-12-15: [llama.cpp baseline: Qwen2.5-1.5B-Instruct Q8_0 (8-bit), for comparison with LiteRT-LM's 8-bit model](../bench/results/2026-12-15_llamacpp_qwen1.5b_q8_0.md)
+- 2026-12-15: [Llama-3.2-1B and Gemma-3-1B](../bench/results/2026-12-15_llama3.2_gemma3_1b.md)
+- 2026-12-15: [Phase 0 engine comparison: llama.cpp vs MNN vs LiteRT-LM (Qwen2.5-1.5B-Instruct, CPU)](../bench/results/2026-12-15_engine_comparison_qwen1.5b.md)
+- 2026-12-15: [Memory bandwidth, Moto G54 5G (Dimensity 7020, LPDDR4X)](../bench/results/2026-12-15_bandwidth.md)
+- 2026-12-15: [App in the background: Android takes away a big core](../bench/results/2026-12-15_app_background.md)
+- 2026-12-14: [Sustained heat test: llama.cpp, Qwen2.5-1.5B Q4_0, 2 threads, 20 min](../bench/results/2026-12-14_sustained_qwen1.5b_t2_20min.md)
+- 2026-12-14: [llama.cpp thread sweep — Moto G54 5G (Dimensity 7020), 2026-12-14](../bench/results/2026-12-14_llamacpp_threads_smollm2.md)
+- 2026-12-14: [llama.cpp — Qwen2.5-1.5B-Instruct Q4_0 — Moto G54 5G (Dimensity 7020), 2026-12-14](../bench/results/2026-12-14_llamacpp_qwen1.5b_q4_0.md)
+
+TikauRT is made by [Vedant Jadhav](https://vedantjadhav-ai.vercel.app). As of 25 December 2026. This page is made by `tools/make_overview.py`; change the text there, not here.
