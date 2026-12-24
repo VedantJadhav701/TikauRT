@@ -496,8 +496,8 @@ DOC = [
          "Same answers after 6 to 8 kills in a chat with random wording", "Ours", L("Test", "2026-12-24_chat_memory.md")],
         ["**Reading only what is new.** The next question goes on from the tokens the model really wrote; the oldest turns are cut out as whole turns",
          "Fourth question read in 0.44 s, instead of 2.66 s", "Known idea", L("Test", "2026-12-24_chat_memory.md")],
-        ["**Sliding cache.** When it is full, the first tokens and the newest half stay and move together, in place", "18 ms, against about 12 s for reading again; costs 1 to 2% in accuracy",
-         "Known idea", L("Test", "2026-12-23_kv_window.md")],
+        ["**Sliding cache.** When it is full, the first tokens and the newest half stay and move together, in place", "18 ms, against about 12 s for reading again. Costs 1 to 2% in accuracy, and no more after 20 times",
+         "Known idea", L("Test", "2026-12-23_kv_window.md") + ", " + L("long chats", "2026-12-25_long_chats.md")],
     ]),
     ("h3", "Using little memory"),
     ("table", "Techniques that save memory", TECH, [
