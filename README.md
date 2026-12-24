@@ -19,14 +19,16 @@ before the first public release.
   memory than llama.cpp). Quality checked: WikiText-2 perplexity of the fast path is within 0.16% (Q4_0) / 0.76% (Q4_K_M)
   of our exact path, and better than llama.cpp's (+1.3% / +1.7%). Q4_K_M prompt speed on 1.5B raised from 68% to
   85-88% of llama.cpp. Llama-3.2-1B and Gemma-3-1B added: identical to HF, phone = desktop; vs llama.cpp
-  decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)).
+  decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)). Since
+  2026-12-25 prompts are read faster: 102% / 240-247%, and 104-113% on Qwen 1.5B
+  ([results](bench/results/2026-12-25_prompt_speed.md)).
   Android test app ([android/](android/README.md)): runs the sustained test unplugged and records how Android ended
   each run (low-memory kill, crash, ...); output identical to `mie_run`. Q6_K prompt kernel +31-40% (now at Q4_K's rate).
   On battery with the app on screen, 20 min: writing steady at 12.8 tok/s, prompt speed -7% after the phone cut the clock
   ([results](bench/results/2026-12-23_app_battery_llama1b.md)).
   Low-memory kill experiment done: Android kills the app in the background, the interrupted answer goes on after reopening
   ([results](bench/results/2026-12-23_memory_rule.md)).
-- **Phase 3 (reliability layer): started.** CPU governor: when Android moves the app off a big core (sent to the
+- **Phase 3 (reliability layer): goal met, "no chat is ever lost", on one phone.** CPU governor: when Android moves the app off a big core (sent to the
   background), the engine notices before the next step, re-plans threads onto the fastest cores still allowed and
   returns to both big cores when the app comes back. Background speed 2.1x writing / 1.9x prompt, at the one-core
   ceiling; output unchanged. A core that stays allowed but is busy with another app: prompt work is now dealt out in
@@ -66,7 +68,7 @@ before the first public release.
 | Sampling (`--temp`, `mie/sampler.h`): temperature, top-k, top-p, repeat penalty | done. The random number depends only on the seed and the position, so an answer interrupted by a kill goes on with the same words and prompt lookup changes nothing; both are unit-tested. Greedy by default; the app uses 0.6 / top-p 0.9 for questions typed on screen |
 | Android library (`android/mie`, Kotlin `Flow`, 0.5 MB): chats that are still there after a kill, stopping, several chats, memory given back in the background | built; tested on the G54 through a sample app (`tools/library_test.sh`). See [how to use it](docs/LIBRARY.md) |
 | Answers in a JSON form (`--json schema.json`, `mie/json_schema.h`; `jsonSchema` in the library): only tokens that still fit the schema can be written | done. Every complete answer parses; survives kills and works with prompt lookup and sampling (unit-tested). On the G54 11.8 against 12.2 tok/s without (Llama-3.2-1B, not the same texts). See [results](bench/results/2026-12-24_json_download_documents.md) |
-| Model download (`ModelDownload` in the library): resumes, checks SHA-256, converts to the packed layout on the phone | done; tested on the G54 against a misbehaving server on the PC, with force-stops in every step (`tools/download_test.sh`); not yet over the real internet from the phone |
+| Model download (`ModelDownload` in the library): resumes, checks SHA-256, converts to the packed layout on the phone | done; tested on the G54 against a misbehaving server on the PC, with force-stops in every step, and with a 398 MB model over the internet (`tools/download_test.sh`); not yet over the real internet from the phone |
 | Questions about a document (`Document` in the library): BM25 over passages, no second model | done; see [results](bench/results/2026-12-24_json_download_documents.md) |
 | Prompt lookup (`--lookup`, `mie/lookup.h`): guess repeated phrases, check several tokens per pass | done. Same output; +30-62% writing speed on three copy-heavy tasks, no change on free text. See [results](bench/results/2026-12-23_lookup.md) |
 | Packed weight formats (Q4_0x4, Q4_1x4, Q5_0x4, Q5_1x4, Q8_0x4, Q4_Kx4, Q5_Kx4, Q6_Kx4) written once by `mie_pack`, memory-mapped at run time | done. G54, 2 A78 threads vs llama.cpp: Qwen2.5-1.5B Q4_0 decode 10.2 tok/s (llama.cpp 10.3), pp512 25.9 (29.1), private memory **95 MB vs 1031 MB**; Qwen2.5-0.5B Q4_K_M decode **24.6 (21.5)**, pp512 **76.7 (44.2)**; Qwen2.5-1.5B Q4_K_M pp512 30.9 (35.2), decode at parity. See [phase 2 results](bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md), [quality](bench/results/2026-12-15_quality_perplexity.md) |
@@ -131,3 +133,8 @@ test started over USB adb dies if the cable is plugged or unplugged. For unplugg
 the cable already out (set `ANDROID_SERIAL` to the Wi-Fi device) and collect afterwards.
 
 Test model used during development: [bartowski/SmolLM2-135M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) (Apache-2.0).
+
+## Licence
+
+TikauRT is under the [Apache License 2.0](LICENSE). What comes from others is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models are not
+part of this repository and have licences of their own.

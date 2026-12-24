@@ -1,7 +1,8 @@
 // mie_kbench: time one fast matmul kernel on a real weight tensor, single thread.
-// Usage: mie_kbench model.gguf tensor_name... [-t n_tok] [-r reps] [--cpu N] [--k32]
+// Usage: mie_kbench model.gguf tensor_name... [-t n_tok] [-r reps] [--cpu N] [--k32] [--plain]
 // Prints the best time over the reps and the integer multiply-accumulate rate. Activations are random.
 // --k32 skips the per-256 activation quantization (Q6_Kx4 then runs its per-32 kernel).
+// --plain skips the interleaved copy of the activations (the packed types then run their plain kernels).
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -64,11 +65,11 @@ int main(int argc, char** argv) {
   }
 #endif
   if (argc < 3) {
-    std::fprintf(stderr, "usage: %s model.gguf tensor_name... [-t n_tok] [-r reps] [--cpu N] [--k32]\n", argv[0]);
+    std::fprintf(stderr, "usage: %s model.gguf tensor_name... [-t n_tok] [-r reps] [--cpu N] [--k32] [--plain]\n", argv[0]);
     return 2;
   }
   int n_tok = 64, reps = 7, cpu = -1;
-  bool k32 = false;
+  bool k32 = false, plain = false;
   std::vector<std::string> names;
   for (int i = 2; i < argc; ++i) {
     const std::string a = argv[i];
@@ -76,6 +77,7 @@ int main(int argc, char** argv) {
     else if (a == "-r" && i + 1 < argc) reps = std::atoi(argv[++i]);
     else if (a == "--cpu" && i + 1 < argc) cpu = std::atoi(argv[++i]);
     else if (a == "--k32") k32 = true;
+    else if (a == "--plain") plain = true;
     else names.push_back(a);
   }
 #if defined(__linux__)
@@ -107,6 +109,7 @@ int main(int argc, char** argv) {
     fast::QuantAct qa;
     fast::quantize_act(X.data(), n_tok, n_in, &qa, isa);
     if (!k32 && fast::uses_k_act(W->type)) fast::quantize_act_k(X.data(), &qa, isa);
+    if (!plain) fast::interleave_act(W->type, &qa, isa);
     double best = 1e30;
     for (int r = 0; r < reps; ++r) {
       const auto t0 = std::chrono::steady_clock::now();

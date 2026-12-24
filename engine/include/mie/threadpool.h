@@ -5,6 +5,7 @@
 // Workers spin briefly after each job (decode issues hundreds of small jobs per token, and waking a sleeping
 // thread costs tens of microseconds), then fall back to sleeping on a condition variable so an idle engine
 // does not burn battery.
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -67,5 +68,20 @@ class ThreadPool {
 
 // Best-effort: pin the calling thread to one CPU. Returns false if unsupported or refused.
 bool pin_current_thread(int cpu);
+
+// fn(begin, end) over ranges that cover [0, n), begin a multiple of step; on the pool's threads if there is a pool with
+// more than one active thread and more than one step to do, otherwise one call here. Threads take ranges from a shared
+// counter, so a slower one does fewer. fn must give the same result however the ranges are cut.
+template <typename Fn>
+void parallel_ranges(ThreadPool* pool, int64_t n, int64_t step, const Fn& fn) {
+  if (!pool || pool->active() <= 1 || n <= step) {
+    if (n > 0) fn(int64_t{0}, n);
+    return;
+  }
+  std::atomic<int64_t> next{0};
+  pool->run([&](int, int) {
+    for (int64_t b; (b = next.fetch_add(step, std::memory_order_relaxed)) < n;) fn(b, std::min(n, b + step));
+  });
+}
 
 }  // namespace mie

@@ -256,12 +256,12 @@ def memory_chart():
         ("llama.cpp, default", "4-bit", 1031, "rest")], 1031, " MB")
 
 
-RATIOS = [  # model, prompt low/high, writing low/high (percent of llama.cpp, back-to-back runs)
-    ("Gemma 3 1B", "Q4_K_M", (166, 179), (104, 108)),
-    ("Qwen 2.5 0.5B", "Q4_K_M", (169, 174), (106, 114)),
-    ("Qwen 2.5 1.5B", "Q4_0", (89, 89), (98, 104)),
-    ("Llama 3.2 1B", "Q4_K_M", (86, 89), (96, 101)),
-    ("Qwen 2.5 1.5B", "Q4_K_M", (85, 88), (84, 124)),
+RATIOS = [  # model, prompt low/high (25 December), writing low/high (15 December); percent of llama.cpp, back-to-back runs
+    ("Qwen 2.5 0.5B", "Q4_K_M", (235, 268), (106, 114)),
+    ("Gemma 3 1B", "Q4_K_M", (240, 247), (104, 108)),
+    ("Qwen 2.5 1.5B", "Q4_0", (106, 110), (98, 104)),
+    ("Qwen 2.5 1.5B", "Q4_K_M", (104, 113), (84, 124)),
+    ("Llama 3.2 1B", "Q4_K_M", (102, 102), (96, 101)),
 ]
 
 
@@ -274,9 +274,9 @@ def ratio_chart():
     s = Svg("ratio", w, h, "Speed compared with llama.cpp, by model: reading the prompt and writing")
     for p, title in enumerate(("Reading the prompt", "Writing")):
         x0 = left + p * (pw + gap)
-        X = lambda v: x0 + (v - 50) / 150 * pw
+        X = lambda v: x0 + (v - 50) / 250 * pw
         s.text(x0, 18, title, "b")
-        for t in (50, 100, 150, 200):
+        for t in (50, 100, 200, 300):
             if t != 100:
                 s.line(X(t), 52, X(t), 262)
             s.text(X(t), 280, f"{t}%", "s", "middle")
@@ -362,7 +362,7 @@ DOC = [
     ("tiles", [("32 MB", "private memory, against 913 MB with llama.cpp", "Llama 3.2 1B, 20-minute test"),
                ("50 of 50", "answers finished with the right text", "after 60 kills of the app"),
                ("0.04 s", "to bring back a long chat, instead of 29.5 s", "1,176 tokens, Llama 3.2 1B"),
-               ("1.7×", "llama.cpp's speed at reading prompts", "Gemma 3 1B and Qwen 2.5 0.5B only")]),
+               ("2.4×", "llama.cpp's speed at reading prompts", "Gemma 3 1B and Qwen 2.5 0.5B only")]),
     ("note", "*Private memory* is memory Android cannot take back without closing the app. The model file itself (about 800 MB) also sits in "
              "memory with both engines, but Android can drop it and read it again."),
 
@@ -379,10 +379,10 @@ DOC = [
         ["**Brings a long chat back in under 50 ms**",
          "41 to 44 ms from the saved file; reading the text again took 29.5 s",
          "The file was probably still in the phone's memory; from flash it may take longer. " + L("Saved chats", "2026-12-23_session_file.md")],
-        ["**Reads prompts about 1.7 times as fast as llama.cpp on some models**",
-         "Gemma 3 1B: 1.66 to 1.79 times. Qwen 2.5 0.5B: 1.69 to 1.74 times",
-         "Only model files using a format (Q5_0) that the llama.cpp version we tested does not speed up. "
-         + L("Gemma", "2026-12-15_llama3.2_gemma3_1b.md") + ", " + L("Qwen", "2026-12-15_phase2_qwen1.5b_q4_0.md")],
+        ["**Reads prompts at least as fast as llama.cpp, and about 2.4 times as fast on some models**",
+         "Gemma 3 1B: 2.40 to 2.47 times. Qwen 2.5 0.5B: 2.35 to 2.68 times. Llama 3.2 1B and Qwen 2.5 1.5B: 1.02 to 1.13 times",
+         "512-token prompts, 2 threads. The large lead only with model files using a format (Q5_0) that the llama.cpp version we tested does not "
+         "speed up. " + L("Prompt speed", "2026-12-25_prompt_speed.md")],
         ["**Twice as fast in the background as without our core control**",
          "Writing 7.35 to 15.5 tok/s, prompts 26.7 to 51.0",
          "TikauRT with and without its CPU governor, Qwen 2.5 0.5B. Other engines not tested. " + L("CPU governor", "2026-12-16_cpu_governor.md")],
@@ -402,11 +402,9 @@ DOC = [
 
     ("h2", "ahead", "Where others are ahead"),
     ("list", [
-        "**llama.cpp reads prompts faster on our main models:** by 3 to 4% in the 20-minute test, and TikauRT reached 85 to 89% of its speed with "
-        "512-token prompts on Llama 3.2 1B and Qwen 2.5 1.5B.",
-        "**MNN, Alibaba's engine, reads prompts 1.6 times as fast as TikauRT.** Four rounds in turns with Qwen 2.5 1.5B: 48.5 against 29.8 tok/s with "
-        "MNN's model file mapped, and then it needs about as little private memory (94 against 81 MB). Writing is level in that mode; its default writes "
-        "14% faster and takes about 1,000 MB. The two use different 4-bit formats. " + L("Side by side", "2026-12-24_side_by_side.md") + ".",
+        "**MNN, Alibaba's engine, reads prompts 1.4 times as fast as TikauRT.** Four rounds in turns with Qwen 2.5 1.5B: 57.2 against 40.5 tok/s with "
+        "MNN's model file mapped, and then it needs about as little private memory (94 against 86 MB). It also wrote 15 to 20% faster; the evening "
+        "before, writing was level in that mode. The two use different 4-bit formats. " + L("Side by side", "2026-12-25_prompt_speed.md") + ".",
         "**Others do far more.** They run many more models, and on graphics chips. TikauRT runs three model families, on the CPU only.",
         "**Saving a chat is not unique.** llama.cpp also has functions to save its state. We have not tested how other engines or their apps "
         "recover from a kill, so we do not say that they lose chats.",
@@ -419,8 +417,8 @@ DOC = [
      [["TikauRT", "4-bit", "95 MB"], ["MNN, file mapped", "4-bit", "101 MB"], ["llama.cpp, no rearranging", "4-bit", "126 MB"],
       ["LiteRT-LM", "8-bit", "435 MB"], ["MNN, default", "4-bit", "893–1,006 MB"], ["llama.cpp, default", "4-bit", "1,031 MB"]]),
     ("h3", "Speed against llama.cpp"),
-    ("fig", ratio_chart, "Speed as a share of llama.cpp's, 512-token prompts and 128 written tokens. TikauRT is clearly ahead on two models at reading prompts, "
-     "behind on the others, and about level at writing.",
+    ("fig", ratio_chart, "Speed as a share of llama.cpp's, 512-token prompts (25 December) and 128 written tokens (15 December). TikauRT is clearly ahead on two models "
+     "at reading prompts, slightly on the others, and about level at writing.",
      ["Model", "Format", "Reading the prompt", "Writing"], [[r[0], r[1], rng(r[2]), rng(r[3])] for r in RATIOS]),
     ("h3", "Twenty minutes of constant load"),
     ("fig", sustained_chart, "Llama 3.2 1B, 128-token prompts and 128 written tokens, back to back. The curves are the best-matched pair of the four runs: "
