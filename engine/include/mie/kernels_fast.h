@@ -38,6 +38,13 @@ struct QuantAct {
   std::vector<float> sx;  // [n_tok][n_in / 32]   d * sum(q), used by formats with an offset
   std::vector<int32_t> s16;  // [n_tok][n_in / 16] sum(q) over each 16 elements (Q5_0x4's -16 offset)
 
+  // The same q, d and sx again for whole tiles of 8 tokens, interleaved so that the packed kernels read one stream:
+  // per tile and block, 8 groups of [8 tokens][4 elements], and the 8 tokens' scales side by side. Made by
+  // interleave_act; empty when there are fewer than 8 tokens.
+  std::vector<int8_t> q8;  // [n_tok / 8][n_in / 4][8][4]
+  std::vector<float> d8;   // [n_tok / 8][n_in / 32][8]
+  std::vector<float> sx8;  // [n_tok / 8][n_in / 32][8]
+
   // Second quantization with one scale per 256 elements (like ggml's Q8_K), made on demand by quantize_act_k
   // (n_in % 256 == 0); quantize_act invalidates it. The packed K-quant kernels (Q4_Kx4, Q5_Kx4, Q6_Kx4) use it: with one activation scale per
   // super-block, the 8 sub-block products combine exactly in integers and only one float step per 256 elements
@@ -57,12 +64,17 @@ struct QuantAct {
 // the output layer, whose logits are the most sensitive to activation rounding.
 inline bool uses_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_Kx4 || t == DType::Q6_Kx4; }
 inline bool needs_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_Kx4; }
+// Packed types whose NEON kernels read the interleaved activations (QuantAct::q8) when there are any.
+inline bool uses_interleaved(DType t) { return t == DType::Q4_0x4 || t == DType::Q4_1x4 || t == DType::Q8_0x4; }
 
 // Weight types the quantized matmul handles (n_in must also be a multiple of 32, or of 256 for K-quants).
 bool supported(DType t);
 
 // X is [n_tok][n_in] float, n_in % 32 == 0.
 void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa);
+// Add the interleaved copy (q8, d8, sx8) for matrices of a type that uses_interleaved: same results, faster prompts.
+// Does nothing without NEON kernels or for fewer than 8 tokens.
+void interleave_act(QuantAct* a, Isa isa);
 // Add the per-256 quantization of the same X (same n_tok, n_in as the last quantize_act; n_in % 256 == 0).
 void quantize_act_k(const float* X, QuantAct* out, Isa isa);
 

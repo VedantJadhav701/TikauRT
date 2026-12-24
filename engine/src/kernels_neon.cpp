@@ -371,12 +371,89 @@ inline void packed_tile(const uint8_t* grp, size_t gblock, int64_t nb, int64_t n
   for (int t = 0; t < NT; ++t) vst1q_f32(y + t * n_out, kOff ? vaddq_f32(acc[t], off[t]) : acc[t]);
 }
 
+// The same for 8 tokens, from the interleaved activations: 2 activation registers and 1 weight register are alive at
+// a time, so the 8 dot sums and the 8 float sums stay in registers. Integer sums do not depend on the order and the
+// float operations are those of packed_tile, so the result is bit-identical.
+template <DType T>
+inline void packed_tile8(const uint8_t* grp, size_t gblock, int64_t nb, const int8_t* xp, const float* d8,
+                         const float* s8, float* y, int64_t n_out) {
+  constexpr bool kOff = T == DType::Q4_1x4;
+  constexpr size_t kHdr = kOff ? 16 : 8;
+  float32x4_t acc[8];
+  for (int t = 0; t < 8; ++t) acc[t] = vdupq_n_f32(0.0f);
+  for (int64_t b = 0; b < nb; ++b) {
+    const uint8_t* blk = grp + static_cast<size_t>(b) * gblock;
+    const uint8_t* v = blk + kHdr;
+    const int8_t* x = xp + b * 256;
+    int32x4_t s[8];
+    for (int t = 0; t < 8; ++t) s[t] = vdupq_n_s32(0);
+    const auto step = [&](int8x16_t w, const int8_t* p) __attribute__((always_inline)) {
+      const int8x16_t xa = vld1q_s8(p), xb = vld1q_s8(p + 16);
+      s[0] = vdotq_laneq_s32(s[0], w, xa, 0);
+      s[1] = vdotq_laneq_s32(s[1], w, xa, 1);
+      s[2] = vdotq_laneq_s32(s[2], w, xa, 2);
+      s[3] = vdotq_laneq_s32(s[3], w, xa, 3);
+      s[4] = vdotq_laneq_s32(s[4], w, xb, 0);
+      s[5] = vdotq_laneq_s32(s[5], w, xb, 1);
+      s[6] = vdotq_laneq_s32(s[6], w, xb, 2);
+      s[7] = vdotq_laneq_s32(s[7], w, xb, 3);
+    };
+    for (int j = 0; j < 4; ++j) {
+      if (T == DType::Q8_0x4) {
+        step(vld1q_s8(reinterpret_cast<const int8_t*>(v + 16 * j)), x + 32 * j);
+        step(vld1q_s8(reinterpret_cast<const int8_t*>(v + 16 * (j + 4))), x + 32 * (j + 4));
+      } else if (T == DType::Q4_0x4) {
+        const int8x16_t c = vld1q_s8(reinterpret_cast<const int8_t*>(v + 16 * j));
+        step(vshlq_n_s8(c, 4), x + 32 * j);
+        step(vandq_s8(c, vdupq_n_s8(static_cast<int8_t>(0xF0))), x + 32 * (j + 4));
+      } else {
+        const uint8x16_t c = vld1q_u8(v + 16 * j);
+        step(vreinterpretq_s8_u8(vandq_u8(c, vdupq_n_u8(0x0F))), x + 32 * j);
+        step(vreinterpretq_s8_u8(vshrq_n_u8(c, 4)), x + 32 * (j + 4));
+      }
+    }
+    const float32x4_t d = load_h4(blk);
+    const float32x4_t xda = vld1q_f32(d8 + b * 8), xdb = vld1q_f32(d8 + b * 8 + 4);
+    const auto f = [](int32x4_t i) __attribute__((always_inline)) {
+      // Q4_0x4 sums are 16 times too large; dividing in the conversion is exact.
+      return T == DType::Q4_0x4 ? vcvtq_n_f32_s32(i, 4) : vcvtq_f32_s32(i);
+    };
+    acc[0] = vaddq_f32(acc[0], vmulq_f32(f(s[0]), vmulq_laneq_f32(d, xda, 0)));
+    acc[1] = vaddq_f32(acc[1], vmulq_f32(f(s[1]), vmulq_laneq_f32(d, xda, 1)));
+    acc[2] = vaddq_f32(acc[2], vmulq_f32(f(s[2]), vmulq_laneq_f32(d, xda, 2)));
+    acc[3] = vaddq_f32(acc[3], vmulq_f32(f(s[3]), vmulq_laneq_f32(d, xda, 3)));
+    acc[4] = vaddq_f32(acc[4], vmulq_f32(f(s[4]), vmulq_laneq_f32(d, xdb, 0)));
+    acc[5] = vaddq_f32(acc[5], vmulq_f32(f(s[5]), vmulq_laneq_f32(d, xdb, 1)));
+    acc[6] = vaddq_f32(acc[6], vmulq_f32(f(s[6]), vmulq_laneq_f32(d, xdb, 2)));
+    acc[7] = vaddq_f32(acc[7], vmulq_f32(f(s[7]), vmulq_laneq_f32(d, xdb, 3)));
+  }
+  if (kOff) {
+    float32x4_t off[8];
+    for (int t = 0; t < 8; ++t) off[t] = vdupq_n_f32(0.0f);
+    for (int64_t b = 0; b < nb; ++b) {
+      const float32x4_t m = load_h4(grp + static_cast<size_t>(b) * gblock + 8);
+      const float32x4_t xa = vld1q_f32(s8 + b * 8), xb = vld1q_f32(s8 + b * 8 + 4);
+      off[0] = vaddq_f32(off[0], vmulq_laneq_f32(m, xa, 0));
+      off[1] = vaddq_f32(off[1], vmulq_laneq_f32(m, xa, 1));
+      off[2] = vaddq_f32(off[2], vmulq_laneq_f32(m, xa, 2));
+      off[3] = vaddq_f32(off[3], vmulq_laneq_f32(m, xa, 3));
+      off[4] = vaddq_f32(off[4], vmulq_laneq_f32(m, xb, 0));
+      off[5] = vaddq_f32(off[5], vmulq_laneq_f32(m, xb, 1));
+      off[6] = vaddq_f32(off[6], vmulq_laneq_f32(m, xb, 2));
+      off[7] = vaddq_f32(off[7], vmulq_laneq_f32(m, xb, 3));
+    }
+    for (int t = 0; t < 8; ++t) acc[t] = vaddq_f32(acc[t], off[t]);
+  }
+  for (int t = 0; t < 8; ++t) vst1q_f32(y + t * n_out, acc[t]);
+}
+
 template <DType T>
 void mm_packed(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1) {
   const int64_t n_in = W.ne[0], n_out = W.ne[1], nb = n_in / QK;
   const size_t rb = W.row_bytes();
   const size_t gblock = 4 * static_cast<size_t>(type_traits(T).type_size);
   const auto* base = static_cast<const uint8_t*>(W.data);
+  const bool il = !X.q8.empty();
   // Rows are taken in chunks of about 64 KB of weights; all token tiles run over one chunk before the next, so
   // the weights come from DRAM once per matmul instead of once per token tile (the activations are much smaller).
   const int64_t chunk = X.n_tok > 1 ? std::max<int64_t>(4, static_cast<int64_t>(65536 / rb) / 4 * 4) : o1 - o0;
@@ -393,7 +470,11 @@ void mm_packed(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t
         const uint8_t* grp = base + static_cast<size_t>(o / 4) * 4 * rb;
         float* y = Y + t0 * n_out + o;
         switch (nt) {
-          case 8: packed_tile<T, 8>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out); break;
+          case 8:
+            if (il) packed_tile8<T>(grp, gblock, nb, X.q8.data() + t0 * n_in, X.d8.data() + t0 * nb,
+                                    X.sx8.data() + t0 * nb, y, n_out);
+            else packed_tile<T, 8>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out);
+            break;
           case 4: packed_tile<T, 4>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out); break;
           case 2: packed_tile<T, 2>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out); break;
           default: packed_tile<T, 1>(grp, gblock, nb, n_in, xq, xd, xs, y, n_out); break;
@@ -999,6 +1080,37 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
       out->s16[static_cast<size_t>(2 * (t * nb + b) + 1)] = sum - sum_lo;
       out->d[static_cast<size_t>(t * nb + b)] = d;
       out->sx[static_cast<size_t>(t * nb + b)] = d * static_cast<float>(sum);
+    }
+  }
+}
+
+void interleave_act(QuantAct* a) {
+  const int64_t n_in = a->n_in, nb = n_in / QK, tiles = a->n_tok / 8;
+  a->q8.resize(static_cast<size_t>(tiles * 8 * n_in));
+  a->d8.resize(static_cast<size_t>(tiles * 8 * nb));
+  a->sx8.resize(static_cast<size_t>(tiles * 8 * nb));
+  for (int64_t k = 0; k < tiles; ++k) {
+    for (int64_t h = 0; h < 2; ++h) {  // tokens 0..3 and 4..7 of the tile: 4x4 transposes of 4-byte groups
+      const int8_t* q = a->q.data() + (k * 8 + h * 4) * n_in;
+      int8_t* o = a->q8.data() + k * 8 * n_in + h * 16;
+      for (int64_t i = 0; i < n_in; i += 16) {
+        const int32x4_t r0 = vreinterpretq_s32_s8(vld1q_s8(q + i)), r1 = vreinterpretq_s32_s8(vld1q_s8(q + n_in + i));
+        const int32x4_t r2 = vreinterpretq_s32_s8(vld1q_s8(q + 2 * n_in + i));
+        const int32x4_t r3 = vreinterpretq_s32_s8(vld1q_s8(q + 3 * n_in + i));
+        const int64x2_t a0 = vreinterpretq_s64_s32(vtrn1q_s32(r0, r1)), a1 = vreinterpretq_s64_s32(vtrn2q_s32(r0, r1));
+        const int64x2_t b0 = vreinterpretq_s64_s32(vtrn1q_s32(r2, r3)), b1 = vreinterpretq_s64_s32(vtrn2q_s32(r2, r3));
+        int8_t* p = o + i * 8;
+        vst1q_s8(p, vreinterpretq_s8_s64(vtrn1q_s64(a0, b0)));
+        vst1q_s8(p + 32, vreinterpretq_s8_s64(vtrn1q_s64(a1, b1)));
+        vst1q_s8(p + 64, vreinterpretq_s8_s64(vtrn2q_s64(a0, b0)));
+        vst1q_s8(p + 96, vreinterpretq_s8_s64(vtrn2q_s64(a1, b1)));
+      }
+    }
+    for (int64_t t = 0; t < 8; ++t) {
+      for (int64_t b = 0; b < nb; ++b) {
+        a->d8[static_cast<size_t>((k * nb + b) * 8 + t)] = a->d[static_cast<size_t>((k * 8 + t) * nb + b)];
+        a->sx8[static_cast<size_t>((k * nb + b) * 8 + t)] = a->sx[static_cast<size_t>((k * 8 + t) * nb + b)];
+      }
     }
   }
 }

@@ -490,6 +490,7 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Is
   out->sx.resize(static_cast<size_t>(n_tok * nb));
   out->s16.resize(static_cast<size_t>(2 * n_tok * nb));
   out->k_valid = false;
+  out->q8.clear();
 #if defined(MIE_HAVE_NEON_DOTPROD)
   if (isa == Isa::NeonDotprod) {
     neon::quantize_act(X, n_tok, n_in, out);
@@ -498,6 +499,14 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Is
 #endif
   (void)isa;
   quantize_act_scalar(X, n_tok, n_in, out);
+}
+
+void interleave_act(QuantAct* a, Isa isa) {
+#if defined(MIE_HAVE_NEON_DOTPROD)
+  if (isa == Isa::NeonDotprod && a->q8.empty() && a->n_tok >= 8) neon::interleave_act(a);
+#endif
+  (void)a;
+  (void)isa;
 }
 
 void quantize_act_k(const float* X, QuantAct* out, Isa isa) {
