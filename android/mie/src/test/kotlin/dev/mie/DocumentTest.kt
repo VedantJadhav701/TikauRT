@@ -31,6 +31,21 @@ class DocumentTest {
         assertTrue(d.find("And by how much can it be raised?", before = "How high is the rent?").any { "inflation" in it })
     }
 
+    /** Not a test: the input of tools/question_test.sh, when MIE_QUESTIONS names the file to write. */
+    @Test
+    fun writesTheQuestionsWithTheirPassages() {
+        val out = File(System.getenv("MIE_QUESTIONS") ?: return)
+        out.bufferedWriter().use { w ->
+            for (set in listOf("tune", "check")) for (f in File("../../tests/data/questions/$set").listFiles()!!.filter { it.extension == "tsv" }.sorted()) {
+                val d = Document(File(f.path.removeSuffix("tsv") + "txt").readText())
+                for (line in f.readLines()) {
+                    val (has, question, pattern) = line.split('\t').let { Triple(it[0], it[1], it.getOrElse(2) { "" }) }
+                    w.write("$set\t$has\t$question\t$pattern\n${d.find(question).joinToString("\n\n")}\n%%\n")
+                }
+            }
+        }
+    }
+
     @Test
     fun keepsToTheLimitAndTheOrder() {
         val d = Document(lease.repeat(20))

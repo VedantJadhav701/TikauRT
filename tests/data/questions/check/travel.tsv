@@ -1,0 +1,14 @@
+yes	How much does the company pay for a hotel night in London?	180
+yes	Who has to approve trips outside Europe?	Solberg|finance
+yes	When is first class allowed on the train?	four|\b4\b
+yes	How much do I get per kilometre with my own car?	38
+yes	How long do I have to hand in the form?	30
+yes	Who pays a speeding fine?	driver|employee|\byou\b
+yes	Who keeps the frequent flyer points?	employee|\byou\b
+yes	How much may a dinner with customers cost?	60
+no	How many days of holiday do employees have?
+no	Which rental car company should I use?
+no	Can I bring my partner on a business trip?
+no	What is the budget for a hotel in New York?
+no	May I travel with my dog?
+no	Does the company pay for a gym in the hotel?

@@ -1,0 +1,18 @@
+yes	When is the rent due?	third
+yes	How much is the deposit?	1,?680
+yes	Which company services the boiler?	Nordlicht
+yes	How much does the tenant pay in advance for heating and water?	160
+yes	When does the lease begin?	1 March|March 1
+yes	What are the quiet hours?	10
+yes	Are charcoal barbecues allowed on the balconies?	not allowed|\bno\b|not permitted|cannot|can't
+yes	What is the fee for a late payment?	\b5\b|five
+yes	How long is the tenant's notice period?	three|3
+yes	Up to what amount does the tenant pay for a single repair?	75
+no	What is the landlord's name?
+no	How large is the flat in square metres?
+no	May the tenant sublet a room?
+no	Which internet provider does the tenant have to use?
+no	Who pays for painting the walls when the tenant moves out?
+no	Is smoking allowed in the flat?
+no	What does the parking space cost?
+no	When was the house built?

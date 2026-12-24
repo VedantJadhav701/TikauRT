@@ -1,0 +1,14 @@
+yes	How much water does the tank hold?	1\.8
+yes	How many levels does the grinder have?	seven|\b7\b
+yes	Can the brewing unit go into the dishwasher?	\bno\b|not|n't
+yes	How long does removing the limescale take?	25
+yes	When does the machine turn itself off?	30
+yes	What does it mean when the light blinks quickly?	brewing unit
+yes	Can I use vinegar to clean it?	\bno\b|not|n't|damage
+yes	How long is the guarantee?	three|\b3\b
+no	What does the machine cost?
+no	How heavy is the machine?
+no	Can I make tea with it?
+no	Which beans does the maker recommend?
+no	How many cups a day may I make?
+no	Does it work with an app on the phone?

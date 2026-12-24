@@ -68,6 +68,9 @@ target_link_libraries(mie_inspect PRIVATE mie)
 add_executable(mie_run tools/run.cpp)
 target_link_libraries(mie_run PRIVATE mie)
 
+add_executable(mie_ask tools/ask.cpp)
+target_link_libraries(mie_ask PRIVATE mie)
+
 add_executable(mie_pack tools/pack.cpp)
 target_link_libraries(mie_pack PRIVATE mie)
 
