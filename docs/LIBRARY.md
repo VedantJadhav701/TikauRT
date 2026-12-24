@@ -80,9 +80,17 @@ The model can only write what fits the schema, so a complete answer always parse
 model may still fill in a wrong value, so allow `null` where something can be missing, and say in the question what you want. An answer that
 reaches `maxTokens` is cut off (`Stopped`).
 
-Schemas may contain `type`, `properties`, `required`, `items`, `minItems`, `maxItems`, `minLength`, `maxLength`, `enum`, `const`, `anyOf`,
-`oneOf` (treated as `anyOf`) and `$ref` within the schema. Anything else that would restrict the answer (`minimum`, `pattern`, …) is an error, not ignored;
-`format` is ignored. Properties come in the order of the schema, and no others.
+What a schema may contain:
+
+| For | Keywords |
+|---|---|
+| anything | `type` (one or a list), `enum`, `const`, `anyOf`, `oneOf` (treated as `anyOf`), `$ref` within the schema |
+| objects | `properties`, `required`. Properties come in the order of the schema, and no others |
+| lists | `items`, `minItems`, `maxItems` |
+| texts | `minLength`, `maxLength`, or `pattern`: `"^\\d{4}-\\d{2}-\\d{2}$"`. A pattern describes the whole text, so it starts with `^` and ends with `$` |
+| whole numbers | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` |
+
+Anything else that would restrict the answer is an error, not ignored. `format` is ignored: use a `pattern` for dates.
 
 ## Questions about a document
 
