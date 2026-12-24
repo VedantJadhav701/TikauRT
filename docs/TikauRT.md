@@ -2,6 +2,8 @@
 
 **The phone inference engine that does not lose your chat**
 
+Made from scratch by **[Vedant Jadhav](https://vedantjadhav-ai.vercel.app)**.
+
 TikauRT runs AI language models on an ordinary Android phone, without internet. We wrote the engine ourselves in C++, without outside libraries. Its name comes from the Hindi word *tikau*, durable, and that is the aim: a chat that keeps going when the phone is hot, busy or short of memory.
 
 On our test phone, a mid-range Moto G54, it **writes as fast as llama.cpp**, the best-known engine of this kind, while using **11 to 28 times less private memory**. In 50 stress runs the app was killed 60 times, and **no answer was lost**.
@@ -260,4 +262,4 @@ Every test has its own page, also the ones that went against us.
 - 2026-12-14: [llama.cpp thread sweep — Moto G54 5G (Dimensity 7020), 2026-12-14](../bench/results/2026-12-14_llamacpp_threads_smollm2.md)
 - 2026-12-14: [llama.cpp — Qwen2.5-1.5B-Instruct Q4_0 — Moto G54 5G (Dimensity 7020), 2026-12-14](../bench/results/2026-12-14_llamacpp_qwen1.5b_q4_0.md)
 
-As of 25 December 2026. This page is made by `tools/make_overview.py`; change the text there, not here.
+TikauRT is made by [Vedant Jadhav](https://vedantjadhav-ai.vercel.app). As of 25 December 2026. This page is made by `tools/make_overview.py`; change the text there, not here.

@@ -369,6 +369,7 @@ def all_results():
 
 DOC = [
     ("title", "TikauRT", "The phone inference engine that does not lose your chat"),
+    ("p", "Made from scratch by **[Vedant Jadhav](https://vedantjadhav-ai.vercel.app)**."),
     ("p", "TikauRT runs AI language models on an ordinary Android phone, without internet. We wrote the engine ourselves in C++, without "
           "outside libraries. Its name comes from the Hindi word *tikau*, durable, and that is the aim: a chat that keeps going when the phone "
           "is hot, busy or short of memory."),
@@ -561,7 +562,7 @@ DOC = [
     ("h2", "results", "All results"),
     ("p", "Every test has its own page, also the ones that went against us."),
     ("list", all_results()),
-    ("p", "As of 25 December 2026. This page is made by `tools/make_overview.py`; change the text there, not here."),
+    ("p", "TikauRT is made by [Vedant Jadhav](https://vedantjadhav-ai.vercel.app). As of 25 December 2026. This page is made by `tools/make_overview.py`; change the text there, not here."),
 ]
 
 
