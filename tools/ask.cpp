@@ -1,6 +1,6 @@
 // mie_ask: measure how a model answers questions about passages of a text, and how well it can tell that the text has no
 // answer. For experiments (tools/question_test.sh); the library asks in dev.mie.MieChat.
-//   mie_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48]
+//   mie_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48] [--wording "..."] [--answers: without the checks]
 // questions: records of "set <tab> yes|no <tab> question <tab> pattern" and, on the lines after it up to one with only "%%", the
 // passages. Prints per record, tab-separated: set, yes|no, question, pattern, answer, the mean and the lowest log probability of its
 // tokens, and for every check below log P(yes) - log P(no).
@@ -59,10 +59,14 @@ int main(int argc, char** argv) {
   mie::SessionOptions opt;
   opt.old_local = mie::SessionOptions::OldLocal::Keep;  // goes back to the passages for every check
   int n_new = 48;
+  bool with_checks = true;
+  std::string wording = "Use only the text above to answer in one or two sentences: ";
   std::vector<const char*> pos;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "-t" && i + 1 < argc) opt.n_threads = std::atoi(argv[++i]);
+    else if (a == "--answers") with_checks = false;
+    else if (a == "--wording" && i + 1 < argc) wording = argv[++i];
     else if (a == "-n" && i + 1 < argc) n_new = std::atoi(argv[++i]);
     else if (a == "--cpus" && i + 1 < argc) {
       for (const char* p = argv[++i]; *p; p += *p == ',') opt.cpus.push_back(static_cast<int>(std::strtol(p, const_cast<char**>(&p), 10)));
@@ -110,7 +114,7 @@ int main(int argc, char** argv) {
 
   for (const Record& r : read_records(pos[1])) {
     const std::string start = fmt.before_user + r.passages + "\n\n", q = r.question;
-    if (!read(start + "Use only the text above to answer in one or two sentences: " + q + fmt.after_user)) return fail();
+    if (!read(start + wording + q + fmt.after_user)) return fail();
     std::string answer;
     double sum = 0, low = 0;
     int n = 0;
@@ -126,13 +130,18 @@ int main(int argc, char** argv) {
     }
     for (char& c : answer) if (c == '\n' || c == '\t') c = ' ';
     std::printf("%s\t%s\t%.3f\t%.3f", r.head.c_str(), answer.c_str(), sum / (n + 1), low);
+    if (!with_checks) {
+      std::printf("\n");
+      std::fflush(stdout);
+      continue;
+    }
     const std::string checks[] = {
         start + "Does the text above answer this question: " + q + " Answer yes or no." + fmt.after_user,
         start + "Question: " + q + "\nIs the answer to this question in the text above? Answer with yes or no only." + fmt.after_user,
         start + "Can the question \"" + q + "\" be answered with the text above alone? Yes or no?" + fmt.after_user,
         start + "Question: " + q + "\nAnswer: " + answer + "\nDoes the text above say this? Answer with yes or no only." + fmt.after_user,
         start + "Question: " + q + "\nAnswer: " + answer + "\nIs this answer supported by the text above, or is it made up? Answer yes if it is supported, no if it is made up." + fmt.after_user,
-        start + "Use only the text above to answer in one or two sentences: " + q + fmt.after_user + answer + fmt.after_answer + fmt.before_user +
+        start + wording + q + fmt.after_user + answer + fmt.after_answer + fmt.before_user +
             "Is that written in the text? Answer yes or no." + fmt.after_user,
     };
     for (const std::string& c : checks) {

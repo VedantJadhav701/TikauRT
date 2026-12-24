@@ -31,6 +31,18 @@ class DocumentTest {
         assertTrue(d.find("And by how much can it be raised?", before = "How high is the rent?").any { "inflation" in it })
     }
 
+    @Test
+    fun knowsWhenTheTextMayNotSay() {
+        val d = Document(lease)
+        fun doubtful(q: String, a: String = "") = Document.doubtful(q, a, d.find(q))
+        for (q in listOf("When is the rent due?", "Which company services the boiler?", "How long is the tenant's notice period?", "When does the lease of 14 Harbour Street begin?"))
+            assertTrue(q, !doubtful(q))
+        for (q in listOf("Is there a swimming pool?", "What is the landlord's name?", "What happens in 2031?")) assertTrue(q, doubtful(q))
+        assertTrue(!doubtful("How much is the deposit?", "The deposit is 1680 euros:\n1. three instalments"))
+        assertTrue(doubtful("How much is the deposit?", "The deposit is 2,000 euros."))
+        assertTrue(!Document.doubtful("And when?", "", listOf("Something.")))  // no word to go by
+    }
+
     /** Not a test: the input of tools/question_test.sh, when MIE_QUESTIONS names the file to write. */
     @Test
     fun writesTheQuestionsWithTheirPassages() {
@@ -40,7 +52,8 @@ class DocumentTest {
                 val d = Document(File(f.path.removeSuffix("tsv") + "txt").readText())
                 for (line in f.readLines()) {
                     val (has, question, pattern) = line.split('\t').let { Triple(it[0], it[1], it.getOrElse(2) { "" }) }
-                    w.write("$set\t$has\t$question\t$pattern\n${d.find(question).joinToString("\n\n")}\n%%\n")
+                    val p = d.find(question)
+                    w.write("$set${if (Document.doubtful(question, "", p)) "?" else ""}\t$has\t$question\t$pattern\n${p.joinToString("\n\n")}\n%%\n")
                 }
             }
         }
