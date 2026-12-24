@@ -38,6 +38,14 @@ struct QuantAct {
   std::vector<float> sx;  // [n_tok][n_in / 32]   d * sum(q), used by formats with an offset
   std::vector<int32_t> s16;  // [n_tok][n_in / 16] sum(q) over each 16 elements (Q5_0x4's -16 offset)
 
+  // The same q, d and sx again for whole tiles of 8 tokens, interleaved so that the packed kernels read one stream:
+  // per tile and block, 8 groups of [8 tokens][4 elements], and the 8 tokens' scales side by side. Made by
+  // interleave_act; empty when there are fewer than 8 tokens or no such reader. qk8 is the same for qk.
+  std::vector<int8_t> q8;  // [n_tok / 8][n_in / 4][8][4]
+  std::vector<int8_t> qk8;
+  std::vector<float> d8;   // [n_tok / 8][n_in / 32][8]
+  std::vector<float> sx8;  // [n_tok / 8][n_in / 32][8]
+
   // Second quantization with one scale per 256 elements (like ggml's Q8_K), made on demand by quantize_act_k
   // (n_in % 256 == 0); quantize_act invalidates it. The packed K-quant kernels (Q4_Kx4, Q5_Kx4, Q6_Kx4) use it: with one activation scale per
   // super-block, the 8 sub-block products combine exactly in integers and only one float step per 256 elements
@@ -57,14 +65,30 @@ struct QuantAct {
 // the output layer, whose logits are the most sensitive to activation rounding.
 inline bool uses_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_Kx4 || t == DType::Q6_Kx4; }
 inline bool needs_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_Kx4; }
+// Packed types whose NEON kernels read the interleaved activations when there are any: q8, or qk8 for K-quants.
+inline bool uses_interleaved(DType t) {
+  return t == DType::Q4_0x4 || t == DType::Q4_1x4 || t == DType::Q8_0x4 || t == DType::Q5_0x4 ||
+         t == DType::Q5_1x4 || uses_k_act(t);
+}
+
+// Weights taken at a time when there are several tokens: every token tile runs over one chunk before the next, so the
+// weights come from DRAM once and the activations once per chunk. With 128 or more tokens the activations of a wide
+// matrix no longer fit the second-level cache either, so the faster interleaved kernel wants larger chunks.
+// (Measured on the G54, Qwen2.5-1.5B Q4_0, prompt of 128 on 2 A78: 34.3 / 35.6 / 35.8 tok/s with 64 / 128 / 256 KB.)
+inline int64_t chunk_bytes(const QuantAct& X) { return X.q8.empty() && X.qk8.empty() ? 65536 : 262144; }
 
 // Weight types the quantized matmul handles (n_in must also be a multiple of 32, or of 256 for K-quants).
 bool supported(DType t);
 
 // X is [n_tok][n_in] float, n_in % 32 == 0.
-void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa);
+// With a pool, this and the next two split the tokens between its threads (same results).
+void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa, ThreadPool* pool = nullptr);
+// Add the interleaved copy (q8, d8, sx8; or qk8 if the per-256 activations are there) that the kernels for weights of
+// type w read: same results, faster prompts. Does nothing if it is there already, if w has no such kernel, without NEON
+// or for fewer than 8 tokens. Call it after quantize_act_k.
+void interleave_act(DType w, QuantAct* a, Isa isa, ThreadPool* pool = nullptr);
 // Add the per-256 quantization of the same X (same n_tok, n_in as the last quantize_act; n_in % 256 == 0).
-void quantize_act_k(const float* X, QuantAct* out, Isa isa);
+void quantize_act_k(const float* X, QuantAct* out, Isa isa, ThreadPool* pool = nullptr);
 
 // Y[t][o] = sum_i W[o][i] * X[t][i], for rows o in [o0, o1). Y is [n_tok][W.ne[1]].
 void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1, Isa isa);

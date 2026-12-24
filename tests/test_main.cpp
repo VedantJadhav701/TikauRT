@@ -673,7 +673,7 @@ static void test_packed_kernels() {
       same = same && dequantize_tensor_row(P, o, fa.data()) && dequantize_tensor_row(W, o, fb.data()) && fa == fb;
     }
     CHECK(same);
-    for (int64_t n_tok : {1, 3, 13, 21}) {
+    for (int64_t n_tok : {1, 3, 8, 13, 21}) {
       std::vector<float> X(static_cast<size_t>(n_tok * n_in));
       for (auto& v : X) v = r.next();
       // Each packed type with the per-32 activations and, where it can use them, with the per-256 ones.
@@ -695,6 +695,18 @@ static void test_packed_kernels() {
         if (kact) quantize_act_k(X.data(), &qb, best);
         CHECK(qb.q == qa.q && qb.d == qa.d && qb.sx == qa.sx && qb.s16 == qa.s16 && qb.qk == qa.qk &&
               qb.dk == qa.dk && qb.sk16 == qa.sk16);
+      }
+      {  // on several threads: the same
+        ThreadPool pool(3);
+        QuantAct qb, qc;
+        quantize_act(X.data(), n_tok, n_in, &qb, best, &pool);
+        if (kact) quantize_act_k(X.data(), &qb, best, &pool);
+        CHECK(qb.q == qa.q && qb.d == qa.d && qb.sx == qa.sx && qb.s16 == qa.s16 && qb.qk == qa.qk &&
+              qb.dk == qa.dk && qb.sk16 == qa.sk16 && qb.kb == qa.kb);
+        qc = qa;
+        interleave_act(pt, &qb, best, &pool);
+        interleave_act(pt, &qc, best);
+        CHECK(qb.q8 == qc.q8 && qb.d8 == qc.d8 && qb.sx8 == qc.sx8 && qb.qk8 == qc.qk8);
       }
       std::vector<float> Yp(static_cast<size_t>(n_tok * n_out)), Yu(Yp.size());
       matmul_rows(P, qa, Yp.data(), 0, n_out, Isa::Scalar);
@@ -727,6 +739,18 @@ static void test_packed_kernels() {
           ThreadPool pool(nth);
           CHECK(matmul(P, qa, Yt.data(), pool, best));
           CHECK(std::memcmp(Yt.data(), Yp.data(), Yp.size() * sizeof(float)) == 0);
+        }
+        if (uses_interleaved(pt)) {  // the interleaved activations change the speed, not one bit of the result
+          QuantAct qi = qa;
+          interleave_act(pt, &qi, best);
+#if defined(__aarch64__)
+          CHECK((uses_k_act(pt) ? qi.qk8 : qi.q8).empty() == (n_tok < 8 || (uses_k_act(pt) && !kact)));
+#endif
+          std::fill(Yt.begin(), Yt.end(), -1.0f);
+          matmul_rows(P, qi, Yt.data(), 0, n_out, best);
+          CHECK(std::memcmp(Yt.data(), Yp.data(), Yp.size() * sizeof(float)) == 0);
+          quantize_act(X.data(), n_tok, n_in, &qi, best);  // new activations drop the old copy
+          CHECK(qi.q8.empty() && qi.qk8.empty());
         }
       }
       }

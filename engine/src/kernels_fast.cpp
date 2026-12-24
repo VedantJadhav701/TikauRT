@@ -133,9 +133,11 @@ void unpack(DType t, const uint8_t* row, int64_t b, Blk* k) {
   }
 }
 
-void quantize_act_scalar(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
+constexpr int64_t kTokenStep = 4;  // tokens a thread quantizes at a time
+
+void quantize_act_scalar(const float* X, int64_t t0, int64_t t1, int64_t n_in, QuantAct* out) {
   const int64_t nb = n_in / QK;
-  for (int64_t t = 0; t < n_tok; ++t) {
+  for (int64_t t = t0; t < t1; ++t) {
     for (int64_t b = 0; b < nb; ++b) {
       const float* x = X + t * n_in + b * QK;
       float amax = 0.0f;
@@ -160,9 +162,9 @@ void quantize_act_scalar(const float* X, int64_t n_tok, int64_t n_in, QuantAct* 
 }
 
 // Per-256 quantization for the packed K-quant kernels (same rounding as above, one scale per 256 elements).
-void quantize_act_k_scalar(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out) {
+void quantize_act_k_scalar(const float* X, int64_t t0, int64_t t1, int64_t n_in, QuantAct* out) {
   const int64_t n_sb = n_in / QK_K;
-  for (int64_t t = 0; t < n_tok; ++t) {
+  for (int64_t t = t0; t < t1; ++t) {
     for (int64_t s = 0; s < n_sb; ++s) {
       const float* x = X + t * n_in + s * QK_K;
       float amax = 0.0f;
@@ -481,7 +483,7 @@ bool supported(DType t) {
   }
 }
 
-void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa) {
+void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Isa isa, ThreadPool* pool) {
   const int64_t nb = n_in / QK;
   out->n_in = n_in;
   out->n_tok = n_tok;
@@ -490,39 +492,80 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Is
   out->sx.resize(static_cast<size_t>(n_tok * nb));
   out->s16.resize(static_cast<size_t>(2 * n_tok * nb));
   out->k_valid = false;
+  out->q8.clear();
+  out->qk8.clear();
+  parallel_ranges(pool, n_tok, kTokenStep, [&](int64_t t0, int64_t t1) {
 #if defined(MIE_HAVE_NEON_DOTPROD)
-  if (isa == Isa::NeonDotprod) {
-    neon::quantize_act(X, n_tok, n_in, out);
-    return;
-  }
+    if (isa == Isa::NeonDotprod) {
+      neon::quantize_act(X, t0, t1, n_in, out);
+      return;
+    }
 #endif
+    quantize_act_scalar(X, t0, t1, n_in, out);
+  });
   (void)isa;
-  quantize_act_scalar(X, n_tok, n_in, out);
 }
 
-void quantize_act_k(const float* X, QuantAct* out, Isa isa) {
+void interleave_act(DType w, QuantAct* a, Isa isa, ThreadPool* pool) {
+#if defined(MIE_HAVE_NEON_DOTPROD)
+  if (isa != Isa::NeonDotprod || a->n_tok < 8 || !uses_interleaved(w)) return;
+  const int64_t tiles = a->n_tok / 8, n_in = a->n_in, nb = n_in / QK;
+  if (uses_k_act(w)) {
+    if (!a->has_k() || !a->qk8.empty()) return;
+    a->qk8.resize(static_cast<size_t>(tiles * 8 * n_in));
+    parallel_ranges(pool, tiles, 1, [&](int64_t k0, int64_t k1) {
+      for (int64_t k = k0; k < k1; ++k) neon::interleave8(a->qk.data() + k * 8 * n_in, n_in, a->qk8.data() + k * 8 * n_in);
+    });
+    return;
+  }
+  if (!a->q8.empty()) return;
+  a->q8.resize(static_cast<size_t>(tiles * 8 * n_in));
+  a->d8.resize(static_cast<size_t>(tiles * 8 * nb));
+  a->sx8.resize(a->d8.size());
+  parallel_ranges(pool, tiles, 1, [&](int64_t k0, int64_t k1) {
+    for (int64_t k = k0; k < k1; ++k) {
+      neon::interleave8(a->q.data() + k * 8 * n_in, n_in, a->q8.data() + k * 8 * n_in);
+      for (int64_t t = 0; t < 8; ++t)
+        for (int64_t b = 0; b < nb; ++b) {
+          a->d8[static_cast<size_t>((k * nb + b) * 8 + t)] = a->d[static_cast<size_t>((k * 8 + t) * nb + b)];
+          a->sx8[static_cast<size_t>((k * nb + b) * 8 + t)] = a->sx[static_cast<size_t>((k * 8 + t) * nb + b)];
+        }
+    }
+  });
+#endif
+  (void)w;
+  (void)a;
+  (void)isa;
+  (void)pool;
+}
+
+void quantize_act_k(const float* X, QuantAct* out, Isa isa, ThreadPool* pool) {
   const int64_t n_tok = out->n_tok, n_in = out->n_in;
   if (n_in % QK_K != 0) return;
   out->qk.resize(static_cast<size_t>(n_tok * n_in));
   out->dk.resize(static_cast<size_t>(n_tok * (n_in / QK_K)));
   out->sk16.resize(static_cast<size_t>(n_tok * (n_in / 16)));
   out->k_valid = true;
+  out->qk8.clear();
   out->kb.resize(static_cast<size_t>(n_tok * (n_in / QK_K) * 16));
+  const int64_t n_sb = n_in / QK_K;
+  parallel_ranges(pool, n_tok, kTokenStep, [&](int64_t t0, int64_t t1) {
 #if defined(MIE_HAVE_NEON_DOTPROD)
-  if (isa == Isa::NeonDotprod) neon::quantize_act_k(X, n_tok, n_in, out);
-  else
+    if (isa == Isa::NeonDotprod) neon::quantize_act_k(X, t0, t1, n_in, out);
+    else
 #endif
-    quantize_act_k_scalar(X, n_tok, n_in, out);
-  (void)isa;
-  // Sub-block sums b (|b| <= 32 * 127 < 2^12) split exactly into b = 128 * hi + lo, lo in [0, 127].
-  const int32_t* s16 = out->sk16.data();
-  for (size_t g = 0; g < out->kb.size() / 16; ++g) {
-    for (int j = 0; j < 8; ++j) {
-      const int32_t b = s16[16 * g + 2 * j] + s16[16 * g + 2 * j + 1];
-      out->kb[16 * g + j] = static_cast<int8_t>(b & 127);
-      out->kb[16 * g + 8 + j] = static_cast<int8_t>((b - (b & 127)) / 128);
+      quantize_act_k_scalar(X, t0, t1, n_in, out);
+    // Sub-block sums b (|b| <= 32 * 127 < 2^12) split exactly into b = 128 * hi + lo, lo in [0, 127].
+    const int32_t* s16 = out->sk16.data();
+    for (size_t g = static_cast<size_t>(t0 * n_sb); g < static_cast<size_t>(t1 * n_sb); ++g) {
+      for (int j = 0; j < 8; ++j) {
+        const int32_t b = s16[16 * g + 2 * j] + s16[16 * g + 2 * j + 1];
+        out->kb[16 * g + j] = static_cast<int8_t>(b & 127);
+        out->kb[16 * g + 8 + j] = static_cast<int8_t>((b - (b & 127)) / 128);
+      }
     }
-  }
+  });
+  (void)isa;
 }
 
 void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1, Isa isa) {
@@ -567,12 +610,12 @@ bool matmul(const Tensor& W, const QuantAct& X, float* Y, ThreadPool& pool, Isa 
   }
   // Prompt: threads take chunks of row groups from a shared counter, so a thread on a slower or busier core simply
   // does fewer chunks instead of holding the others up (an even split waits for the slowest thread). Rows are
-  // independent, so the result is the same however they are dealt out. Chunks match the kernels' own ~64 KB weight
-  // chunks. (Measured on the G54, Qwen2.5-0.5B: prompt +6% on 2 A78, +25% with one A78 busy, 2x on A78+A55.
+  // independent, so the result is the same however they are dealt out. Chunks match the kernels' own weight
+  // chunks (chunk_bytes). (Measured on the G54, Qwen2.5-0.5B: prompt +6% on 2 A78, +25% with one A78 busy, 2x on A78+A55.
   // For one-token decode the even split stays: one contiguous stream per thread keeps the prefetchers going, and
   // chunks lost 17% there.)
   const size_t rb = std::max<size_t>(1, W.row_bytes());
-  const int64_t target = static_cast<int64_t>((X.n_tok > 1 ? 65536 : 16384) / rb) / kRowGroup;
+  const int64_t target = (X.n_tok > 1 ? chunk_bytes(X) : 16384) / static_cast<int64_t>(rb) / kRowGroup;
   const int64_t even = (groups + 4 * nth_run - 1) / (4 * nth_run);  // at least ~4 chunks per thread
   const int64_t chunk = std::max<int64_t>(1, std::min(target, even));
   std::atomic<int64_t> next{0};
