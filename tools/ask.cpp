@@ -1,6 +1,7 @@
 // mie_ask: measure how a model answers questions about passages of a text, and how well it can tell that the text has no
-// answer. For experiments (tools/question_test.sh); the library asks in dev.mie.MieChat.
-//   mie_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48] [--wording "..."] [--answers: without the checks]
+// answer (tools/question_test.sh). The wording is that of dev.mie.MieChat.
+//   mie_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48] [--wording "..."] [--doubtful "..."] [--answers: without the checks]
+// --doubtful is the wording for sets that end in "?": those questions have too few words in the passages (Document.doubtful).
 // questions: records of "set <tab> yes|no <tab> question <tab> pattern" and, on the lines after it up to one with only "%%", the
 // passages. Prints per record, tab-separated: set, yes|no, question, pattern, answer, the mean and the lowest log probability of its
 // tokens, and for every check below log P(yes) - log P(no).
@@ -61,12 +62,14 @@ int main(int argc, char** argv) {
   int n_new = 48;
   bool with_checks = true;
   std::string wording = "Use only the text above to answer in one or two sentences: ";
+  std::string doubtful = "Use only the text above to answer in one or two sentences, or say that it is not mentioned: ";
   std::vector<const char*> pos;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "-t" && i + 1 < argc) opt.n_threads = std::atoi(argv[++i]);
     else if (a == "--answers") with_checks = false;
     else if (a == "--wording" && i + 1 < argc) wording = argv[++i];
+    else if (a == "--doubtful" && i + 1 < argc) doubtful = argv[++i];
     else if (a == "-n" && i + 1 < argc) n_new = std::atoi(argv[++i]);
     else if (a == "--cpus" && i + 1 < argc) {
       for (const char* p = argv[++i]; *p; p += *p == ',') opt.cpus.push_back(static_cast<int>(std::strtol(p, const_cast<char**>(&p), 10)));
@@ -114,7 +117,8 @@ int main(int argc, char** argv) {
 
   for (const Record& r : read_records(pos[1])) {
     const std::string start = fmt.before_user + r.passages + "\n\n", q = r.question;
-    if (!read(start + wording + q + fmt.after_user)) return fail();
+    const std::string& ask = r.head[r.head.find('\t') - 1] == '?' ? doubtful : wording;
+    if (!read(start + ask + q + fmt.after_user)) return fail();
     std::string answer;
     double sum = 0, low = 0;
     int n = 0;
@@ -141,7 +145,7 @@ int main(int argc, char** argv) {
         start + "Can the question \"" + q + "\" be answered with the text above alone? Yes or no?" + fmt.after_user,
         start + "Question: " + q + "\nAnswer: " + answer + "\nDoes the text above say this? Answer with yes or no only." + fmt.after_user,
         start + "Question: " + q + "\nAnswer: " + answer + "\nIs this answer supported by the text above, or is it made up? Answer yes if it is supported, no if it is made up." + fmt.after_user,
-        start + wording + q + fmt.after_user + answer + fmt.after_answer + fmt.before_user +
+        start + ask + q + fmt.after_user + answer + fmt.after_answer + fmt.before_user +
             "Is that written in the text? Answer yes or no." + fmt.after_user,
     };
     for (const std::string& c : checks) {
