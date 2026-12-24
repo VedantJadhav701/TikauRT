@@ -168,7 +168,7 @@ The engine's code is our own, except for a few small pieces named in [THIRD_PART
 | **Session log.** The chat's cache is saved in small pieces that are only ever added, each with a checksum tied to the piece before it. The text's tokens are in the same piece, so the two can never disagree | A 1,176-token chat is back in 41 to 44 ms, instead of 29.5 s | Ours; saving a cache is known | [Log](../bench/results/2026-12-23_session_file.md) |
 | **Same words after a kill.** The random number for a word depends only on a seed and the word's position, so nothing about it has to be saved | Same answers after 6 to 8 kills in a chat with random wording | Ours | [Test](../bench/results/2026-12-24_chat_memory.md) |
 | **Reading only what is new.** The next question goes on from the tokens the model really wrote; the oldest turns are cut out as whole turns | Fourth question read in 0.44 s, instead of 2.66 s | Known idea | [Test](../bench/results/2026-12-24_chat_memory.md) |
-| **Sliding cache.** When it is full, the first tokens and the newest half stay and move together, in place | 18 ms, against about 12 s for reading again; costs 1 to 2% in accuracy | Known idea | [Test](../bench/results/2026-12-23_kv_window.md) |
+| **Sliding cache.** When it is full, the first tokens and the newest half stay and move together, in place | 18 ms, against about 12 s for reading again. Costs 1 to 2% in accuracy, and no more after 20 times | Known idea | [Test](../bench/results/2026-12-23_kv_window.md), [long chats](../bench/results/2026-12-25_long_chats.md) |
 
 ### Using little memory
 
@@ -230,6 +230,7 @@ Moto G54 5G (Dimensity 7020: two Cortex-A78 and six Cortex-A55 cores), 12 GB of 
 Every test has its own page, also the ones that went against us.
 
 - 2026-12-25: [Reading prompts faster](../bench/results/2026-12-25_prompt_speed.md)
+- 2026-12-25: [Quality of long chats after many cuts](../bench/results/2026-12-25_long_chats.md)
 - 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
 - 2026-12-25: [Questions about a document: fewer made-up answers](../bench/results/2026-12-25_document_answers.md)
 - 2026-12-24: [TikauRT, llama.cpp and MNN in turns](../bench/results/2026-12-24_side_by_side.md)

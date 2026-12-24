@@ -7,6 +7,7 @@
 //                         first K and the newest half of the rest, see Session::set_window)
 //                       --refill (perplexity with --window: instead of sliding, evaluate the kept text again from an
 //                         empty cache: the slow, exact alternative, as a quality baseline)
+//                       --score-from N (perplexity: score from position N of every chunk, not from its middle)
 //                       --lookup (generate: guess repeated phrases and check several tokens per pass; same output)
 //                       --state FILE [--save-every N] (generate: keep the session in FILE, saved during the prompt and
 //                         every N new tokens (default 32); run again after a kill to go on from the last save)
@@ -92,6 +93,7 @@ int main(int argc_in, char** argv_in) {
   // Pull the options out; what is left is positional.
   mie::SessionOptions opt;
   int64_t window = 0, keep = 0;
+  int64_t score_from = -1;
   bool refill = false, lookup = false;
   std::string state;
   int64_t chat_ctx = 2048;
@@ -113,6 +115,7 @@ int main(int argc_in, char** argv_in) {
     else if (a == "--window" && i + 1 < argc_in) window = std::atoi(argv_in[++i]);
     else if (a == "--keep" && i + 1 < argc_in) keep = std::atoi(argv_in[++i]);
     else if (a == "--refill") refill = true;
+    else if (a == "--score-from" && i + 1 < argc_in) score_from = std::atoi(argv_in[++i]);
     else if (a == "--reread") reread = true;
     else if (a == "--temp" && i + 1 < argc_in) sampling.temperature = static_cast<float>(std::atof(argv_in[++i]));
     else if (a == "--top-k" && i + 1 < argc_in) sampling.top_k = std::atoi(argv_in[++i]);
@@ -235,7 +238,7 @@ int main(int argc_in, char** argv_in) {
       std::fprintf(stderr, "session: %s\n", err.c_str());
       return 1;
     }
-    const int64_t first = n_ctx / 2, V = c.n_vocab;
+    const int64_t first = score_from >= 0 ? std::min(score_from, n_ctx - 1) : n_ctx / 2, V = c.n_vocab;
     double nll = 0.0, nll2 = 0.0;
     int64_t count = 0;
     std::vector<float> logits;
