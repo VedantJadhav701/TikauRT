@@ -151,6 +151,7 @@ On a Moto G54 (Android 15) through the sample app, as a shrunk release build. No
 - `tools/library_test.sh`: the same chat with and without 4 to 7 force-stops in the middle, also with JSON answers and a document; stopping an answer;
   asking something else after a force-stop; two chats in turns; in the background the app goes from 486 to 57 MB and the chat goes on afterwards.
 - `tools/background_download_test.sh`: the background download, with the app left, its process killed, and force-stopped.
-- `tools/download_test.sh`: lost connections, a busy server, a damaged file, 8 force-stops. From a server on the computer, not yet over the
-  internet.
+- `tools/download_test.sh`: lost connections, a busy server, a damaged file, 8 force-stops. From a server on the computer.
+- Over the internet: a 398 MB model from Hugging Face over mobile data, with the app killed on the way
+  ([results](../bench/results/2026-12-25_download_internet.md)).
 - A separate app built with only the AAR file, Kotlin 2.1 and the code on this page. Built, not run.
