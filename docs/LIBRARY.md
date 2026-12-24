@@ -62,8 +62,35 @@ val mie = Mie.load(context, model.file)
 - Interrupted by a lost connection, or because the app was closed or killed, it goes on where it stopped when `start()` is called again.
 - Add `<uses-permission android:name="android.permission.INTERNET" />` to your manifest. The library does not ask for it itself.
 - The size on the phone is the file's; while converting, twice that. `model.delete()` removes it.
-- It runs as long as your app does. On mobile data, ask the user first: these files have hundreds of megabytes.
+- It runs as long as your app does; the next section lets it go on in the background. On mobile data, ask the user first: these files have
+  hundreds of megabytes.
 - Models that work: Llama 3.2, Qwen 2.5 and Gemma 3 as `Q4_K_M`, `Q4_0` or `Q8_0`. Mind the licence of the one you ship.
+
+### While the user does something else
+
+The library does not bring its own background service. With WorkManager (`androidx.work:work-runtime`) it takes one class,
+[DownloadWorker.kt](../android/sample/src/main/kotlin/dev/mie/sample/DownloadWorker.kt), about 80 lines to copy: it calls `ModelDownload` in a
+`CoroutineWorker`, shows a notification with the progress and waits for Wi-Fi.
+
+```kotlin
+DownloadWorker.start(context, url, sha256)
+DownloadWorker.state(context, sha256).first { it.state.isFinished }
+```
+
+The manifest needs, besides `INTERNET`:
+
+```xml
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<!-- in <application>, with xmlns:tools="http://schemas.android.com/tools" on <manifest> -->
+<service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />
+```
+
+- If the app's process dies, WorkManager starts the work again by itself and the download goes on where it was. Android then allows no
+  notification, so it goes on without one. After a force-stop by the user, it goes on when the app is opened again.
+- From Android 15 on, such a service may run 6 hours a day; a slower download goes on the next time.
+- Google Play asks apps with a `dataSync` service to explain what it is for.
 
 ## Answers as JSON
 
@@ -123,6 +150,7 @@ On a Moto G54 (Android 15) through the sample app, as a shrunk release build. No
 
 - `tools/library_test.sh`: the same chat with and without 4 to 7 force-stops in the middle, also with JSON answers and a document; stopping an answer;
   asking something else after a force-stop; two chats in turns; in the background the app goes from 486 to 57 MB and the chat goes on afterwards.
+- `tools/background_download_test.sh`: the background download, with the app left, its process killed, and force-stopped.
 - `tools/download_test.sh`: lost connections, a busy server, a damaged file, 8 force-stops. From a server on the computer, not yet over the
   internet.
 - A separate app built with only the AAR file, Kotlin 2.1 and the code on this page. Built, not run.
