@@ -1,5 +1,6 @@
 // A file server for tools/download_test.sh that misbehaves on request. Prints one line per request: path, first byte asked for, bytes sent.
 //   node download_server.js <file> <port>      GET /ok/x.gguf      resumable, about 40 MB/s
+//                                              GET /slow/x.gguf    resumable, about 8 MB/s
 //                                              GET /drop/x.gguf    the connection ends after 25 MB
 //                                              GET /whole/x.gguf   ignores Range
 //                                              GET /bad/x.gguf     one byte is wrong
@@ -12,7 +13,7 @@ http.createServer((q, r) => {
   const how = q.url.split('/')[1];
   const from = how === 'whole' ? 0 : +((q.headers.range || '').match(/^bytes=(\d+)-$/) || [0, 0])[1];
   const end = code => { console.log(how, from, code); r.writeHead(code, code === 416 ? { 'Content-Range': `bytes */${size}` } : {}); r.end(); };
-  if (!['ok', 'drop', 'whole', 'bad', 'busy'].includes(how)) return end(404);
+  if (!['ok', 'slow', 'drop', 'whole', 'bad', 'busy'].includes(how)) return end(404);
   if (how === 'busy' && n++ % 2 === 0) return end(503);
   if (from >= size) return end(416);
   const h = { 'Content-Length': size - from };
@@ -24,7 +25,7 @@ http.createServer((q, r) => {
     if (how === 'bad' && from + sent <= 5e7 && from + sent + b.length > 5e7) b[5e7 - from - sent] ^= 1;
     sent += b.length;
     f.pause();
-    const next = () => setTimeout(() => f.resume(), 20);
+    const next = () => setTimeout(() => f.resume(), how === 'slow' ? 120 : 20);
     if (how === 'drop' && sent >= 25e6) return r.write(b, () => r.destroy());
     r.write(b) ? next() : r.once('drain', next);
   });
