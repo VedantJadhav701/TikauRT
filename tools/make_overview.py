@@ -455,9 +455,11 @@ DOC = [
         ["App on screen, memory filled by a tool that Android cannot close", "10", "App killed each time; 10 answers finished, same text"],
         ["App killed directly at a random moment, every other run twice", "20", "20 answers finished, same text"],
         ["App on screen, memory filled by an ordinary background app", "7", "App stayed alive in all 7; Android closed the other app"],
+        ["Battery saver switched on and off during answers, on screen and in the background", "14 answers", "14 answers finished, same text; the speed was the same with and without it"],
         ["Three 30-minute chats, one per model", "244 answers", "All as expected, no crash, no slow-down"],
     ]),
-    ("p", "Details: " + L("stress runs and chats", "2026-12-24_app_stress.md") + ", " + L("app on screen", "2026-12-24_front_kill.md") + "."),
+    ("p", "Details: " + L("stress runs and chats", "2026-12-24_app_stress.md") + ", " + L("app on screen", "2026-12-24_front_kill.md") + ", "
+          + L("battery saver", "2026-12-25_battery_saver.md") + "."),
 
     ("h2", "architecture", "Architecture"),
     ("fig", architecture, "The parts of TikauRT. The left side makes the text; the reliability layer on the right keeps it going.", None, None),

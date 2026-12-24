@@ -113,9 +113,10 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 | App on screen, memory filled by a tool that Android cannot close | 10 | App killed each time; 10 answers finished, same text |
 | App killed directly at a random moment, every other run twice | 20 | 20 answers finished, same text |
 | App on screen, memory filled by an ordinary background app | 7 | App stayed alive in all 7; Android closed the other app |
+| Battery saver switched on and off during answers, on screen and in the background | 14 answers | 14 answers finished, same text; the speed was the same with and without it |
 | Three 30-minute chats, one per model | 244 answers | All as expected, no crash, no slow-down |
 
-Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [app on screen](../bench/results/2026-12-24_front_kill.md).
+Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [app on screen](../bench/results/2026-12-24_front_kill.md), [battery saver](../bench/results/2026-12-25_battery_saver.md).
 
 ## Architecture
 
@@ -233,6 +234,7 @@ Every test has its own page, also the ones that went against us.
 - 2026-12-25: [Quality of long chats after many cuts](../bench/results/2026-12-25_long_chats.md)
 - 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
 - 2026-12-25: [Questions about a document: fewer made-up answers](../bench/results/2026-12-25_document_answers.md)
+- 2026-12-25: [Android's battery saver](../bench/results/2026-12-25_battery_saver.md)
 - 2026-12-24: [TikauRT, llama.cpp and MNN in turns](../bench/results/2026-12-24_side_by_side.md)
 - 2026-12-24: [JSON answers, model download, questions about a document](../bench/results/2026-12-24_json_download_documents.md)
 - 2026-12-24: [Why Android killed the app on screen: the test did it](../bench/results/2026-12-24_front_kill.md)
