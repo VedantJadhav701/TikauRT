@@ -454,9 +454,9 @@ void mm_packed(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t
   const size_t gblock = 4 * static_cast<size_t>(type_traits(T).type_size);
   const auto* base = static_cast<const uint8_t*>(W.data);
   const bool il = !X.q8.empty();
-  // Rows are taken in chunks of about 64 KB of weights; all token tiles run over one chunk before the next, so
+  // Rows are taken in chunks of weights (chunk_bytes); all token tiles run over one chunk before the next, so
   // the weights come from DRAM once per matmul instead of once per token tile (the activations are much smaller).
-  const int64_t chunk = X.n_tok > 1 ? std::max<int64_t>(4, static_cast<int64_t>(65536 / rb) / 4 * 4) : o1 - o0;
+  const int64_t chunk = X.n_tok > 1 ? std::max<int64_t>(4, chunk_bytes(X) / static_cast<int64_t>(rb) / 4 * 4) : o1 - o0;
 
   for (int64_t c0 = o0; c0 < o1; c0 += chunk) {
     const int64_t c1 = std::min(o1, c0 + chunk);

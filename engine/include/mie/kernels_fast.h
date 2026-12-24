@@ -67,6 +67,12 @@ inline bool needs_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_K
 // Packed types whose NEON kernels read the interleaved activations (QuantAct::q8) when there are any.
 inline bool uses_interleaved(DType t) { return t == DType::Q4_0x4 || t == DType::Q4_1x4 || t == DType::Q8_0x4; }
 
+// Weights taken at a time when there are several tokens: every token tile runs over one chunk before the next, so the
+// weights come from DRAM once and the activations once per chunk. With 128 or more tokens the activations of a wide
+// matrix no longer fit the second-level cache either, so the faster interleaved kernel wants larger chunks.
+// (Measured on the G54, Qwen2.5-1.5B Q4_0, prompt of 128 on 2 A78: 34.3 / 35.6 / 35.8 tok/s with 64 / 128 / 256 KB.)
+inline int64_t chunk_bytes(const QuantAct& X) { return X.q8.empty() ? 65536 : 262144; }
+
 // Weight types the quantized matmul handles (n_in must also be a multiple of 32, or of 256 for K-quants).
 bool supported(DType t);
 
