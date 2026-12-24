@@ -67,7 +67,8 @@ inline bool uses_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_Kx
 inline bool needs_k_act(DType t) { return t == DType::Q4_Kx4 || t == DType::Q5_Kx4; }
 // Packed types whose NEON kernels read the interleaved activations when there are any: q8, or qk8 for K-quants.
 inline bool uses_interleaved(DType t) {
-  return t == DType::Q4_0x4 || t == DType::Q4_1x4 || t == DType::Q8_0x4 || uses_k_act(t);
+  return t == DType::Q4_0x4 || t == DType::Q4_1x4 || t == DType::Q8_0x4 || t == DType::Q5_0x4 ||
+         t == DType::Q5_1x4 || uses_k_act(t);
 }
 
 // Weights taken at a time when there are several tokens: every token tile runs over one chunk before the next, so the
