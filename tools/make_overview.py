@@ -352,6 +352,21 @@ def L(text, file):
     return f"[{text}]({RES}{file})"
 
 
+TECH = ["What we do", "Measured", "Whose idea", "Details"]
+
+
+def all_results():
+    """Every page in bench/results with its title, newest first."""
+    d = os.path.join(ROOT, "bench/results")
+    out = []
+    for f in sorted((f for f in os.listdir(d) if f.endswith(".md")), reverse=True):
+        with open(os.path.join(d, f), encoding="utf-8") as page:
+            title = next(line for line in page if line.startswith("# "))[2:].strip()
+        title = re.sub(r"\s*\((\d{4}-\d\d-\d\d)\)$", "", title).replace("`", "").replace("*", "")
+        out.append(f"{f[:10]}: {L(title, f)}")
+    return out
+
+
 DOC = [
     ("title", "TikauRT", "The phone inference engine that does not lose your chat"),
     ("p", "TikauRT runs AI language models on an ordinary Android phone, without internet. We wrote the engine ourselves in C++, without "
@@ -468,12 +483,64 @@ DOC = [
     ("h3", "How an answer survives a kill"),
     ("fig", survive, "The chat is on flash before Android kills the app, so there is something to go on with.", None, None),
 
+    ("h2", "techniques", "The techniques"),
+    ("p", "The engine's code is our own, except for a few small pieces named in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md). The ideas are not all new. *Ours* means "
+          "that we worked it out for this engine; we have not searched papers or patents for the same idea, so we do not call it an invention. *Known* means that others "
+          "published or used the idea before, and we built our own version. All numbers are from the Moto G54."),
+    ("h3", "Keeping the chat"),
+    ("table", "Techniques that keep the chat", TECH, [
+        ["**Session log.** The chat's cache is saved in small pieces that are only ever added, each with a checksum tied to the piece before it. The text's tokens are in "
+         "the same piece, so the two can never disagree", "A 1,176-token chat is back in 41 to 44 ms, instead of 29.5 s", "Ours; saving a cache is known", L("Log", "2026-12-23_session_file.md")],
+        ["**Same words after a kill.** The random number for a word depends only on a seed and the word's position, so nothing about it has to be saved",
+         "Same answers after 6 to 8 kills in a chat with random wording", "Ours", L("Test", "2026-12-24_chat_memory.md")],
+        ["**Reading only what is new.** The next question goes on from the tokens the model really wrote; the oldest turns are cut out as whole turns",
+         "Fourth question read in 0.44 s, instead of 2.66 s", "Known idea", L("Test", "2026-12-24_chat_memory.md")],
+        ["**Sliding cache.** When it is full, the first tokens and the newest half stay and move together, in place", "18 ms, against about 12 s for reading again; costs 1 to 2% in accuracy",
+         "Known idea", L("Test", "2026-12-23_kv_window.md")],
+    ]),
+    ("h3", "Using little memory"),
+    ("table", "Techniques that save memory", TECH, [
+        ["**Packed model file.** The weights are put in the order the fast code needs once, in the file, not at every start in private memory. No bit of them is lost",
+         "95 MB private memory, against 1,031 MB with llama.cpp", "Known idea (MNN's mapped file does the same); our layout", L("Test", "2026-12-15_phase2_qwen1.5b_q4_0.md")],
+        ["**Parking.** In the background the chat is saved and nearly all memory is given back", "859 to 15 MB in 90 ms; first word again after 109 ms", "Ours", L("Test", "2026-12-23_memory_rule.md")],
+        ["**Memory governor.** Three levels, cheapest step first: save more often, free buffers, and only then shorten the chat memory",
+         "Works in tests with pretended shortage; never needed so far on the 12 GB phone", "Ours", L("Rule", "2026-12-23_memory_rule.md")],
+        ["**Half-size cache.** Numbers in the cache take 16 bits instead of 32", "Half the memory, no measurable loss of accuracy", "Known idea", L("Test", "2026-12-16_kv_fp16.md")],
+        ["**Forgetting what Gemma cannot see.** Most of its layers look only at the last 512 tokens, so older pages are given back", "27 MB less at 1,800 tokens", "Ours", L("Test", "2026-12-23_gemma_old_pages.md")],
+    ]),
+    ("h3", "Being fast"),
+    ("table", "Techniques for speed", TECH, [
+        ["**CPU governor.** One cheap check before each step notices that Android took a core away, and moves the work to the best cores left", "Writing in the background 7.35 to 15.5 tok/s",
+         "Ours", L("Test", "2026-12-16_cpu_governor.md")],
+        ["**Dealing out work in pieces.** A core that another app keeps busy takes fewer; one that holds the others back is dropped", "Prompts 35% faster with a busy core", "Known idea for the pieces; dropping a core is ours",
+         L("Test", "2026-12-16_cpu_governor.md")],
+        ["**Interleaved kernels.** The numbers of 8 tokens lie side by side, so one instruction stream serves all 8", "Prompts 4.5 to 15% faster per step, with the same bits as result", "Known idea, our code",
+         L("Test", "2026-12-25_prompt_speed.md")],
+        ["**Attention in blocks.** Four tokens and all heads that share a piece of the cache use it while it is close to the core", "Prompts from 22.2 to 25.8 tok/s", "Known idea, our code",
+         L("Test", "2026-12-15_phase2_qwen1.5b_q4_0.md")],
+        ["**Prompt lookup.** Guesses that a phrase repeats and checks several tokens at once. The text stays the same", "30 to 62% faster writing in three tasks that repeat their input; nothing elsewhere", "Known idea",
+         L("Test", "2026-12-23_lookup.md")],
+        ["**Reading the real clock.** Android reported no heat while the phone slowed down, so the engine reads the cores' own counters", "Shows the drop that Android's signal missed", "Ours", L("Test", "2026-12-16_thermal_signals.md")],
+    ]),
+    ("h3", "Useful answers"),
+    ("table", "Techniques for answers", TECH, [
+        ["**Answers in a JSON form.** Only words that still fit the form can be chosen", "All 64 answers could be read", "Known idea, our code", L("Test", "2026-12-24_json_download_documents.md")],
+        ["**Questions about a document.** Finds the passages by their telling words, without a second model", "The right passage was among those given for 12 of 12 questions about a lease",
+         "Known method (BM25), our code", L("Test", "2026-12-24_json_download_documents.md")],
+    ]),
+    ("h3", "Tried and left out"),
+    ("list", [
+        "**Coarser rounding in the prompt kernels:** accuracy loss would have grown from 0.16 to 0.52%, too much for a guessed 10% of speed. " + L("Numbers", "2026-12-25_prompt_speed.md"),
+        "**Wide matrices in parts that fit the first cache:** no gain with 64 tokens, slower with 512. " + L("Numbers", "2026-12-25_prompt_speed.md"),
+        "**Slowing down by Android's heat signal:** on this phone the signal does not see the slowdown. " + L("Numbers", "2026-12-16_thermal_signals.md"),
+    ]),
+
     ("h2", "trust", "How we know it is right"),
     ("list", [
         "**Checked against Hugging Face**, the usual reference: same text for SmolLM2 and Qwen 2.5 0.5B. For Llama 3.2 and Gemma 3 the check used "
         "their first layers, because the full reference did not fit in our PC's memory.",
         "**Phone and PC give identical text**, token by token, for Llama 3.2 1B and Gemma 3 1B in the latest test.",
-        "**69,106 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.",
+        "**88,175 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.",
     ]),
 
     ("h2", "limits", "What is missing"),
@@ -491,7 +558,10 @@ DOC = [
           "llama.cpp's 1,031 MB with Qwen comes from a run with 4 threads, which changes private memory very little. "
           "Speeds move by 5 to 10% with the phone's temperature. Every run, with its raw data, is in "
           "[bench/results](../bench/results/). Speeds are in tokens per second (tok/s); a token is a word or part of one."),
-    ("p", "As of 24 December 2026. This page is made by `tools/make_overview.py`; change the text there, not here."),
+    ("h2", "results", "All results"),
+    ("p", "Every test has its own page, also the ones that went against us."),
+    ("list", all_results()),
+    ("p", "As of 25 December 2026. This page is made by `tools/make_overview.py`; change the text there, not here."),
 ]
 
 
