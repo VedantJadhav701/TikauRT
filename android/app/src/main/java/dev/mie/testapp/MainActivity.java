@@ -3,11 +3,13 @@ package dev.mie.testapp;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -30,6 +32,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -678,7 +681,7 @@ public class MainActivity extends Activity {
 
     private void copy(String what, String s) {
         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(what, s));
-        if (Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(this, what + " copied", android.widget.Toast.LENGTH_SHORT).show();
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, what + " copied", Toast.LENGTH_SHORT).show();
     }
 
     // ------------------------------------------------------------------------------------------------ state on screen
@@ -1062,6 +1065,21 @@ public class MainActivity extends Activity {
         List<String[]> exits = ExitLog.recent(dir, 5);
         if (exits.isEmpty()) c.addView(u.text("Android has no record yet.", 14, u.ink2, Ui.REGULAR));
         for (String[] e : exits) c.addView(u.row(e[0], e[1], null));
+
+        c.addView(u.heading("About"), u.wide(32, 4));
+        c.addView(u.row("TikauRT", "Made from scratch by Vedant Jadhav", null));
+        TextView site = u.text("vedantjadhav-ai.vercel.app", 16, u.accent, Ui.MEDIUM);
+        site.setGravity(Gravity.CENTER_VERTICAL);
+        site.setMinHeight(u.dp(48));
+        site.setBackground(u.touch(null, 8, u.accent));
+        site.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://vedantjadhav-ai.vercel.app")));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "No browser on this phone", Toast.LENGTH_SHORT).show();
+            }
+        });
+        c.addView(site, u.wide(0, 0));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(c);
