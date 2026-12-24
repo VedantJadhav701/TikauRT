@@ -493,6 +493,7 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Is
   out->s16.resize(static_cast<size_t>(2 * n_tok * nb));
   out->k_valid = false;
   out->q8.clear();
+  out->qk8.clear();
   parallel_ranges(pool, n_tok, kTokenStep, [&](int64_t t0, int64_t t1) {
 #if defined(MIE_HAVE_NEON_DOTPROD)
     if (isa == Isa::NeonDotprod) {
@@ -505,15 +506,34 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Is
   (void)isa;
 }
 
-void interleave_act(QuantAct* a, Isa isa, ThreadPool* pool) {
+void interleave_act(DType w, QuantAct* a, Isa isa, ThreadPool* pool) {
 #if defined(MIE_HAVE_NEON_DOTPROD)
-  if (isa != Isa::NeonDotprod || !a->q8.empty() || a->n_tok < 8) return;
-  const int64_t tiles = a->n_tok / 8;
-  a->q8.resize(static_cast<size_t>(tiles * 8 * a->n_in));
-  a->d8.resize(static_cast<size_t>(tiles * 8 * (a->n_in / QK)));
+  if (isa != Isa::NeonDotprod || a->n_tok < 8 || !uses_interleaved(w)) return;
+  const int64_t tiles = a->n_tok / 8, n_in = a->n_in, nb = n_in / QK;
+  if (uses_k_act(w)) {
+    if (!a->has_k() || !a->qk8.empty()) return;
+    a->qk8.resize(static_cast<size_t>(tiles * 8 * n_in));
+    parallel_ranges(pool, tiles, 1, [&](int64_t k0, int64_t k1) {
+      for (int64_t k = k0; k < k1; ++k) neon::interleave8(a->qk.data() + k * 8 * n_in, n_in, a->qk8.data() + k * 8 * n_in);
+    });
+    return;
+  }
+  if (!a->q8.empty()) return;
+  a->q8.resize(static_cast<size_t>(tiles * 8 * n_in));
+  a->d8.resize(static_cast<size_t>(tiles * 8 * nb));
   a->sx8.resize(a->d8.size());
-  parallel_ranges(pool, tiles, 1, [&](int64_t k0, int64_t k1) { neon::interleave_act(a, k0, k1); });
+  parallel_ranges(pool, tiles, 1, [&](int64_t k0, int64_t k1) {
+    for (int64_t k = k0; k < k1; ++k) {
+      neon::interleave8(a->q.data() + k * 8 * n_in, n_in, a->q8.data() + k * 8 * n_in);
+      for (int64_t t = 0; t < 8; ++t)
+        for (int64_t b = 0; b < nb; ++b) {
+          a->d8[static_cast<size_t>((k * nb + b) * 8 + t)] = a->d[static_cast<size_t>((k * 8 + t) * nb + b)];
+          a->sx8[static_cast<size_t>((k * nb + b) * 8 + t)] = a->sx[static_cast<size_t>((k * 8 + t) * nb + b)];
+        }
+    }
+  });
 #endif
+  (void)w;
   (void)a;
   (void)isa;
   (void)pool;
@@ -526,6 +546,7 @@ void quantize_act_k(const float* X, QuantAct* out, Isa isa, ThreadPool* pool) {
   out->dk.resize(static_cast<size_t>(n_tok * (n_in / QK_K)));
   out->sk16.resize(static_cast<size_t>(n_tok * (n_in / 16)));
   out->k_valid = true;
+  out->qk8.clear();
   out->kb.resize(static_cast<size_t>(n_tok * (n_in / QK_K) * 16));
   const int64_t n_sb = n_in / QK_K;
   parallel_ranges(pool, n_tok, kTokenStep, [&](int64_t t0, int64_t t1) {

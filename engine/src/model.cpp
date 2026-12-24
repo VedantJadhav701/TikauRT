@@ -834,7 +834,7 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
   auto quantize = [&](const float* X, int64_t n_in) { fast::quantize_act(X, n, n_in, &F.qa, F.isa, &pool); };
   auto mm = [&](const Tensor& W, const float* X, float* Y) {
     if (fast::uses_k_act(W.type) && !F.qa.has_k()) fast::quantize_act_k(X, &F.qa, F.isa, &pool);  // first K-quant reader
-    if (fast::uses_interleaved(W.type)) fast::interleave_act(&F.qa, F.isa, &pool);
+    fast::interleave_act(W.type, &F.qa, F.isa, &pool);
     if (fast::matmul(W, F.qa, Y, pool, F.isa)) return true;
     return ref::matmul(W, X, Y, n, scr);
   };

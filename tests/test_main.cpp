@@ -704,9 +704,9 @@ static void test_packed_kernels() {
         CHECK(qb.q == qa.q && qb.d == qa.d && qb.sx == qa.sx && qb.s16 == qa.s16 && qb.qk == qa.qk &&
               qb.dk == qa.dk && qb.sk16 == qa.sk16 && qb.kb == qa.kb);
         qc = qa;
-        interleave_act(&qb, best, &pool);
-        interleave_act(&qc, best);
-        CHECK(qb.q8 == qc.q8 && qb.d8 == qc.d8 && qb.sx8 == qc.sx8);
+        interleave_act(pt, &qb, best, &pool);
+        interleave_act(pt, &qc, best);
+        CHECK(qb.q8 == qc.q8 && qb.d8 == qc.d8 && qb.sx8 == qc.sx8 && qb.qk8 == qc.qk8);
       }
       std::vector<float> Yp(static_cast<size_t>(n_tok * n_out)), Yu(Yp.size());
       matmul_rows(P, qa, Yp.data(), 0, n_out, Isa::Scalar);
@@ -742,15 +742,15 @@ static void test_packed_kernels() {
         }
         if (uses_interleaved(pt)) {  // the interleaved activations change the speed, not one bit of the result
           QuantAct qi = qa;
-          interleave_act(&qi, best);
+          interleave_act(pt, &qi, best);
 #if defined(__aarch64__)
-          CHECK(qi.q8.empty() == (n_tok < 8));
+          CHECK((uses_k_act(pt) ? qi.qk8 : qi.q8).empty() == (n_tok < 8 || (uses_k_act(pt) && !kact)));
 #endif
           std::fill(Yt.begin(), Yt.end(), -1.0f);
           matmul_rows(P, qi, Yt.data(), 0, n_out, best);
           CHECK(std::memcmp(Yt.data(), Yp.data(), Yp.size() * sizeof(float)) == 0);
           quantize_act(X.data(), n_tok, n_in, &qi, best);  // new activations drop the old copy
-          CHECK(qi.q8.empty());
+          CHECK(qi.q8.empty() && qi.qk8.empty());
         }
       }
       }

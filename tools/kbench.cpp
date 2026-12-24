@@ -2,7 +2,7 @@
 // Usage: mie_kbench model.gguf tensor_name... [-t n_tok] [-r reps] [--cpu N] [--k32] [--plain]
 // Prints the best time over the reps and the integer multiply-accumulate rate. Activations are random.
 // --k32 skips the per-256 activation quantization (Q6_Kx4 then runs its per-32 kernel).
-// --plain skips the interleaved copy of the activations (Q4_0x4, Q4_1x4 and Q8_0x4 then run their plain kernel).
+// --plain skips the interleaved copy of the activations (the packed types then run their plain kernels).
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -108,8 +108,8 @@ int main(int argc, char** argv) {
     for (float& v : X) v = nd(rng);
     fast::QuantAct qa;
     fast::quantize_act(X.data(), n_tok, n_in, &qa, isa);
-    if (!plain && fast::uses_interleaved(W->type)) fast::interleave_act(&qa, isa);
     if (!k32 && fast::uses_k_act(W->type)) fast::quantize_act_k(X.data(), &qa, isa);
+    if (!plain) fast::interleave_act(W->type, &qa, isa);
     double best = 1e30;
     for (int r = 0; r < reps; ++r) {
       const auto t0 = std::chrono::steady_clock::now();
