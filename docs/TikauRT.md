@@ -34,7 +34,7 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 ## Where others are ahead
 
 - **llama.cpp reads prompts faster on our main models:** by 3 to 4% in the 20-minute test, and TikauRT reached 85 to 89% of its speed with 512-token prompts on Llama 3.2 1B and Qwen 2.5 1.5B.
-- **MNN, Alibaba's engine, looks faster than both.** In a separate run with Qwen 2.5 1.5B it read prompts at 46.4 tok/s and wrote at 10.7; TikauRT reached 25.9 and 10.2. With its model file mapped, MNN's private memory was 101 MB, about the same as our 95. The two never ran side by side and use different 4-bit formats, so this needs a proper test. [Engine comparison](../bench/results/2026-12-15_engine_comparison_qwen1.5b.md).
+- **MNN, Alibaba's engine, reads prompts 1.6 times as fast as TikauRT.** Four rounds in turns with Qwen 2.5 1.5B: 48.5 against 29.8 tok/s with MNN's model file mapped, and then it needs about as little private memory (94 against 81 MB). Writing is level in that mode; its default writes 14% faster and takes about 1,000 MB. The two use different 4-bit formats. [Side by side](../bench/results/2026-12-24_side_by_side.md).
 - **Others do far more.** They run many more models, and on graphics chips. TikauRT runs three model families, on the CPU only.
 - **Saving a chat is not unique.** llama.cpp also has functions to save its state. We have not tested how other engines or their apps recover from a kill, so we do not say that they lose chats.
 
