@@ -673,7 +673,7 @@ static void test_packed_kernels() {
       same = same && dequantize_tensor_row(P, o, fa.data()) && dequantize_tensor_row(W, o, fb.data()) && fa == fb;
     }
     CHECK(same);
-    for (int64_t n_tok : {1, 3, 13, 21}) {
+    for (int64_t n_tok : {1, 3, 8, 13, 21}) {
       std::vector<float> X(static_cast<size_t>(n_tok * n_in));
       for (auto& v : X) v = r.next();
       // Each packed type with the per-32 activations and, where it can use them, with the per-256 ones.
@@ -727,6 +727,18 @@ static void test_packed_kernels() {
           ThreadPool pool(nth);
           CHECK(matmul(P, qa, Yt.data(), pool, best));
           CHECK(std::memcmp(Yt.data(), Yp.data(), Yp.size() * sizeof(float)) == 0);
+        }
+        if (uses_interleaved(pt)) {  // the interleaved activations change the speed, not one bit of the result
+          QuantAct qi = qa;
+          interleave_act(&qi, best);
+#if defined(__aarch64__)
+          CHECK(qi.q8.empty() == (n_tok < 8));
+#endif
+          std::fill(Yt.begin(), Yt.end(), -1.0f);
+          matmul_rows(P, qi, Yt.data(), 0, n_out, best);
+          CHECK(std::memcmp(Yt.data(), Yp.data(), Yp.size() * sizeof(float)) == 0);
+          quantize_act(X.data(), n_tok, n_in, &qi, best);  // new activations drop the old copy
+          CHECK(qi.q8.empty());
         }
       }
       }
