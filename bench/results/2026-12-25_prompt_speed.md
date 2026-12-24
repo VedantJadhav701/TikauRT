@@ -48,6 +48,18 @@ for byte those of the build before, and the unit tests compare every kernel with
 - MNN is 1.4 times as fast at prompts and 15-20% faster at writing. Yesterday its mapped mode wrote at our speed; today it did not.
 - The interleaved copy costs memory: 86 MB instead of 81 for a prompt of 512 in one piece. The app reads prompts in pieces of 128.
 
+The other models against llama.cpp, with all changes: prompt of 512 tokens, tok/s, both engines in turns, three rounds.
+
+| Model | TikauRT | llama.cpp | |
+|---|---|---|---|
+| Qwen2.5-0.5B Q4_K_M | 102.8, 101.2, 108.9 | 38.4, 41.2, 46.4 | 235-268% |
+| Gemma-3-1B Q4_K_M | 54.9, 54.9, 56.3 | 22.8, 22.7, 22.8 | 240-247% |
+| Qwen2.5-1.5B Q4_K_M | 33.4, 35.2, 33.5 | 31.4, 31.1, 32.2 | 104-113% |
+| Llama-3.2-1B Q4_K_M | 43.7, 43.7, 43.6 | 43.0, 42.9, 42.8 | 102% |
+
+The first two files hold many Q5_0 tensors, which this llama.cpp does not rearrange for its fast kernels. A first run of the Qwen models was
+thrown away: the phone was downloading at the same time.
+
 ## What is left
 
 90% of the time is now in the matrix products. In Q4_0, 40 of 112 vector instructions per block turn integers into floats, because every 32

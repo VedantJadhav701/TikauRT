@@ -19,14 +19,16 @@ before the first public release.
   memory than llama.cpp). Quality checked: WikiText-2 perplexity of the fast path is within 0.16% (Q4_0) / 0.76% (Q4_K_M)
   of our exact path, and better than llama.cpp's (+1.3% / +1.7%). Q4_K_M prompt speed on 1.5B raised from 68% to
   85-88% of llama.cpp. Llama-3.2-1B and Gemma-3-1B added: identical to HF, phone = desktop; vs llama.cpp
-  decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)).
+  decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)). Since
+  2026-12-25 prompts are read faster: 102% / 240-247%, and 104-113% on Qwen 1.5B
+  ([results](bench/results/2026-12-25_prompt_speed.md)).
   Android test app ([android/](android/README.md)): runs the sustained test unplugged and records how Android ended
   each run (low-memory kill, crash, ...); output identical to `mie_run`. Q6_K prompt kernel +31-40% (now at Q4_K's rate).
   On battery with the app on screen, 20 min: writing steady at 12.8 tok/s, prompt speed -7% after the phone cut the clock
   ([results](bench/results/2026-12-23_app_battery_llama1b.md)).
   Low-memory kill experiment done: Android kills the app in the background, the interrupted answer goes on after reopening
   ([results](bench/results/2026-12-23_memory_rule.md)).
-- **Phase 3 (reliability layer): started.** CPU governor: when Android moves the app off a big core (sent to the
+- **Phase 3 (reliability layer): goal met, "no chat is ever lost", on one phone.** CPU governor: when Android moves the app off a big core (sent to the
   background), the engine notices before the next step, re-plans threads onto the fastest cores still allowed and
   returns to both big cores when the app comes back. Background speed 2.1x writing / 1.9x prompt, at the one-core
   ceiling; output unchanged. A core that stays allowed but is busy with another app: prompt work is now dealt out in
