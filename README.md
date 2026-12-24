@@ -131,3 +131,8 @@ test started over USB adb dies if the cable is plugged or unplugged. For unplugg
 the cable already out (set `ANDROID_SERIAL` to the Wi-Fi device) and collect afterwards.
 
 Test model used during development: [bartowski/SmolLM2-135M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) (Apache-2.0).
+
+## Licence
+
+TikauRT is under the [Apache License 2.0](LICENSE). What comes from others is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models are not
+part of this repository and have licences of their own.
