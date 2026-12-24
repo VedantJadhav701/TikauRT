@@ -2,6 +2,7 @@ package dev.mie.sample
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Button
@@ -9,6 +10,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.work.NetworkType
+import androidx.work.WorkInfo
 import dev.mie.Document
 import dev.mie.Mie
 import dev.mie.MieChat
@@ -21,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -71,13 +75,34 @@ class SampleActivity : Activity() {
     }
 
     private suspend fun download(): File {
-        val model = ModelDownload(this, intent.getStringExtra("url") ?: MODEL_URL, intent.getStringExtra("sha256") ?: MODEL_SHA256)
-        if (!model.ready) model.start().collect {
+        val url = intent.getStringExtra("url") ?: MODEL_URL
+        val sha256 = intent.getStringExtra("sha256") ?: MODEL_SHA256
+        val model = ModelDownload(this, url, sha256)
+        if (!model.ready && intent.getBooleanExtra("worker", url == MODEL_URL)) {
+            downloadInBackground(url, sha256)
+        } else if (!model.ready) model.start().collect {
             text.text = "${it.step} the model: ${it.percent} %\nOnly this once. It goes on where it stopped if it is interrupted."
             Log.i("sample", "${it.step} ${it.done} of ${it.total}")
         }
         Log.i("sample", "model: ${model.file.name} ${model.file.length()}")
         return model.file
+    }
+
+    private suspend fun downloadInBackground(url: String, sha256: String) {
+        if (url == MODEL_URL) {
+            // Without the permission the download works too, only the notification is missing.
+            if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
+            DownloadWorker.start(this, url, sha256)
+        } else {
+            DownloadWorker.start(this, url, sha256, NetworkType.NOT_REQUIRED)  // a test, from the phone itself
+        }
+        val end = DownloadWorker.state(this, sha256).first {
+            val step = it.progress.getString("text") ?: if (it.state == WorkInfo.State.ENQUEUED) "Waiting for Wi-Fi" else "Getting the model"
+            text.text = "$step\nOnly this once. You can leave the app meanwhile."
+            Log.i("sample", "worker: ${it.state} $step")
+            it.state.isFinished
+        }
+        if (end.state != WorkInfo.State.SUCCEEDED) throw MieException(end.outputData.getString("text") ?: "the download was stopped")
     }
 
     private fun pickText() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("text/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
@@ -125,7 +150,7 @@ class SampleActivity : Activity() {
     }
 
     // For the test scripts (tools/library_test.sh, download_test.sh): am start with --es ask "..." [--es schema '{...}'] [--es doc file] [--es chat name] or
-    // --es do clear, stop, turns; --ez leave true: do not go on; --es url, --es sha256: get this model
+    // --es do clear, stop, turns; --ez leave true: do not go on; --es url, --es sha256: get this model, --ez worker true: in the background
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (chat == null) early += intent else command(intent)
