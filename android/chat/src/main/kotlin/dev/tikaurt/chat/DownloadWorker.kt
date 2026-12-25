@@ -7,6 +7,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -66,12 +68,17 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         private const val ID = 1
+        // Not "unmetered": Android says that of some mobile networks too.
+        private val WIFI = Constraints.Builder().setRequiredNetworkRequest(
+            NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+            NetworkType.UNMETERED,
+        ).build()
 
         /** Starts it, or changes on which networks it may run. */
         suspend fun start(context: Context, model: Model, mobileData: Boolean) {
             val work = OneTimeWorkRequestBuilder<DownloadWorker>()
                 .setInputData(workDataOf("model" to model.key))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(if (mobileData) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
+                .setConstraints(if (mobileData) Constraints(NetworkType.CONNECTED) else WIFI)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(model.key, ExistingWorkPolicy.REPLACE, work).await()
         }
