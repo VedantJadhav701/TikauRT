@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "mie-testapp"
-include(":mie", ":app", ":sample")
+rootProject.name = "tikau-testapp"
+include(":tikau", ":app", ":sample")

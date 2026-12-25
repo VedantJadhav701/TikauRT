@@ -1,12 +1,12 @@
-#include "mie/kernels_ref.h"
+#include "tikau/kernels_ref.h"
 
-#include "mie/pack.h"
+#include "tikau/pack.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-namespace mie {
+namespace tikau {
 namespace ref {
 
 namespace {
@@ -359,4 +359,4 @@ void softmax_inplace(float* x, int64_t n) {
 }
 
 }  // namespace ref
-}  // namespace mie
+}  // namespace tikau

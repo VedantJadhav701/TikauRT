@@ -1,8 +1,8 @@
-#include "mie/arena.h"
+#include "tikau/arena.h"
 
 #include <new>
 
-namespace mie {
+namespace tikau {
 
 Arena::Arena(size_t capacity_bytes) {
   if (capacity_bytes == 0) return;
@@ -24,4 +24,4 @@ void* Arena::alloc(size_t bytes, size_t align) {
   return base_ + start;
 }
 
-}  // namespace mie
+}  // namespace tikau

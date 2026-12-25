@@ -9,7 +9,7 @@
 
 #include "kernels_neon.h"
 
-namespace mie {
+namespace tikau {
 namespace fast {
 namespace neon {
 
@@ -303,7 +303,7 @@ void mm(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1) {
   }
 }
 
-// ---- packed types (mie/pack.h): one lane per row ----------------------------------------------------------
+// ---- packed types (tikau/pack.h): one lane per row ----------------------------------------------------------
 
 // 8 weight vectors of one packed block: w[j] pairs with activation lane j of xl (j < 4) or of xh (j >= 4).
 template <DType T>
@@ -544,42 +544,42 @@ inline int32x4_t q6kx4_int(const Q6Sub& s, int32x4_t sc0, int32x4_t sc1, const i
 // 8 dot sums D[t] per scale group and adds sc * D[t] to isum[t]: the same exact integer sums as the intrinsics
 // path for NT < 8. (Tried: running sums over the whole super-block with scale differences, which saves the
 // zeroing, measured slower on the A78: the long dependency chains no longer overlap across groups.)
-#define MIE_SDOT8(lane)                                                                           \
+#define TIKAU_SDOT8(lane)                                                                           \
   "sdot %[d0].4s, v24.16b, v16.4b[" #lane "]\n sdot %[d1].4s, v24.16b, v17.4b[" #lane "]\n"       \
   "sdot %[d2].4s, v24.16b, v18.4b[" #lane "]\n sdot %[d3].4s, v24.16b, v19.4b[" #lane "]\n"       \
   "sdot %[d4].4s, v24.16b, v20.4b[" #lane "]\n sdot %[d5].4s, v24.16b, v21.4b[" #lane "]\n"       \
   "sdot %[d6].4s, v24.16b, v22.4b[" #lane "]\n sdot %[d7].4s, v24.16b, v23.4b[" #lane "]\n"
-#define MIE_LOADX8                                                              \
+#define TIKAU_LOADX8                                                              \
   "ld1 {v16.16b}, [x9], %[st]\n ld1 {v17.16b}, [x9], %[st]\n"                   \
   "ld1 {v18.16b}, [x9], %[st]\n ld1 {v19.16b}, [x9], %[st]\n"                   \
   "ld1 {v20.16b}, [x9], %[st]\n ld1 {v21.16b}, [x9], %[st]\n"                   \
   "ld1 {v22.16b}, [x9], %[st]\n ld1 {v23.16b}, [x9], %[st]\n"
-#define MIE_MLA8                                                                \
+#define TIKAU_MLA8                                                                \
   "mla %[i0].4s, %[d0].4s, %[sc].4s\n mla %[i1].4s, %[d1].4s, %[sc].4s\n"       \
   "mla %[i2].4s, %[d2].4s, %[sc].4s\n mla %[i3].4s, %[d3].4s, %[sc].4s\n"       \
   "mla %[i4].4s, %[d4].4s, %[sc].4s\n mla %[i5].4s, %[d5].4s, %[sc].4s\n"       \
   "mla %[i6].4s, %[d6].4s, %[sc].4s\n mla %[i7].4s, %[d7].4s, %[sc].4s\n"
-#define MIE_ACC8_OUT                                                                                       \
+#define TIKAU_ACC8_OUT                                                                                       \
   [i0] "+w"(isum[0]), [i1] "+w"(isum[1]), [i2] "+w"(isum[2]), [i3] "+w"(isum[3]), [i4] "+w"(isum[4]),     \
       [i5] "+w"(isum[5]), [i6] "+w"(isum[6]), [i7] "+w"(isum[7]), [d0] "=&w"(D[0]), [d1] "=&w"(D[1]),      \
       [d2] "=&w"(D[2]), [d3] "=&w"(D[3]), [d4] "=&w"(D[4]), [d5] "=&w"(D[5]), [d6] "=&w"(D[6]), [d7] "=&w"(D[7])
-#define MIE_ZERO8                                                               \
+#define TIKAU_ZERO8                                                               \
   "movi %[d0].4s, #0\n movi %[d1].4s, #0\n movi %[d2].4s, #0\n movi %[d3].4s, #0\n"  \
   "movi %[d4].4s, #0\n movi %[d5].4s, #0\n movi %[d6].4s, #0\n movi %[d7].4s, #0\n"
-#define MIE_CLOBBER8 \
+#define TIKAU_CLOBBER8 \
   "x9", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "memory"
 
 // Q6_K, 8 tokens, one 16-element half A of the sub-block at v: weight vector i = ((lo_i | bits 4-5 of h shifted)
 // - 32), with lo_i the low (A = 0) or high (A = 1) nibbles of bytes v[16i..]. h is held in v27.
-#define MIE_Q6_STEP(off, lane, LO, HB, HREG)                                    \
+#define TIKAU_Q6_STEP(off, lane, LO, HB, HREG)                                    \
   "ldr q25, [%[v], #" #off "]\n" LO HB "bit v24.16b, " HREG ".16b, %[m30].16b\n" \
-  "sub v24.16b, v24.16b, %[k32].16b\n" MIE_SDOT8(lane)
-#define MIE_Q6_HALF(HOFF, LO)                                                   \
-  MIE_ZERO8 "mov x9, %[x]\n" MIE_LOADX8 "ldr q27, [%[v], #" #HOFF "]\n"         \
-  MIE_Q6_STEP(0, 0, LO, "shl v25.16b, v27.16b, #4\n", "v25")                    \
-  MIE_Q6_STEP(16, 1, LO, "shl v25.16b, v27.16b, #2\n", "v25")                   \
-  MIE_Q6_STEP(32, 2, LO, "", "v27")                                             \
-  MIE_Q6_STEP(48, 3, LO, "ushr v25.16b, v27.16b, #2\n", "v25") MIE_MLA8
+  "sub v24.16b, v24.16b, %[k32].16b\n" TIKAU_SDOT8(lane)
+#define TIKAU_Q6_HALF(HOFF, LO)                                                   \
+  TIKAU_ZERO8 "mov x9, %[x]\n" TIKAU_LOADX8 "ldr q27, [%[v], #" #HOFF "]\n"         \
+  TIKAU_Q6_STEP(0, 0, LO, "shl v25.16b, v27.16b, #4\n", "v25")                    \
+  TIKAU_Q6_STEP(16, 1, LO, "shl v25.16b, v27.16b, #2\n", "v25")                   \
+  TIKAU_Q6_STEP(32, 2, LO, "", "v27")                                             \
+  TIKAU_Q6_STEP(48, 3, LO, "ushr v25.16b, v27.16b, #2\n", "v25") TIKAU_MLA8
 
 // isum[t] += sc * (this half's dot product for token t).
 template <int A>
@@ -587,35 +587,35 @@ inline void q6k_half8(const uint8_t* v, const int8_t* x, int64_t n_in, int32x4_t
                       uint8x16_t m0f, uint8x16_t m30, int8x16_t k32) {
   int32x4_t D[8];
   if (A == 0) {
-    asm volatile(MIE_Q6_HALF(64, "and v24.16b, v25.16b, %[m0f].16b\n")
-                 : MIE_ACC8_OUT
+    asm volatile(TIKAU_Q6_HALF(64, "and v24.16b, v25.16b, %[m0f].16b\n")
+                 : TIKAU_ACC8_OUT
                  : [v] "r"(v), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc), [m0f] "w"(m0f), [m30] "w"(m30),
                    [k32] "w"(k32)
-                 : MIE_CLOBBER8, "v27");
+                 : TIKAU_CLOBBER8, "v27");
   } else {
-    asm volatile(MIE_Q6_HALF(80, "ushr v24.16b, v25.16b, #4\n")
-                 : MIE_ACC8_OUT
+    asm volatile(TIKAU_Q6_HALF(80, "ushr v24.16b, v25.16b, #4\n")
+                 : TIKAU_ACC8_OUT
                  : [v] "r"(v), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc), [m0f] "w"(m0f), [m30] "w"(m30),
                    [k32] "w"(k32)
-                 : MIE_CLOBBER8, "v27");
+                 : TIKAU_CLOBBER8, "v27");
   }
 }
-#undef MIE_Q6_HALF
-#undef MIE_Q6_STEP
+#undef TIKAU_Q6_HALF
+#undef TIKAU_Q6_STEP
 
 // Q6_K, 8 tokens, from weights already unpacked to int8 (see unpack_q6k_group): one 16-element half is 4 weight
 // vectors of 16 bytes at w. The same dot products and integer sums as q6k_half8, without the per-tile unpacking.
-#define MIE_Q6U_STEP(off, lane, R) "ldr " R ", [%[w], #" #off "]\n" MIE_SDOT8(lane)
+#define TIKAU_Q6U_STEP(off, lane, R) "ldr " R ", [%[w], #" #off "]\n" TIKAU_SDOT8(lane)
 inline void q6u_half8(const int8_t* w, const int8_t* x, int64_t n_in, int32x4_t sc, int32x4_t isum[8]) {
   int32x4_t D[8];
-  asm volatile(MIE_ZERO8 "mov x9, %[x]\n" MIE_LOADX8
-               MIE_Q6U_STEP(0, 0, "q24") MIE_Q6U_STEP(16, 1, "q24") MIE_Q6U_STEP(32, 2, "q24")
-               MIE_Q6U_STEP(48, 3, "q24") MIE_MLA8
-               : MIE_ACC8_OUT
+  asm volatile(TIKAU_ZERO8 "mov x9, %[x]\n" TIKAU_LOADX8
+               TIKAU_Q6U_STEP(0, 0, "q24") TIKAU_Q6U_STEP(16, 1, "q24") TIKAU_Q6U_STEP(32, 2, "q24")
+               TIKAU_Q6U_STEP(48, 3, "q24") TIKAU_MLA8
+               : TIKAU_ACC8_OUT
                : [w] "r"(w), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc)
-               : MIE_CLOBBER8);
+               : TIKAU_CLOBBER8);
 }
-#undef MIE_Q6U_STEP
+#undef TIKAU_Q6U_STEP
 
 // The signed 6-bit weights of one Q6_Kx4 row group as int8, in the order q6u_half8 reads them: per super-block
 // 1024 bytes, per sub-block j 128 bytes, per half A 64 bytes, per weight vector i 16 bytes.
@@ -696,33 +696,33 @@ inline void q6k_tile8_i(const int8_t* wu, const uint8_t* grp, int64_t n_sb, cons
 
 // Q4_K, 8 tokens: sub-block 2p + A of the pair at v (weight vector G = low (A = 0) or high (A = 1) nibbles of
 // v[16G..]) times the 32 activations at x, x + n_in, ...; isum[t] += sc * dot.
-#define MIE_Q4K_STEP(off, lane, UNPACK) "ldr q25, [%[v], #" #off "]\n" UNPACK MIE_SDOT8(lane)
-#define MIE_Q4K_SUB(UNPACK)                                                     \
-  MIE_ZERO8 "mov x9, %[x]\n" MIE_LOADX8                                         \
-  MIE_Q4K_STEP(0, 0, UNPACK) MIE_Q4K_STEP(16, 1, UNPACK)                         \
-  MIE_Q4K_STEP(32, 2, UNPACK) MIE_Q4K_STEP(48, 3, UNPACK)                        \
-  "add x9, %[x], #16\n" MIE_LOADX8                                              \
-  MIE_Q4K_STEP(64, 0, UNPACK) MIE_Q4K_STEP(80, 1, UNPACK)                        \
-  MIE_Q4K_STEP(96, 2, UNPACK) MIE_Q4K_STEP(112, 3, UNPACK) MIE_MLA8
+#define TIKAU_Q4K_STEP(off, lane, UNPACK) "ldr q25, [%[v], #" #off "]\n" UNPACK TIKAU_SDOT8(lane)
+#define TIKAU_Q4K_SUB(UNPACK)                                                     \
+  TIKAU_ZERO8 "mov x9, %[x]\n" TIKAU_LOADX8                                         \
+  TIKAU_Q4K_STEP(0, 0, UNPACK) TIKAU_Q4K_STEP(16, 1, UNPACK)                         \
+  TIKAU_Q4K_STEP(32, 2, UNPACK) TIKAU_Q4K_STEP(48, 3, UNPACK)                        \
+  "add x9, %[x], #16\n" TIKAU_LOADX8                                              \
+  TIKAU_Q4K_STEP(64, 0, UNPACK) TIKAU_Q4K_STEP(80, 1, UNPACK)                        \
+  TIKAU_Q4K_STEP(96, 2, UNPACK) TIKAU_Q4K_STEP(112, 3, UNPACK) TIKAU_MLA8
 
 template <int A>
 inline void q4k_sub8(const uint8_t* v, const int8_t* x, int64_t n_in, int32x4_t sc, int32x4_t isum[8],
                      uint8x16_t m0f) {
   int32x4_t D[8];
   if (A == 0) {
-    asm volatile(MIE_Q4K_SUB("and v24.16b, v25.16b, %[m0f].16b\n")
-                 : MIE_ACC8_OUT
+    asm volatile(TIKAU_Q4K_SUB("and v24.16b, v25.16b, %[m0f].16b\n")
+                 : TIKAU_ACC8_OUT
                  : [v] "r"(v), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc), [m0f] "w"(m0f)
-                 : MIE_CLOBBER8);
+                 : TIKAU_CLOBBER8);
   } else {
-    asm volatile(MIE_Q4K_SUB("ushr v24.16b, v25.16b, #4\n")
-                 : MIE_ACC8_OUT
+    asm volatile(TIKAU_Q4K_SUB("ushr v24.16b, v25.16b, #4\n")
+                 : TIKAU_ACC8_OUT
                  : [v] "r"(v), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc), [m0f] "w"(m0f)
-                 : MIE_CLOBBER8);
+                 : TIKAU_CLOBBER8);
   }
 }
-#undef MIE_Q4K_SUB
-#undef MIE_Q4K_STEP
+#undef TIKAU_Q4K_SUB
+#undef TIKAU_Q4K_STEP
 
 template <int NT>
 inline void q6k_tile(const uint8_t* grp, int64_t n_sb, int64_t n_in, const int8_t* xq, const float* dk,
@@ -1276,4 +1276,4 @@ bool matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64
 
 }  // namespace neon
 }  // namespace fast
-}  // namespace mie
+}  // namespace tikau

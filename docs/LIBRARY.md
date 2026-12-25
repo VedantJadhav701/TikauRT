@@ -3,19 +3,19 @@
 Runs a language model inside your app, offline. A chat is saved while it is written: when Android kills the app, the conversation is
 still there, and an answer that was cut off goes on where it stopped.
 
-Not published yet: build it from this repository. The package is called `dev.mie` until the first release.
+Not published yet: build it from this repository. The package is called `dev.tikaurt` until the first release.
 
 ## Add it
 
 ```bash
-TASKS=:mie:assembleRelease tools/build_app.sh     # android/mie/build/outputs/aar/mie-release.aar (0.5 MB)
+TASKS=:tikau:assembleRelease tools/build_app.sh     # android/tikau/build/outputs/aar/tikau-release.aar (0.5 MB)
 ```
 
 Copy the file to `app/libs/` and add:
 
 ```kotlin
 dependencies {
-    implementation(files("libs/mie-release.aar"))
+    implementation(files("libs/tikau-release.aar"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
 ```
@@ -25,8 +25,8 @@ Needs Android 10 (API 29) or newer, a 64-bit ARM phone, Kotlin 2.1 or newer.
 ## Use it
 
 ```kotlin
-val mie = Mie.load(context, File(context.filesDir, "Llama-3.2-1B-Instruct-Q4_K_M.mie.gguf"))
-val chat = mie.chat()
+val tikau = Tikau.load(context, File(context.filesDir, "Llama-3.2-1B-Instruct-Q4_K_M.tikau.gguf"))
+val chat = tikau.chat()
 
 chat.send("What is the capital of France?").collect { piece -> textView.append(piece) }
 ```
@@ -42,10 +42,10 @@ if (chat.unfinished) chat.resume().collect { piece -> textView.append(piece) }  
 |---|---|
 | stop an answer | cancel the coroutine that collects it; what was written stays in the chat |
 | get the same answer every time | `chat.send(question, sampling = Sampling.Exact)` |
-| have several chats | `mie.chat("work")`, `mie.chat("recipes")`; one answer is written at a time |
+| have several chats | `tikau.chat("work")`, `tikau.chat("recipes")`; one answer is written at a time |
 | delete a chat | `chat.clear()` |
 | give the memory back | nothing: it happens when the app is in the background and idle |
-| end | `mie.close()` |
+| end | `tikau.close()` |
 
 `android/sample` is a complete app of about 130 lines, part of them for the test script.
 
@@ -56,7 +56,7 @@ Put the address of a GGUF file and its checksum into the app; the library downlo
 ```kotlin
 val model = ModelDownload(context, "https://huggingface.co/…/resolve/main/model-Q4_K_M.gguf", sha256 = "…")
 if (!model.ready) model.start().collect { progressBar.progress = it.percent }
-val mie = Mie.load(context, model.file)
+val tikau = Tikau.load(context, model.file)
 ```
 
 - Interrupted by a lost connection, or because the app was closed or killed, it goes on where it stopped when `start()` is called again.
@@ -70,7 +70,7 @@ val mie = Mie.load(context, model.file)
 ### While the user does something else
 
 The library does not bring its own background service. With WorkManager (`androidx.work:work-runtime`) it takes one class,
-[DownloadWorker.kt](../android/sample/src/main/kotlin/dev/mie/sample/DownloadWorker.kt), about 80 lines to copy: it calls `ModelDownload` in a
+[DownloadWorker.kt](../android/sample/src/main/kotlin/dev/tikaurt/sample/DownloadWorker.kt), about 80 lines to copy: it calls `ModelDownload` in a
 `CoroutineWorker`, shows a notification with the progress and waits for Wi-Fi.
 
 ```kotlin
@@ -147,15 +147,15 @@ For a question about a document the model always takes the most likely words, un
 
 ## Good to know
 
-- **The model file** can also be your own: `Mie.load` takes any path. `mie_pack` converts a GGUF file on a computer the way `ModelDownload` does
+- **The model file** can also be your own: `Tikau.load` takes any path. `tikau_pack` converts a GGUF file on a computer the way `ModelDownload` does
   on the phone.
-- **What the model sees**: the chat so far, up to `MieOptions.contextTokens` (2048). The oldest turns drop out of its view first; they stay in
+- **What the model sees**: the chat so far, up to `TikauOptions.contextTokens` (2048). The oldest turns drop out of its view first; they stay in
   `chat.turns`.
 - **Asking something else** instead of continuing a cut-off answer keeps that answer as far as it was saved (at most about 32 tokens are
   missing).
 - **Where chats are**: in the app's private storage that is not backed up. They are not encrypted beyond what Android does.
-- **Calls** can come from any thread. `Mie.load` takes about a second and does not block the caller.
-- **Errors** are a `MieException` with a message that says what is wrong, for example a question longer than the context.
+- **Calls** can come from any thread. `Tikau.load` takes about a second and does not block the caller.
+- **Errors** are a `TikauException` with a message that says what is wrong, for example a question longer than the context.
 
 ## Tested
 

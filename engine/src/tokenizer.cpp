@@ -1,4 +1,4 @@
-#include "mie/tokenizer.h"
+#include "tikau/tokenizer.h"
 
 #include <algorithm>
 #include <climits>
@@ -6,9 +6,9 @@
 #include <cstring>
 #include <queue>
 
-#include "mie/gguf.h"
+#include "tikau/gguf.h"
 
-namespace mie {
+namespace tikau {
 namespace {
 
 // ---------------------------------------------------------------- Unicode helpers
@@ -567,4 +567,4 @@ std::string Tokenizer::decode(const std::vector<int32_t>& ids) const {
   return s;
 }
 
-}  // namespace mie
+}  // namespace tikau

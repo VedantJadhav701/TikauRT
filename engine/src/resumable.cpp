@@ -1,10 +1,10 @@
-#include "mie/resumable.h"
+#include "tikau/resumable.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 
-namespace mie {
+namespace tikau {
 
 namespace {
 double now_ms() {
@@ -173,4 +173,4 @@ bool ResumableGenerator::step(std::string* err) {
   return true;
 }
 
-}  // namespace mie
+}  // namespace tikau

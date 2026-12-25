@@ -1,4 +1,4 @@
-#include "mie/threadpool.h"
+#include "tikau/threadpool.h"
 
 #include <chrono>
 
@@ -7,7 +7,7 @@
 #include <unistd.h>
 #endif
 
-namespace mie {
+namespace tikau {
 
 namespace {
 // Spin this long after the last job before sleeping. Long enough to cover the gap between two kernels in a
@@ -169,4 +169,4 @@ void ThreadPool::worker(int id) {
   }
 }
 
-}  // namespace mie
+}  // namespace tikau

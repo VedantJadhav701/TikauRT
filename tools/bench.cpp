@@ -1,5 +1,5 @@
-// mie_bench: prompt and generation speed, measured the way llama-bench does it so the numbers compare.
-//   mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--kv-f16] [-d depth] [--ref] [--csv]
+// tikau_bench: prompt and generation speed, measured the way llama-bench does it so the numbers compare.
+//   tikau_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--kv-f16] [-d depth] [--ref] [--csv]
 // pp: one batch of p random tokens into an empty context. tg: n single-token steps from an empty context.
 // --slide: also time one slide of a cache filled to `depth` (drop half, see Session::drop), and the memory it returns.
 // --verify: time one eval of k = 1..16 tokens with logits for all of them (what checking k - 1 guessed tokens costs in
@@ -15,9 +15,9 @@
 #include <string>
 #include <vector>
 
-#include "mie/gguf.h"
-#include "mie/memory_monitor.h"
-#include "mie/model.h"
+#include "tikau/gguf.h"
+#include "tikau/memory_monitor.h"
+#include "tikau/model.h"
 
 namespace {
 
@@ -52,12 +52,12 @@ Stat stat(const std::vector<double>& v) {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::fprintf(stderr, "usage: mie_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--kv-f16] [-d depth] [--ref] [--csv]\n");
+    std::fprintf(stderr, "usage: tikau_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--kv-f16] [-d depth] [--ref] [--csv]\n");
     return 2;
   }
   int n_prompt = 512, n_gen = 128, reps = 3, depth = 0;
   bool csv = false, slide = false, verify = false, background = false;
-  mie::SessionOptions opt;
+  tikau::SessionOptions opt;
   for (int i = 2; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "-p" && i + 1 < argc) n_prompt = std::atoi(argv[++i]);
@@ -80,14 +80,14 @@ int main(int argc, char** argv) {
   }
 
   std::string err;
-  mie::GGUFFile gguf;
-  mie::Model model;
+  tikau::GGUFFile gguf;
+  tikau::Model model;
   if (!gguf.load(argv[1], &err) || !model.load(gguf, &err)) {
     std::fprintf(stderr, "load failed: %s\n", err.c_str());
     return 1;
   }
   const int64_t n_vocab = model.config().n_vocab;
-  mie::Session s;
+  tikau::Session s;
   if (!s.init(model, depth + std::max({n_prompt, n_gen, verify || background ? 16 : 0}) + 1, &err, opt)) {
     std::fprintf(stderr, "session: %s\n", err.c_str());
     return 1;
@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
     const double t0 = now_s();
     for (int i = 0; i < n_gen; ++i) {
       if (!s.eval(&tok, 1, false, &logits, &err)) return -1.0;
-      tok = mie::argmax(logits.data(), n_vocab);
+      tok = tikau::argmax(logits.data(), n_vocab);
     }
     return n_gen / (now_s() - t0);
   };
@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
   }
   if (background) {
     auto mem = [](const char* what) {
-      const mie::MemoryStatus m = mie::read_memory_status();
+      const tikau::MemoryStatus m = tikau::read_memory_status();
       std::printf("%s: anonymous %.0f MB + file %.0f MB = %.0f MB resident\n", what, m.rss_anon_kb / 1024.0, m.rss_file_kb / 1024.0,
                   (m.rss_anon_kb + m.rss_file_kb) / 1024.0);
     };
@@ -198,11 +198,11 @@ int main(int argc, char** argv) {
     int64_t before = 0, after = 0;
     for (int r = 0; r < reps; ++r) {
       if (!fill()) { std::fprintf(stderr, "eval failed: %s\n", err.c_str()); return 1; }
-      before = mie::read_memory_status().rss_anon_kb;
+      before = tikau::read_memory_status().rss_anon_kb;
       const double t0 = now_s();
       if (!s.drop(0, depth / 2, &err)) { std::fprintf(stderr, "drop failed: %s\n", err.c_str()); return 1; }
       ms.push_back(1e3 * (now_s() - t0));
-      after = mie::read_memory_status().rss_anon_kb;
+      after = tikau::read_memory_status().rss_anon_kb;
     }
     const Stat a = stat(ms);
     std::printf("slide %d -> %d positions: %.1f ms (sd %.1f), anonymous memory %.1f -> %.1f MB\n", depth, depth - depth / 2,
@@ -221,8 +221,8 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "memory: %s; engine buffers %.1f MB\n", s.memory_status().describe().c_str(), s.own_bytes() / 1048576.0);
   if (csv) {
     std::printf("engine,isa,threads,test,tok_s,sd\n");
-    if (!pp.empty()) { Stat a = stat(pp); std::printf("mie,%s,%d,pp%d%s,%.3f,%.3f\n", s.isa_name(), nth, n_prompt, at.c_str(), a.mean, a.sd); }
-    if (!tg.empty()) { Stat a = stat(tg); std::printf("mie,%s,%d,tg%d%s,%.3f,%.3f\n", s.isa_name(), nth, n_gen, at.c_str(), a.mean, a.sd); }
+    if (!pp.empty()) { Stat a = stat(pp); std::printf("tikau,%s,%d,pp%d%s,%.3f,%.3f\n", s.isa_name(), nth, n_prompt, at.c_str(), a.mean, a.sd); }
+    if (!tg.empty()) { Stat a = stat(tg); std::printf("tikau,%s,%d,tg%d%s,%.3f,%.3f\n", s.isa_name(), nth, n_gen, at.c_str(), a.mean, a.sd); }
   } else {
     std::printf("| model | isa | threads | test | t/s |\n|---|---|---|---|---|\n");
     if (!pp.empty()) { Stat a = stat(pp); std::printf("| %s | %s | %d | pp%d%s | %.2f ± %.2f |\n", argv[1], s.isa_name(), nth, n_prompt, at.c_str(), a.mean, a.sd); }

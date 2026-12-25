@@ -1,16 +1,16 @@
-#include "mie/cpu_governor.h"
+#include "tikau/cpu_governor.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <thread>
 
-#include "mie/threadpool.h"
+#include "tikau/threadpool.h"
 
 #if defined(__linux__) || defined(__ANDROID__)
 #include <sched.h>
 #endif
 
-namespace mie {
+namespace tikau {
 namespace {
 
 long read_long(const std::string& path) {
@@ -219,4 +219,4 @@ std::string CpuGovernor::describe() const {
   return s;
 }
 
-}  // namespace mie
+}  // namespace tikau

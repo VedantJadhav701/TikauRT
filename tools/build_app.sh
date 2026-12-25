@@ -22,5 +22,5 @@ apk="$REPO_ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 echo "Built: $apk ($(du -h "$apk" | cut -f1))"
 if [ "${1:-}" = install ]; then
   MSYS_NO_PATHCONV=1 "$ADB" install -r "$(win "$apk")"
-  echo "Models go in: /sdcard/Android/data/dev.mie.testapp/files/"
+  echo "Models go in: /sdcard/Android/data/dev.tikaurt.testapp/files/"
 fi

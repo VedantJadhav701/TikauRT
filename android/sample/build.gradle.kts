@@ -7,12 +7,12 @@ plugins {
 }
 
 android {
-    namespace = "dev.mie.sample"
+    namespace = "dev.tikaurt.sample"
     compileSdk = 36
     ndkVersion = "27.2.12479018"  // only to strip the native library
 
     defaultConfig {
-        applicationId = "dev.mie.sample"
+        applicationId = "dev.tikaurt.sample"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
@@ -35,6 +35,6 @@ android {
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
 dependencies {
-    implementation(project(":mie"))
+    implementation(project(":tikau"))
     implementation("androidx.work:work-runtime:2.12.0")  // only for DownloadWorker
 }

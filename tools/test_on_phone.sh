@@ -11,11 +11,11 @@ if ! "$ADB" get-state >/dev/null 2>&1; then
   exit 1
 fi
 
-local_bin="$REPO_ROOT/build/android-arm64/mie_tests"
+local_bin="$REPO_ROOT/build/android-arm64/tikau_tests"
 command -v cygpath >/dev/null && local_bin="$(cygpath -m "$local_bin")"  # adb.exe needs a Windows path
 
 export MSYS_NO_PATHCONV=1  # keep phone paths like /data/local/tmp untouched
 "$ADB" shell mkdir -p "$PHONE_DIR"
 "$ADB" push "$local_bin" "$PHONE_DIR/" >/dev/null
-"$ADB" shell chmod 755 "$PHONE_DIR/mie_tests"
-"$ADB" shell "$PHONE_DIR/mie_tests" "$PHONE_DIR"
+"$ADB" shell chmod 755 "$PHONE_DIR/tikau_tests"
+"$ADB" shell "$PHONE_DIR/tikau_tests" "$PHONE_DIR"

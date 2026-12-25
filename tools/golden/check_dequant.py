@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check mie's dequantization against gguf-py (llama.cpp's reference Python decoder).
+"""Check tikau's dequantization against gguf-py (llama.cpp's reference Python decoder).
 
 For one tensor of each quantization type found in the GGUF file, dequantize it with
-`mie_run dequant` and with gguf.quants.dequantize, and require an exact match (max abs diff 0).
-  python3 tools/golden/check_dequant.py <model.gguf> <mie_run>
+`tikau_run dequant` and with gguf.quants.dequantize, and require an exact match (max abs diff 0).
+  python3 tools/golden/check_dequant.py <model.gguf> <tikau_run>
 """
 import os
 import subprocess
@@ -16,7 +16,7 @@ from gguf.quants import dequantize
 
 
 def main():
-    path, mie = sys.argv[1], sys.argv[2]
+    path, tikau = sys.argv[1], sys.argv[2]
     reader = GGUFReader(path)
     seen = {}
     for t in reader.tensors:
@@ -26,9 +26,9 @@ def main():
         want = dequantize(t.data, t.tensor_type).astype(np.float32).reshape(-1)
         with tempfile.TemporaryDirectory() as td:
             out = os.path.join(td, "t.f32")
-            r = subprocess.run([mie, "dequant", path, t.name, out], capture_output=True, text=True)
+            r = subprocess.run([tikau, "dequant", path, t.name, out], capture_output=True, text=True)
             if r.returncode != 0:
-                print(f"  {name:6s} {t.name}: mie failed: {r.stderr.strip()}")
+                print(f"  {name:6s} {t.name}: tikau failed: {r.stderr.strip()}")
                 ok = False
                 continue
             got = np.fromfile(out, dtype=np.float32)

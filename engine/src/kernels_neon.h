@@ -1,8 +1,8 @@
 #pragma once
 // Internal: NEON dotprod implementations (kernels_neon.cpp, built with +dotprod on arm64 only).
-#include "mie/kernels_fast.h"
+#include "tikau/kernels_fast.h"
 
-namespace mie {
+namespace tikau {
 namespace fast {
 namespace neon {
 
@@ -16,4 +16,4 @@ bool matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64
 
 }  // namespace neon
 }  // namespace fast
-}  // namespace mie
+}  // namespace tikau

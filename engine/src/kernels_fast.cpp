@@ -1,6 +1,6 @@
 // Portable implementation of the fast quantized matmul, and dispatch to the NEON one. The scalar code here is
 // the definition: kernels_neon.cpp must produce bit-identical results (see kernels_fast.h).
-#include "mie/kernels_fast.h"
+#include "tikau/kernels_fast.h"
 
 #include <algorithm>
 #include <atomic>
@@ -8,16 +8,16 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "mie/kernels_ref.h"
+#include "tikau/kernels_ref.h"
 
-#if defined(MIE_HAVE_NEON_DOTPROD)
+#if defined(TIKAU_HAVE_NEON_DOTPROD)
 #include "kernels_neon.h"
 #if defined(__linux__) || defined(__ANDROID__)
 #include <sys/auxv.h>
 #endif
 #endif
 
-namespace mie {
+namespace tikau {
 namespace fast {
 
 namespace {
@@ -222,7 +222,7 @@ void matmul_rows_scalar(const Tensor& W, const QuantAct& X, float* Y, int64_t o0
   }
 }
 
-// Packed types (see mie/pack.h): each output row is accumulated block by block,
+// Packed types (see tikau/pack.h): each output row is accumulated block by block,
 //   acc = acc + float(dot(q, xq)) * (d * dx)        [and off = off + m * sx;  y = acc + off]
 // The NEON kernel computes the same thing with one lane per row.
 //
@@ -443,10 +443,10 @@ void matmul_rows_packed_scalar(const Tensor& W, const QuantAct& X, float* Y, int
 }  // namespace
 
 Isa detect_isa() {
-  if (const char* e = std::getenv("MIE_ISA")) {
+  if (const char* e = std::getenv("TIKAU_ISA")) {
     if (std::strcmp(e, "scalar") == 0) return Isa::Scalar;
   }
-#if defined(MIE_HAVE_NEON_DOTPROD)
+#if defined(TIKAU_HAVE_NEON_DOTPROD)
 #if defined(__linux__) || defined(__ANDROID__)
   constexpr unsigned long kHwcapAsimdDp = 1ul << 20;  // HWCAP_ASIMDDP
   if (getauxval(AT_HWCAP) & kHwcapAsimdDp) return Isa::NeonDotprod;
@@ -495,7 +495,7 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Is
   out->q8.clear();
   out->qk8.clear();
   parallel_ranges(pool, n_tok, kTokenStep, [&](int64_t t0, int64_t t1) {
-#if defined(MIE_HAVE_NEON_DOTPROD)
+#if defined(TIKAU_HAVE_NEON_DOTPROD)
     if (isa == Isa::NeonDotprod) {
       neon::quantize_act(X, t0, t1, n_in, out);
       return;
@@ -507,7 +507,7 @@ void quantize_act(const float* X, int64_t n_tok, int64_t n_in, QuantAct* out, Is
 }
 
 void interleave_act(DType w, QuantAct* a, Isa isa, ThreadPool* pool) {
-#if defined(MIE_HAVE_NEON_DOTPROD)
+#if defined(TIKAU_HAVE_NEON_DOTPROD)
   if (isa != Isa::NeonDotprod || a->n_tok < 8 || !uses_interleaved(w)) return;
   const int64_t tiles = a->n_tok / 8, n_in = a->n_in, nb = n_in / QK;
   if (uses_k_act(w)) {
@@ -550,7 +550,7 @@ void quantize_act_k(const float* X, QuantAct* out, Isa isa, ThreadPool* pool) {
   out->kb.resize(static_cast<size_t>(n_tok * (n_in / QK_K) * 16));
   const int64_t n_sb = n_in / QK_K;
   parallel_ranges(pool, n_tok, kTokenStep, [&](int64_t t0, int64_t t1) {
-#if defined(MIE_HAVE_NEON_DOTPROD)
+#if defined(TIKAU_HAVE_NEON_DOTPROD)
     if (isa == Isa::NeonDotprod) neon::quantize_act_k(X, t0, t1, n_in, out);
     else
 #endif
@@ -569,7 +569,7 @@ void quantize_act_k(const float* X, QuantAct* out, Isa isa, ThreadPool* pool) {
 }
 
 void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64_t o1, Isa isa) {
-#if defined(MIE_HAVE_NEON_DOTPROD)
+#if defined(TIKAU_HAVE_NEON_DOTPROD)
   if (isa == Isa::NeonDotprod && neon::matmul_rows(W, X, Y, o0, o1)) return;
 #endif
   (void)isa;
@@ -579,7 +579,7 @@ void matmul_rows(const Tensor& W, const QuantAct& X, float* Y, int64_t o0, int64
 
 bool dynamic_split(int64_t n_tok) {
   static const int mode = [] {  // 0 auto, 1 static, 2 dynamic
-    const char* e = std::getenv("MIE_SPLIT");
+    const char* e = std::getenv("TIKAU_SPLIT");
     if (e && std::strcmp(e, "static") == 0) return 1;
     if (e && std::strcmp(e, "dynamic") == 0) return 2;
     return 0;
@@ -631,4 +631,4 @@ bool matmul(const Tensor& W, const QuantAct& X, float* Y, ThreadPool& pool, Isa 
 }
 
 }  // namespace fast
-}  // namespace mie
+}  // namespace tikau

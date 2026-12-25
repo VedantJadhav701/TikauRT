@@ -1,4 +1,4 @@
-# TikauRT test app (`dev.mie.testapp`)
+# TikauRT test app (`dev.tikaurt.testapp`)
 
 A chat app around the engine, and the place for the tests the command-line tools cannot do:
 
@@ -11,18 +11,18 @@ A chat app around the engine, and the place for the tests the command-line tools
   ended from Android's own record (`ApplicationExitInfo`: `LOW_MEMORY`, `CRASH_NATIVE`, `ANR`, ...) together with
   what it was doing at the time.
 
-The engine comes from the library in `mie/` ([how to use it in an app](../docs/LIBRARY.md)); this app uses its low-level class
+The engine comes from the library in `tikau/` ([how to use it in an app](../docs/LIBRARY.md)); this app uses its low-level class
 `NativeEngine`, because the tests need more than an app does. `sample/` is the smallest app on the library's normal interface.
 
 Plain Java and platform widgets, no AndroidX. The native
 library is the engine built from the repository sources with the same flags as the command-line build, and it
-produces exactly the same text as `mie_run` (checked on Qwen2.5-0.5B, Llama-3.2-1B and Gemma-3-1B).
+produces exactly the same text as `tikau_run` (checked on Qwen2.5-0.5B, Llama-3.2-1B and Gemma-3-1B).
 
 ## Build and install
 
 ```bash
 tools/build_app.sh install        # needs the Android SDK/NDK from tools/env.sh and a JDK 17-21
-adb push model.mie.gguf /sdcard/Android/data/dev.mie.testapp/files/
+adb push model.tikau.gguf /sdcard/Android/data/dev.tikaurt.testapp/files/
 ```
 
 ## Use
@@ -37,16 +37,16 @@ Or from adb. Extras that are not given take their defaults, not what was chosen 
 
 ```bash
 # sustained test: 60 s countdown (unplug during it), then 20 min of {128 prompt + 128 generated tokens} rounds
-adb shell am start -n dev.mie.testapp/.MainActivity --es model Llama-3.2-1B-Instruct-Q4_K_M.mie.gguf \
+adb shell am start -n dev.tikaurt.testapp/.MainActivity --es model Llama-3.2-1B-Instruct-Q4_K_M.tikau.gguf \
     --ei threads 2 --es action sustained --ei minutes 20 --ei delay 60 --ei pp 128 --ei tg 128
 # one generation
-adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate \
+adb shell am start -n dev.tikaurt.testapp/.MainActivity --es model X.tikau.gguf --es action generate \
     --es prompt "'What is the capital of France?'" --ei n 64
 # the same as part of the chat on screen (without it a question from adb is answered on its own); --ef temp 0.6 --el seed 1
 # for random wording (without it always the most likely words)
-adb shell am start -n dev.mie.testapp/.MainActivity --es model X.mie.gguf --es action generate \
+adb shell am start -n dev.tikaurt.testapp/.MainActivity --es model X.tikau.gguf --es action generate \
     --es prompt "'And of Spain?'" --ez keep true --ez chat true
-adb pull /sdcard/Android/data/dev.mie.testapp/files/   # results
+adb pull /sdcard/Android/data/dev.tikaurt.testapp/files/   # results
 ```
 
 Files in that directory:
@@ -76,8 +76,8 @@ generating, the engine watches the phone's memory (`memory tight` / `memory crit
 
 ## First results (Moto G54, 2026-12-15)
 
-- Output identical to `mie_run` on the phone for Qwen2.5-0.5B, Llama-3.2-1B, Gemma-3-1B.
-- Llama-3.2-1B, 2-minute run, charging: prompt 46.2 / write 12.7 tok/s in the app vs `mie_bench` 46.8 / 12.7.
+- Output identical to `tikau_run` on the phone for Qwen2.5-0.5B, Llama-3.2-1B, Gemma-3-1B.
+- Llama-3.2-1B, 2-minute run, charging: prompt 46.2 / write 12.7 tok/s in the app vs `tikau_bench` 46.8 / 12.7.
   Models read from the app's external files directory run at full speed once paged in (the first prompt after
   loading pays the page-in).
 - The app can read the big cores' clock: during that run cpu7 sat at 1.65 GHz (max 2.2 GHz) with Android's thermal

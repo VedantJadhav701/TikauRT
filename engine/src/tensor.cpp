@@ -1,6 +1,6 @@
-#include "mie/tensor.h"
+#include "tikau/tensor.h"
 
-namespace mie {
+namespace tikau {
 
 const TypeTraits& type_traits(DType t) {
   static const TypeTraits kF32{1, 4, "F32"};
@@ -81,4 +81,4 @@ size_t row_size(DType t, int64_t n) {
   return static_cast<size_t>(n / tr.block_size) * tr.type_size;
 }
 
-}  // namespace mie
+}  // namespace tikau

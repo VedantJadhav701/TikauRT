@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Golden check: compare the mie reference engine against Hugging Face transformers (PyTorch, FP32).
+"""Golden check: compare the tikau reference engine against Hugging Face transformers (PyTorch, FP32).
 
 Checks, for one model:
   1. Tokenizer: token ids for a set of tricky strings must match HF exactly.
@@ -17,7 +17,7 @@ forward pass is still compared, and a small W makes the short golden prompts cro
 
 Usage (from the repo root, in an env with torch + transformers):
   python3 tools/golden/golden_check.py --hf-dir <HF model dir> --gguf <F32 gguf> \
-      --mie build/desktop/mie_run [--tol 1e-4] [--n-new 32] [--weights-from-gguf] [--ref-fp64] \
+      --tikau build/desktop/tikau_run [--tol 1e-4] [--n-new 32] [--weights-from-gguf] [--ref-fp64] \
       [--layers N [--swa W]]
 Exit code 0 only if every check passes.
 """
@@ -221,7 +221,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hf-dir", required=True)
     ap.add_argument("--gguf", required=True)
-    ap.add_argument("--mie", required=True)
+    ap.add_argument("--tikau", required=True)
     ap.add_argument("--tol", type=float, default=1e-4)
     ap.add_argument("--n-new", type=int, default=32)
     ap.add_argument("--tokenizer-only", action="store_true", help="only run the tokenizer check")
@@ -229,7 +229,7 @@ def main():
                     help="build the HF model from config.json and load the GGUF's dequantized weights")
     ap.add_argument("--ref-fp64", action="store_true",
                     help="run the HF reference in float64. Use for models with large logits (e.g. Qwen2), where "
-                         "HF's own FP32 rounding error exceeds --tol; mie accumulates in double and should be "
+                         "HF's own FP32 rounding error exceeds --tol; tikau accumulates in double and should be "
                          "measured against the exact result, not against another FP32 approximation")
     ap.add_argument("--layers", type=int, default=0,
                     help="with --weights-from-gguf: run both engines on a copy of the GGUF cut to its first N blocks "
@@ -250,13 +250,13 @@ def main():
     tok_fail = 0
     for s in TOKENIZER_CASES:
         want = tok.encode(s, add_special_tokens=False)
-        # mie_run tokenize unescapes \n and \t; escape backslashes first so the text round-trips.
-        got = [int(x) for x in run([args.mie, "tokenize", args.gguf, escape(s)]).split()]
+        # tikau_run tokenize unescapes \n and \t; escape backslashes first so the text round-trips.
+        got = [int(x) for x in run([args.tikau, "tokenize", args.gguf, escape(s)]).split()]
         if got and tok.bos_token_id is not None and got[0] == tok.bos_token_id and (not want or want[0] != got[0]):
-            got = got[1:]  # mie adds BOS when the GGUF says so; HF encode(add_special_tokens=False) does not
+            got = got[1:]  # tikau adds BOS when the GGUF says so; HF encode(add_special_tokens=False) does not
         if got != want:
             tok_fail += 1
-            print(f"  MISMATCH {s!r}\n    hf : {want}\n    mie: {got}")
+            print(f"  MISMATCH {s!r}\n    hf : {want}\n    tikau: {got}")
     print(f"  {len(TOKENIZER_CASES) - tok_fail}/{len(TOKENIZER_CASES)} strings match")
     ok &= tok_fail == 0
     if args.tokenizer_only:
@@ -286,10 +286,10 @@ def main():
         ref = model(torch.tensor([ids])).logits[0].float().numpy()
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, "logits.f32")
-        run([args.mie, "--ref", "logits", args.gguf, out] + [str(i) for i in ids])
+        run([args.tikau, "--ref", "logits", args.gguf, out] + [str(i) for i in ids])
         got = np.fromfile(out, dtype=np.float32).reshape(len(ids), -1)
     if got.shape != ref.shape:
-        print(f"  shape mismatch: hf {ref.shape} mie {got.shape}")
+        print(f"  shape mismatch: hf {ref.shape} tikau {got.shape}")
         ok = False
     else:
         err = np.abs(got - ref)
@@ -310,13 +310,13 @@ def main():
             gen = model.generate(torch.tensor([ids]), max_new_tokens=args.n_new, do_sample=False,
                                  eos_token_id=eog, pad_token_id=eog[0])
         want = gen[0, len(ids):].tolist()
-        lines = run([args.mie, "--ref", "generate", args.gguf, escape(p), str(args.n_new)]).splitlines()
+        lines = run([args.tikau, "--ref", "generate", args.gguf, escape(p), str(args.n_new)]).splitlines()
         got = [int(x) for x in next(l for l in lines if l.startswith("out_ids:")).split()[1:]]
         match = got == want
         ok &= match
         print(f"  {'OK  ' if match else 'FAIL'} {p[:50]!r}: {len(got)} tokens")
         if not match:
-            print(f"    hf : {want}\n    mie: {got}")
+            print(f"    hf : {want}\n    tikau: {got}")
         else:
             print(f"    text: {tok.decode(want)!r}")
 

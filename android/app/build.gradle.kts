@@ -1,16 +1,16 @@
-// mie test app: plain Java and platform widgets only (no AndroidX). The engine comes from the library in ../mie,
+// tikau test app: plain Java and platform widgets only (no AndroidX). The engine comes from the library in ../tikau,
 // used through its low-level class because the tests need more than an app does.
 plugins {
     id("com.android.application")
 }
 
 android {
-    namespace = "dev.mie.testapp"
+    namespace = "dev.tikaurt.testapp"
     compileSdk = 36
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "dev.mie.testapp"
+        applicationId = "dev.tikaurt.testapp"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
@@ -41,5 +41,5 @@ android {
 }
 
 dependencies {
-    implementation(project(":mie"))
+    implementation(project(":tikau"))
 }

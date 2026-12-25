@@ -1,8 +1,8 @@
-#include "mie/lookup.h"
+#include "tikau/lookup.h"
 
 #include <algorithm>
 
-namespace mie {
+namespace tikau {
 
 int64_t lookup_draft(const std::vector<int32_t>& text, int min_n, int max_n, int64_t max_draft, int32_t* out) {
   const int64_t len = static_cast<int64_t>(text.size());
@@ -93,4 +93,4 @@ bool LookupGenerator::step(std::vector<int32_t>* out, std::string* err) {
   return true;
 }
 
-}  // namespace mie
+}  // namespace tikau

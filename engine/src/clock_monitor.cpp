@@ -1,10 +1,10 @@
-#include "mie/clock_monitor.h"
+#include "tikau/clock_monitor.h"
 
 #include <chrono>
 #include <cstdio>
 #include <map>
 
-namespace mie {
+namespace tikau {
 namespace {
 
 double now_s() {
@@ -100,4 +100,4 @@ bool ClockMonitor::poll(double min_window_s) {
   return true;
 }
 
-}  // namespace mie
+}  // namespace tikau

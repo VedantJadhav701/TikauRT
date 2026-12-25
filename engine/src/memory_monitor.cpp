@@ -1,10 +1,10 @@
-#include "mie/memory_monitor.h"
+#include "tikau/memory_monitor.h"
 
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 
-namespace mie {
+namespace tikau {
 namespace {
 
 double now_s() {
@@ -92,4 +92,4 @@ bool MemoryMonitor::poll(double min_window_s) {
   return true;
 }
 
-}  // namespace mie
+}  // namespace tikau

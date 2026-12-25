@@ -14,7 +14,7 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build -j
       - name: Unit tests
-        run: cd build && ./mie_tests .
+        run: cd build && ./tikau_tests .
 
   android:
     runs-on: ubuntu-24.04
@@ -29,7 +29,7 @@ jobs:
           cmake --build build-android
       - name: Check 16 KB page alignment of the binaries
         run: |
-          for f in build-android/mie_run build-android/mie_tests; do
+          for f in build-android/tikau_run build-android/tikau_tests; do
             "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -lW "$f" \
               | awk '/LOAD/ { if ($NF != "0x4000") { print FILENAME ": LOAD align " $NF; bad = 1 } } END { exit bad }' FILENAME="$f"
           done
@@ -45,5 +45,5 @@ jobs:
       - name: Build the Android library, the sample and the test app
         run: |
           cd android
-          bash ./gradlew --no-daemon -q :mie:testReleaseUnitTest :mie:assembleRelease :sample:assembleRelease :app:assembleDebug
-          ls -l mie/build/outputs/aar/mie-release.aar
+          bash ./gradlew --no-daemon -q :tikau:testReleaseUnitTest :tikau:assembleRelease :sample:assembleRelease :app:assembleDebug
+          ls -l tikau/build/outputs/aar/tikau-release.aar

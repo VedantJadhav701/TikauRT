@@ -1,5 +1,5 @@
-// mie_memhog: put a phone under real memory pressure, for the low-memory-killer test. ANDROID WILL CLOSE BACKGROUND APPS.
-//   mie_memhog <watched pid> [max MB = 9000] [floor MB = 400] [hold s = 10] [step MB = 128]
+// tikau_memhog: put a phone under real memory pressure, for the low-memory-killer test. ANDROID WILL CLOSE BACKGROUND APPS.
+//   tikau_memhog <watched pid> [max MB = 9000] [floor MB = 400] [hold s = 10] [step MB = 128]
 // Fills memory with random data (zram cannot shrink it) in steps, one line per step, until the watched process dies,
 // max is reached, or MemAvailable falls under the floor; then holds that long and exits, which frees everything.
 // A hard timer ends it after 150 s in any case. If the kernel itself runs out, it is chosen before visible apps.

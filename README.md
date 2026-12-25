@@ -5,8 +5,7 @@ TikauRT (from Hindi *tikau*, "durable") is a C++17 engine for running small lang
 Made from scratch by **[Vedant Jadhav](https://vedantjadhav-ai.vercel.app)**. The engine uses no outside libraries; the small pieces that follow the work of others
 are named in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The name is new (2026-12-23). In the code, the tools (`mie_run`, ...), the test app and the model files (`.mie.gguf`) it is still `mie`; those change
-before the first public release.
+Until 2026-12-25 the code was called `mie`. Older results use that name (`mie_run`, `.mie.gguf`); model files from then still work.
 
 - Overview with what we can claim, charts and architecture: [docs/TikauRT.md](docs/TikauRT.md), or docs/TikauRT.html in a browser
 - Strategy, research and roadmap: [RESEARCH_AND_EXECUTION_PLAN.md](RESEARCH_AND_EXECUTION_PLAN.md)
@@ -26,7 +25,7 @@ before the first public release.
   2026-12-25 prompts are read faster: 102% / 240-247%, and 104-113% on Qwen 1.5B
   ([results](bench/results/2026-12-25_prompt_speed.md)).
   Android test app ([android/](android/README.md)): runs the sustained test unplugged and records how Android ended
-  each run (low-memory kill, crash, ...); output identical to `mie_run`. Q6_K prompt kernel +31-40% (now at Q4_K's rate).
+  each run (low-memory kill, crash, ...); output identical to `tikau_run`. Q6_K prompt kernel +31-40% (now at Q4_K's rate).
   On battery with the app on screen, 20 min: writing steady at 12.8 tok/s, prompt speed -7% after the phone cut the clock
   ([results](bench/results/2026-12-23_app_battery_llama1b.md)).
   Low-memory kill experiment done: Android kills the app in the background, the interrupted answer goes on after reopening
@@ -67,41 +66,41 @@ before the first public release.
 | KV cache in FP16 (`--kv-f16`, `SessionOptions::kv_f16`): half the cache memory | done. WikiText-2 perplexity within noise of FP32 (Llama-3.2-1B at 2048: -0.18%); same speed with an empty cache, +6-10% at 1536 positions; phone output = desktop output. See [results](bench/results/2026-12-16_kv_fp16.md) |
 | Bounded KV cache (`--window N --keep K`, `Session::set_window`): when full, keep the system prompt and the newest half; the limit can shrink at run time | done. A 1024 -> 512 slide takes 18 ms on the G54 and returns 16 MB at once; costs 1-2% perplexity against reading again, and no more after 20 slides. See [results](bench/results/2026-12-23_kv_window.md), [long chats](bench/results/2026-12-25_long_chats.md) |
 | Sliding-window layers (Gemma 3) free the cache they can no longer see (`SessionOptions::old_local`) | done. 104 -> 77 MB anonymous memory at 1800 positions on the G54, same text; going back more than 32 positions means reading the text again. See [results](bench/results/2026-12-23_gemma_old_pages.md) |
-| Memory rule (`--mem-rule`, `mie/memory_governor.h`; `GGUFFile::release_pages`): nearly no memory in the background, steps while in use | built. In the background 859 -> 15 MB resident (Llama-3.2-1B, command-line tool; the app 1050 -> 208 MB), first token back ~30 ms slower. In a real low-memory test Android killed the parked app too, only slightly later; the levels for an app in use never acted under real pressure on this 12 GB phone: Android kills something first ([results](bench/results/2026-12-24_front_kill.md)). See [results](bench/results/2026-12-23_memory_rule.md) |
-| Surviving a kill (`--state FILE`, `mie/session_file.h`, `mie/resumable.h`): the session is saved as it grows, crash-safe, and an interrupted answer goes on from the last save | done for SIGKILL from the shell: identical text on the G54; a 1168-token chat is back in ~45 ms instead of 29.5 s. Also after a real low-memory kill of the app (one run). See [results](bench/results/2026-12-23_session_file.md) |
-| Chat memory (`mie_run chat`, `mie/chat.h`): the model sees the chat so far and reads only the new question; the oldest turns are cut out when the context is full | done. Same answers as reading the whole chat again (Qwen2.5-0.5B, Gemma-3-1B, Llama-3.2-1B); on the G54 a fourth question is read in 0.4-0.6 s instead of 2.7-3.3 s. In the app, 6 kills in the middle of a chat change no answer (Llama, Gemma; `tools/chat_test.sh`). See [results](bench/results/2026-12-24_chat_memory.md) |
-| Sampling (`--temp`, `mie/sampler.h`): temperature, top-k, top-p, repeat penalty | done. The random number depends only on the seed and the position, so an answer interrupted by a kill goes on with the same words and prompt lookup changes nothing; both are unit-tested. Greedy by default; the app uses 0.6 / top-p 0.9 for questions typed on screen |
-| Android library (`android/mie`, Kotlin `Flow`, 0.5 MB): chats that are still there after a kill, stopping, several chats, memory given back in the background | built; tested on the G54 through a sample app (`tools/library_test.sh`). See [how to use it](docs/LIBRARY.md) |
-| Answers in a JSON form (`--json schema.json`, `mie/json_schema.h`; `jsonSchema` in the library): only tokens that still fit the schema can be written | done. Every complete answer parses; survives kills and works with prompt lookup and sampling (unit-tested). On the G54 11.8 against 12.2 tok/s without (Llama-3.2-1B, not the same texts). See [results](bench/results/2026-12-24_json_download_documents.md) |
+| Memory rule (`--mem-rule`, `tikau/memory_governor.h`; `GGUFFile::release_pages`): nearly no memory in the background, steps while in use | built. In the background 859 -> 15 MB resident (Llama-3.2-1B, command-line tool; the app 1050 -> 208 MB), first token back ~30 ms slower. In a real low-memory test Android killed the parked app too, only slightly later; the levels for an app in use never acted under real pressure on this 12 GB phone: Android kills something first ([results](bench/results/2026-12-24_front_kill.md)). See [results](bench/results/2026-12-23_memory_rule.md) |
+| Surviving a kill (`--state FILE`, `tikau/session_file.h`, `tikau/resumable.h`): the session is saved as it grows, crash-safe, and an interrupted answer goes on from the last save | done for SIGKILL from the shell: identical text on the G54; a 1168-token chat is back in ~45 ms instead of 29.5 s. Also after a real low-memory kill of the app (one run). See [results](bench/results/2026-12-23_session_file.md) |
+| Chat memory (`tikau_run chat`, `tikau/chat.h`): the model sees the chat so far and reads only the new question; the oldest turns are cut out when the context is full | done. Same answers as reading the whole chat again (Qwen2.5-0.5B, Gemma-3-1B, Llama-3.2-1B); on the G54 a fourth question is read in 0.4-0.6 s instead of 2.7-3.3 s. In the app, 6 kills in the middle of a chat change no answer (Llama, Gemma; `tools/chat_test.sh`). See [results](bench/results/2026-12-24_chat_memory.md) |
+| Sampling (`--temp`, `tikau/sampler.h`): temperature, top-k, top-p, repeat penalty | done. The random number depends only on the seed and the position, so an answer interrupted by a kill goes on with the same words and prompt lookup changes nothing; both are unit-tested. Greedy by default; the app uses 0.6 / top-p 0.9 for questions typed on screen |
+| Android library (`android/tikau`, Kotlin `Flow`, 0.5 MB): chats that are still there after a kill, stopping, several chats, memory given back in the background | built; tested on the G54 through a sample app (`tools/library_test.sh`). See [how to use it](docs/LIBRARY.md) |
+| Answers in a JSON form (`--json schema.json`, `tikau/json_schema.h`; `jsonSchema` in the library): only tokens that still fit the schema can be written | done. Every complete answer parses; survives kills and works with prompt lookup and sampling (unit-tested). On the G54 11.8 against 12.2 tok/s without (Llama-3.2-1B, not the same texts). See [results](bench/results/2026-12-24_json_download_documents.md) |
 | Model download (`ModelDownload` in the library): resumes, checks SHA-256, converts to the packed layout on the phone | done; tested on the G54 against a misbehaving server on the PC, with force-stops in every step, and with a 398 MB model over the internet with the app killed on the way (`tools/download_test.sh`, [results](bench/results/2026-12-25_download_internet.md)) |
 | Questions about a document (`Document` in the library): BM25 over passages, no second model; `Turn.unsure` when the text may have no answer | done; made-up answers without a hint 47 -> 19 of 72, for 3 of 85 right answers ([results](bench/results/2026-12-25_document_answers.md)) |
-| Prompt lookup (`--lookup`, `mie/lookup.h`): guess repeated phrases, check several tokens per pass | done. Same output; +30-62% writing speed on three copy-heavy tasks, no change on free text. See [results](bench/results/2026-12-23_lookup.md) |
-| Packed weight formats (Q4_0x4, Q4_1x4, Q5_0x4, Q5_1x4, Q8_0x4, Q4_Kx4, Q5_Kx4, Q6_Kx4) written once by `mie_pack`, memory-mapped at run time | done. G54, 2 A78 threads vs llama.cpp: Qwen2.5-1.5B Q4_0 decode 10.2 tok/s (llama.cpp 10.3), pp512 25.9 (29.1), private memory **95 MB vs 1031 MB**; Qwen2.5-0.5B Q4_K_M decode **24.6 (21.5)**, pp512 **76.7 (44.2)**; Qwen2.5-1.5B Q4_K_M pp512 30.9 (35.2), decode at parity. See [phase 2 results](bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md), [quality](bench/results/2026-12-15_quality_perplexity.md) |
+| Prompt lookup (`--lookup`, `tikau/lookup.h`): guess repeated phrases, check several tokens per pass | done. Same output; +30-62% writing speed on three copy-heavy tasks, no change on free text. See [results](bench/results/2026-12-23_lookup.md) |
+| Packed weight formats (Q4_0x4, Q4_1x4, Q5_0x4, Q5_1x4, Q8_0x4, Q4_Kx4, Q5_Kx4, Q6_Kx4) written once by `tikau_pack`, memory-mapped at run time | done. G54, 2 A78 threads vs llama.cpp: Qwen2.5-1.5B Q4_0 decode 10.2 tok/s (llama.cpp 10.3), pp512 25.9 (29.1), private memory **95 MB vs 1031 MB**; Qwen2.5-0.5B Q4_K_M decode **24.6 (21.5)**, pp512 **76.7 (44.2)**; Qwen2.5-1.5B Q4_K_M pp512 30.9 (35.2), decode at parity. See [phase 2 results](bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md), [quality](bench/results/2026-12-15_quality_perplexity.md) |
 
 ## Checks
 
 ```bash
 tools/build_desktop.sh                                       # unit tests on desktop
-build/desktop/mie_tests /tmp/t chat session_file             # only some of them (parts can run side by side)
-tools/chat_test.sh Llama-3.2-1B-Instruct-Q4_K_M.mie.gguf     # a chat in the app, killed six times: same answers
+build/desktop/tikau_tests /tmp/t chat session_file             # only some of them (parts can run side by side)
+tools/chat_test.sh Llama-3.2-1B-Instruct-Q4_K_M.tikau.gguf     # a chat in the app, killed six times: same answers
 tools/test_on_phone.sh                                       # unit tests on the phone
 tools/phone_golden.sh SmolLM2-135M-Instruct-Q8_0.gguf        # phone output must equal desktop output
 tools/build_app.sh install                                   # Android test app (see android/README.md)
 # in WSL with torch + transformers (see tools/golden/):
-python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model.gguf> --mie build/desktop/mie_run --weights-from-gguf --ref-fp64
+python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model.gguf> --tikau build/desktop/tikau_run --weights-from-gguf --ref-fp64
 # --ref-fp64: Qwen2 logits reach ~23, where HF's own FP32 error (1.6e-4) exceeds the 1e-4 tolerance; FP64 is the exact reference
 # strict form: HF loads its own safetensors, our engine loads an F32 GGUF converted from them
-python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model-F32.gguf> --mie build/desktop/mie_run
-python3 tools/golden/check_dequant.py <model.gguf> build/desktop/mie_run
+python3 tools/golden/golden_check.py --hf-dir <hf model dir> --gguf <model-F32.gguf> --tikau build/desktop/tikau_run
+python3 tools/golden/check_dequant.py <model.gguf> build/desktop/tikau_run
 ```
 
 ## Layout
 
 ```
-engine/include/mie/   public headers
+engine/include/tikau/   public headers
 engine/src/           implementation
 tests/                unit tests (no external framework; also run on the phone)
-tools/                build, phone and benchmark scripts; mie_inspect, mie_run, mie_bandwidth
+tools/                build, phone and benchmark scripts; tikau_inspect, tikau_run, tikau_bandwidth
 tools/golden/         reference checks against Hugging Face and gguf-py
 docs/                 phase reports; TikauRT.md/.html is the overview, made by tools/make_overview.py
 bench/results/        every benchmark run, raw data + write-up
@@ -123,12 +122,12 @@ tools/phone_info.sh         # record CPU cores, ISA features, RAM, GPU for the c
 Inspect a model, or run it:
 
 ```bash
-build/desktop/mie_inspect models/SmolLM2-135M-Instruct-Q8_0.gguf
-build/desktop/mie_run generate models/SmolLM2-135M-Instruct-Q8_0.gguf '<|im_start|>user\nHi!<|im_end|>\n<|im_start|>assistant\n' 32
-build/desktop/mie_pack models/X.gguf models/X.mie.gguf          # rewrite weights in the fast 4-row layout (lossless, verified)
-mie_bench X.mie.gguf -p 512 -n 128 -t 2 --cpus 6,7              # on the phone: llama-bench style table; MIE_PROFILE=1 for a stage profile
-mie_kbench X.mie.gguf blk.0.ffn_gate.weight -t 64 --cpu 7         # one kernel on one core, GMAC/s; `mie_kbench --peak` = sdot peak
-mie_run perplexity X.mie.gguf wiki.test.raw 512 20                # WikiText-2 perplexity, same method as llama-perplexity
+build/desktop/tikau_inspect models/SmolLM2-135M-Instruct-Q8_0.gguf
+build/desktop/tikau_run generate models/SmolLM2-135M-Instruct-Q8_0.gguf '<|im_start|>user\nHi!<|im_end|>\n<|im_start|>assistant\n' 32
+build/desktop/tikau_pack models/X.gguf models/X.tikau.gguf          # rewrite weights in the fast 4-row layout (lossless, verified)
+tikau_bench X.tikau.gguf -p 512 -n 128 -t 2 --cpus 6,7              # on the phone: llama-bench style table; TIKAU_PROFILE=1 for a stage profile
+tikau_kbench X.tikau.gguf blk.0.ffn_gate.weight -t 64 --cpu 7         # one kernel on one core, GMAC/s; `tikau_kbench --peak` = sdot peak
+tikau_run perplexity X.tikau.gguf wiki.test.raw 512 20                # WikiText-2 perplexity, same method as llama-perplexity
 tools/ppl_compare.sh <base per-token files> -- <test files>       # token-by-token comparison of two perplexity runs
 ```
 

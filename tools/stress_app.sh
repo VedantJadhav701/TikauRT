@@ -3,7 +3,7 @@
 #   tools/stress_app.sh start [runs = 50] [chat minutes = 30] [hard limit, h = 6.5]    waits for compare_sustained.sh if that is running
 #   tools/stress_app.sh status | pull | stop
 # Each run asks for a 450-token answer and disturbs it at a random moment:
-#   lmk    the app goes to the background and memory is filled (mie_memhog) until Android's low-memory killer takes the app
+#   lmk    the app goes to the background and memory is filled (tikau_memhog) until Android's low-memory killer takes the app
 #   front  memory is filled down to 400 MB while the app stays on screen (the engine's Tight and Critical levels)
 #   kill   SIGKILL at any moment, loading, prompt and saving included; every other one is killed a second time
 # If the app died it is opened again with the same request. The finished text must be that of an undisturbed run.
@@ -25,8 +25,8 @@ start)
 # <runs> <chat minutes> <hard limit, s>
 cd "$(dirname "$0")" || exit 1
 RUNS=$1; CHAT=$(($2 * 60)); END=$(($(date +%s) + $3))
-A=dev.mie.testapp; F=/sdcard/Android/data/$A/files; L=$F/app_log.txt; X=$F/exit_log.csv
-LLAMA=Llama-3.2-1B-Instruct-Q4_K_M.mie.gguf; GEMMA=google_gemma-3-1b-it-Q4_K_M.mie.gguf; QWEN=Qwen2.5-0.5B-Instruct-Q4_K_M.mie.gguf
+A=dev.tikaurt.testapp; F=/sdcard/Android/data/$A/files; L=$F/app_log.txt; X=$F/exit_log.csv
+LLAMA=Llama-3.2-1B-Instruct-Q4_K_M.tikau.gguf; GEMMA=google_gemma-3-1b-it-Q4_K_M.tikau.gguf; QWEN=Qwen2.5-0.5B-Instruct-Q4_K_M.tikau.gguf
 echo $$ > stress.pid; G=; OLD=
 say() { echo "$(date +%H:%M:%S) $*" >> stress.log; }
 cleanup() { [ -n "$G" ] && kill -9 $G 2>/dev/null; [ -n "$OLD" ] && settings put global stay_on_while_plugged_in "$OLD"; rm -f stress.pid hog.txt new.txt; }
@@ -85,8 +85,8 @@ while [ $R -lt $RUNS ] && ! late; do
   sleep $W; P=$(pidof $A)
   if fresh | grep -q "memory after generate"; then K=$K-late; fi
   case $K in
-  lmk) input keyevent 3; sleep 1; ./mie_memhog $P 12000 300 8 256 > hog.txt 2>&1 & G=$!; wait $G; G=;;
-  front) ./mie_memhog $P 12000 400 12 256 > hog.txt 2>&1 & G=$!; wait $G; G=;;
+  lmk) input keyevent 3; sleep 1; ./tikau_memhog $P 12000 300 8 256 > hog.txt 2>&1 & G=$!; wait $G; G=;;
+  front) ./tikau_memhog $P 12000 400 12 256 > hog.txt 2>&1 & G=$!; wait $G; G=;;
   kill) run-as $A kill -9 $P; sleep 1;;
   esac
   case $K in lmk|front) AV=$(grep available hog.txt | tail -1 | sed 's/.*available *\([0-9]*\).*/\1/');; esac
@@ -134,8 +134,8 @@ say "done, battery $(bat) C"
 cleanup
 PHONE
   "$ADB" push "$(win "$TMP")" "$D/stress_phone.sh" >/dev/null
-  "$ADB" push "$(win "$REPO_ROOT/build/android-arm64/mie_memhog")" "$D/" >/dev/null
-  "$ADB" shell "cd $D && chmod 755 mie_memhog && rm -f stress.log stress.csv chats.csv stress_bad_* chat_bad_*"
+  "$ADB" push "$(win "$REPO_ROOT/build/android-arm64/tikau_memhog")" "$D/" >/dev/null
+  "$ADB" shell "cd $D && chmod 755 tikau_memhog && rm -f stress.log stress.csv chats.csv stress_bad_* chat_bad_*"
   timeout 15 "$ADB" shell "cd $D && setsid nohup sh stress_phone.sh ${2:-50} ${3:-30} $(awk "BEGIN { print int(${4:-6.5} * 3600) }") </dev/null >/dev/null 2>&1 &" || true
   echo "started; check with: tools/stress_app.sh status"
   ;;

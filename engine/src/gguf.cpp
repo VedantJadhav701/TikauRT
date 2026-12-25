@@ -1,9 +1,9 @@
-#include "mie/gguf.h"
+#include "tikau/gguf.h"
 
 #include <cstring>
 #include <limits>
 
-namespace mie {
+namespace tikau {
 
 namespace {
 
@@ -218,4 +218,4 @@ std::string GGUFFile::get_string(const std::string& key, const std::string& def)
   return kv->str;
 }
 
-}  // namespace mie
+}  // namespace tikau

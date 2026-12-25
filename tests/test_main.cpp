@@ -11,28 +11,28 @@
 #include <string>
 #include <vector>
 
-#include "mie/arena.h"
-#include "mie/clock_monitor.h"
-#include "mie/cpu_governor.h"
-#include "mie/mapped_file.h"
-#include "mie/memory_governor.h"
-#include "mie/memory_monitor.h"
-#include "mie/model.h"
-#include "mie/zero_buffer.h"
-#include "mie/gguf.h"
-#include "mie/json_schema.h"
-#include "mie/kernels_fast.h"
-#include "mie/kernels_ref.h"
-#include "mie/lookup.h"
-#include "mie/pack.h"
-#include "mie/chat.h"
-#include "mie/resumable.h"
-#include "mie/session_file.h"
-#include "mie/threadpool.h"
-#include "mie/tensor.h"
-#include "mie/tokenizer.h"
+#include "tikau/arena.h"
+#include "tikau/clock_monitor.h"
+#include "tikau/cpu_governor.h"
+#include "tikau/mapped_file.h"
+#include "tikau/memory_governor.h"
+#include "tikau/memory_monitor.h"
+#include "tikau/model.h"
+#include "tikau/zero_buffer.h"
+#include "tikau/gguf.h"
+#include "tikau/json_schema.h"
+#include "tikau/kernels_fast.h"
+#include "tikau/kernels_ref.h"
+#include "tikau/lookup.h"
+#include "tikau/pack.h"
+#include "tikau/chat.h"
+#include "tikau/resumable.h"
+#include "tikau/session_file.h"
+#include "tikau/threadpool.h"
+#include "tikau/tensor.h"
+#include "tikau/tokenizer.h"
 
-using namespace mie;
+using namespace tikau;
 
 static int g_checks = 0;
 static int g_failures = 0;
@@ -431,7 +431,7 @@ static bool write_file(const std::string& path, const std::vector<uint8_t>& data
 }
 
 static void test_gguf(const std::string& dir) {
-  const std::string path = dir + "/mie_test.gguf";
+  const std::string path = dir + "/tikau_test.gguf";
   const std::vector<uint8_t> bytes = make_test_gguf();
   CHECK(write_file(path, bytes));
 
@@ -501,8 +501,8 @@ static void test_gguf(const std::string& dir) {
   std::remove(path.c_str());
 }
 
-static bool split_is(const std::string& text, mie::PreTokenizer pre, const std::vector<std::string>& want) {
-  const std::vector<std::string> got = mie::pretokenize(text, pre);
+static bool split_is(const std::string& text, tikau::PreTokenizer pre, const std::vector<std::string>& want) {
+  const std::vector<std::string> got = tikau::pretokenize(text, pre);
   if (got != want) {
     std::printf("  pretokenize(\"%s\"):", text.c_str());
     for (const auto& g : got) std::printf(" [%s]", g.c_str());
@@ -512,7 +512,7 @@ static bool split_is(const std::string& text, mie::PreTokenizer pre, const std::
 }
 
 static void test_pretokenize() {
-  using P = mie::PreTokenizer;
+  using P = tikau::PreTokenizer;
   CHECK(split_is("Hello world!", P::GPT2, {"Hello", " world", "!"}));
   CHECK(split_is("It's they'll", P::GPT2, {"It", "'s", " they", "'ll"}));
   CHECK(split_is("a  b", P::GPT2, {"a", " ", " b"}));
@@ -564,7 +564,7 @@ static std::vector<uint8_t> make_weights(DType t, int64_t n_in, int64_t n_out, R
 }
 
 static void test_fast_kernels() {
-  using namespace mie::fast;
+  using namespace tikau::fast;
   const DType types[] = {DType::Q8_0, DType::Q4_0, DType::Q4_1, DType::Q5_0, DType::Q5_1,
                          DType::Q4_K, DType::Q5_K, DType::Q6_K};
   const int64_t n_in = 512, n_out = 13;  // 13 rows: three groups of 4 and a tail row
@@ -642,7 +642,7 @@ static void test_fast_kernels() {
 }
 
 static void test_packed_kernels() {
-  using namespace mie::fast;
+  using namespace tikau::fast;
   const DType bases[] = {DType::Q4_0, DType::Q4_1, DType::Q8_0, DType::Q6_K, DType::Q4_K, DType::Q5_K, DType::Q5_0, DType::Q5_1};
   const int64_t n_in = 512, n_out = 12;  // two K-quant super-blocks per row
   const Isa best = detect_isa();
@@ -2110,7 +2110,7 @@ static void test_release_pages(const std::string& dir) {
 
 int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IOLBF, 0);  // keep every line if a test crashes
-  // mie_tests [directory for files] [test names ...]: all tests, or only these (parts can run side by side, each with its
+  // tikau_tests [directory for files] [test names ...]: all tests, or only these (parts can run side by side, each with its
   // own directory).
   const std::string dir = argc > 1 ? argv[1] : ".";
   struct {

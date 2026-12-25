@@ -9,7 +9,7 @@ export MSYS_NO_PATHCONV=1
 win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
 cat > "$TMP" <<'PHONE'
-M=$1; T=$2; A=dev.mie.testapp; F=/sdcard/Android/data/$A/files; L=$F/app_log.txt; D=/data/local/tmp/mie/ct; mkdir -p $D
+M=$1; T=$2; A=dev.tikaurt.testapp; F=/sdcard/Android/data/$A/files; L=$F/app_log.txt; D=/data/local/tmp/tikau/ct; mkdir -p $D
 own() { run-as $A sh -c "$1"; }
 front() { dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity; }
 clean() { am force-stop $A; own 'cd no_backup; rm -f session.kv; [ -f transcript.keep ] && mv transcript.keep transcript.json; rm -f ../shared_prefs/chat.xml'; rm -rf $D; }

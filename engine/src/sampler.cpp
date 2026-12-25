@@ -1,12 +1,12 @@
-#include "mie/sampler.h"
+#include "tikau/sampler.h"
 
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
-#include "mie/model.h"
+#include "tikau/model.h"
 
-namespace mie {
+namespace tikau {
 
 namespace {
 
@@ -114,4 +114,4 @@ int32_t sample(const float* logits, int64_t n, const Sampling& s, const int32_t*
   return c[0].id;  // rounding
 }
 
-}  // namespace mie
+}  // namespace tikau

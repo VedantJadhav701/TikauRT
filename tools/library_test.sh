@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# The Android library (android/mie) as an app developer uses it, tested through the sample app (android/sample, shrunk release
+# The Android library (android/tikau) as an app developer uses it, tested through the sample app (android/sample, shrunk release
 # build): a chat with and without the app being force-stopped in the middle, stopping an answer, and asking something else
 # instead of continuing; two chats in turns, and the memory given back in the background. With `more`: answers in a JSON form and about a document, with and without force-stops. Opens the sample on the phone; stops if another app comes to the front. Uses a model already in the
 # test app's directory and removes its copy and the sample at the end.
-#   TASKS=:sample:assembleRelease tools/build_app.sh && tools/library_test.sh Qwen2.5-0.5B-Instruct-Q4_K_M.mie.gguf [more]
+#   TASKS=:sample:assembleRelease tools/build_app.sh && tools/library_test.sh Qwen2.5-0.5B-Instruct-Q4_K_M.tikau.gguf [more]
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 export MSYS_NO_PATHCONV=1
 win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 "$ADB" install -r "$(win "$REPO_ROOT/android/sample/build/outputs/apk/release/sample-release.apk")" | tail -1
-TMP="$(mktemp)"; trap 'rm -f "$TMP"; "$ADB" uninstall dev.mie.sample >/dev/null' EXIT
+TMP="$(mktemp)"; trap 'rm -f "$TMP"; "$ADB" uninstall dev.tikaurt.sample >/dev/null' EXIT
 cat > "$TMP" <<'PHONE'
-M=$1; A=dev.mie.sample; F=/sdcard/Android/data/$A/files; FAIL=0
+M=$1; A=dev.tikaurt.sample; F=/sdcard/Android/data/$A/files; FAIL=0
 front() { dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity; }
 free_() {  # nothing is in front for a moment while an app closes
   for TRY in 1 2 3 4 5 6; do W=$(front); case "$W" in *launcher*|*$A*) return;; esac; sleep 0.3; done
@@ -20,7 +20,9 @@ go() { free_; am start -n $A/.SampleActivity "$@" >/dev/null 2>&1; }
 log() { logcat -d -v raw -s sample:I 2>/dev/null; }
 wait_for() { N=0; while [ "$(log | grep -c "^$1")" -lt "$2" ] && [ $N -lt 400 ]; do sleep 0.1; N=$((N + 1)); done; [ $N -lt 400 ] || { echo "no '$1' in 40 s"; log | tail -5; FAIL=1; }; }
 check() { if [ "$1" = "$2" ]; then echo "ok   $3"; else echo "FAIL $3"; echo "  1: $1"; echo "  2: $2"; FAIL=1; fi; }
-free_; go; sleep 1; am force-stop $A; cp /sdcard/Android/data/dev.mie.testapp/files/$M $F/ || exit 1
+# One start to make the app's directory. Without a model the sample would fetch its own and ask for the notification permission, and that
+# dialog would be in front of the next step: so an address where nothing answers.
+free_; go --es url http://127.0.0.1:9/none --es sha256 0; sleep 1; am force-stop $A; cp /sdcard/Android/data/dev.tikaurt.testapp/files/$M $F/ || exit 1
 fresh() { am force-stop $A; logcat -c; go; sleep 0.3; go --es do clear; wait_for cleared 1; }
 # What the chat holds, once it has $1 turns and none is being written. Not the log line of an answer: a force-stop can come between the
 # end of an answer and its line.
@@ -74,7 +76,7 @@ if [ "$2" != more ]; then
   [ "$E" -lt $((B / 3)) ] && echo "ok   in the background $((B / 1024)) -> $((E / 1024)) MB" || { echo "FAIL in the background $B -> $E kB"; FAIL=1; }
   go --es ask "And what kind of animal is it?"; wait_for answer 5; echo "     then: $(log | grep ^answer | tail -1)"
 else
-  cp /data/local/tmp/mie/lease.txt $F/
+  cp /data/local/tmp/tikau/lease.txt $F/
   fresh; go --es ask "x" --es schema '{"type":"integer","multipleOf":3}'; wait_for refused 1; turns 0; check "$(log | grep ^refused)" 'refused: schema: "multipleOf" is not supported' "a schema it cannot use is refused"
   same "4 5 6" "0.9 1.7 1.9"
   rm -f $F/lease.txt

@@ -1,8 +1,8 @@
-// mie_bandwidth: STREAM-style memory bandwidth test (read, copy, triad) on chosen CPU cores.
+// tikau_bandwidth: STREAM-style memory bandwidth test (read, copy, triad) on chosen CPU cores.
 // Token generation streams every weight once per token, so the read bandwidth is the ceiling for
 // decode speed: tok/s <= read_GBps / model_bytes.
-//   mie_bandwidth [mb_per_array=256] [cpu,cpu,...] [repeats=5]
-// Example (Moto G54: big A78 cores are cpu6, cpu7):  mie_bandwidth 256 6,7
+//   tikau_bandwidth [mb_per_array=256] [cpu,cpu,...] [repeats=5]
+// Example (Moto G54: big A78 cores are cpu6, cpu7):  tikau_bandwidth 256 6,7
 #include <algorithm>
 #include <atomic>
 #include <chrono>

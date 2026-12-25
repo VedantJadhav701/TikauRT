@@ -24,21 +24,21 @@ PROMPTS=(
 win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 desktop_run() {
   if command -v wsl.exe >/dev/null; then
-    wsl.exe -d "$WSL_DISTRO" -- "$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$REPO_ROOT")" | tr -d '\r')/build/desktop/mie_run" "$@"
+    wsl.exe -d "$WSL_DISTRO" -- "$(wsl.exe -d "$WSL_DISTRO" -- wslpath -a "$(win "$REPO_ROOT")" | tr -d '\r')/build/desktop/tikau_run" "$@"
   else
-    "$REPO_ROOT/build/desktop/mie_run" "$@"
+    "$REPO_ROOT/build/desktop/tikau_run" "$@"
   fi
 }
 
 "$ADB" shell "mkdir -p $PHONE_DIR"
-for f in mie_run mie_tests; do "$ADB" push "$(win "$REPO_ROOT/build/android-arm64/$f")" "$PHONE_DIR/" >/dev/null; done
+for f in tikau_run tikau_tests; do "$ADB" push "$(win "$REPO_ROOT/build/android-arm64/$f")" "$PHONE_DIR/" >/dev/null; done
 if ! "$ADB" shell "[ -f $PHONE_DIR/$MODEL ]"; then
   "$ADB" push "$(win "$REPO_ROOT/models/$MODEL")" "$PHONE_DIR/" >/dev/null
 fi
-"$ADB" shell "chmod 755 $PHONE_DIR/mie_run $PHONE_DIR/mie_tests"
+"$ADB" shell "chmod 755 $PHONE_DIR/tikau_run $PHONE_DIR/tikau_tests"
 
 echo "== unit tests on the phone"
-"$ADB" shell "cd $PHONE_DIR && ./mie_tests ." | tr -d '\r' | tail -1
+"$ADB" shell "cd $PHONE_DIR && ./tikau_tests ." | tr -d '\r' | tail -1
 
 fail=0
 # Four runs: the reference path, the fast path (scalar on the desktop, NEON dotprod with 2 pinned threads on the
@@ -81,7 +81,7 @@ for mode in "${MODES[@]}"; do
   echo "== $mode path"
   for i in "${!PROMPTS[@]}"; do
     p="${PROMPTS[$i]}"
-    phone=$("$ADB" shell "cd $PHONE_DIR && ./mie_run generate $pflags $MODEL '$p' $N_NEW" </dev/null | tr -d '\r')
+    phone=$("$ADB" shell "cd $PHONE_DIR && ./tikau_run generate $pflags $MODEL '$p' $N_NEW" </dev/null | tr -d '\r')
     until [ -f "$OUT/$mode.$i" ] || ! kill -0 $DESK_PID 2>/dev/null; do sleep 0.5; done
     want=$(grep '^out_ids:' "$OUT/$mode.$i" || true)
     got=$(echo "$phone" | grep '^out_ids:' || true)

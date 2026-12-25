@@ -1,4 +1,4 @@
-#include "mie/model.h"
+#include "tikau/model.h"
 
 #if defined(__ANDROID__)
 #include <malloc.h>
@@ -6,10 +6,10 @@
 
 #include <atomic>
 
-#include "mie/kernels_fast.h"
-#include "mie/pack.h"
-#include "mie/threadpool.h"
-#include "mie/cpu_governor.h"
+#include "tikau/kernels_fast.h"
+#include "tikau/pack.h"
+#include "tikau/threadpool.h"
+#include "tikau/cpu_governor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,7 +22,7 @@
 #include <arm_neon.h>
 #endif
 
-namespace mie {
+namespace tikau {
 namespace {
 
 const Tensor* need(const GGUFFile& g, const std::string& name, std::string* err) {
@@ -206,7 +206,7 @@ struct Session::Fast {
   std::vector<float> x, h, q, k, v, att, o, g, u, wbuf;
   std::vector<float> rope_cos, rope_sin;  // [token][n_rot / 2]
   std::vector<float> scores;              // [thread][kAttnTile * group][n_ctx]
-  // MIE_PROFILE=1: seconds spent per stage, printed when the session is destroyed.
+  // TIKAU_PROFILE=1: seconds spent per stage, printed when the session is destroyed.
   bool profile = false;
   double t_stage[8] = {};
 };
@@ -325,7 +325,7 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
     }
     fast_->isa = fast::detect_isa();
     fast_->scores.assign(static_cast<size_t>(fast_->pool->size() * kAttnTile * (c.n_head / c.n_head_kv) * n_ctx), 0.0f);
-    const char* p = std::getenv("MIE_PROFILE");
+    const char* p = std::getenv("TIKAU_PROFILE");
     fast_->profile = p && p[0] == '1';
   }
   return true;
@@ -934,7 +934,7 @@ bool Session::eval_fast(const int32_t* tokens, int64_t n, bool all_logits, std::
         }
       };
       // Items are taken from a shared counter, largest (latest tiles) first, so a slow thread takes fewer and no
-      // thread is left with a big item at the end; for one-token decode (or MIE_SPLIT=static): round-robin.
+      // thread is left with a big item at the end; for one-token decode (or TIKAU_SPLIT=static): round-robin.
       for (int64_t k = dyn ? next_item.fetch_add(1, std::memory_order_relaxed) : tid; k < n_items;
            k = dyn ? next_item.fetch_add(1, std::memory_order_relaxed) : k + nth) {
         const int64_t it = dyn ? n_items - 1 - k : k;
@@ -1063,4 +1063,4 @@ int32_t argmax(const float* logits, int64_t n) {
   return static_cast<int32_t>(best);
 }
 
-}  // namespace mie
+}  // namespace tikau

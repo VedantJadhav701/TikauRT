@@ -10,11 +10,11 @@ win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; 
 SHA=$(sha256sum "$1" | cut -c1-64); PORT=8099
 TMP="$(mktemp -d)"
 node "$(win "$(dirname "$0")/download_server.js")" "$(win "$1")" $PORT > "$TMP/server.log" & SERVER=$!
-trap 'kill $SERVER 2>/dev/null; "$ADB" reverse --remove tcp:$PORT 2>/dev/null; "$ADB" uninstall dev.mie.sample >/dev/null; rm -rf "$TMP"' EXIT
+trap 'kill $SERVER 2>/dev/null; "$ADB" reverse --remove tcp:$PORT 2>/dev/null; "$ADB" uninstall dev.tikaurt.sample >/dev/null; rm -rf "$TMP"' EXIT
 "$ADB" install -r "$(win "$REPO_ROOT/android/sample/build/outputs/apk/release/sample-release.apk")" | tail -1
 "$ADB" reverse tcp:$PORT tcp:$PORT >/dev/null
 cat > "$TMP/phone.sh" <<'PHONE'
-SHA=$1; PORT=$2; A=dev.mie.sample; FAIL=0
+SHA=$1; PORT=$2; A=dev.tikaurt.sample; FAIL=0
 front() { dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity; }
 free_() { for TRY in 1 2 3 4 5 6; do W=$(front); case "$W" in *launcher*|*$A*) return;; esac; sleep 0.3; done
   echo "phone in use: $W"; am force-stop $A; exit 2; }

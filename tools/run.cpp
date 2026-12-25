@@ -1,4 +1,4 @@
-// mie_run: drive the engine from the command line.
+// tikau_run: drive the engine from the command line.
 //   options (anywhere): --ref (reference FP32 path, as used by the golden checks; default is the fast path)
 //                       -t N (threads, default 1)   --cpus 6,7 (pin threads to these CPUs)
 //                       --adapt (follow the fastest allowed cores, at most N threads; see cpu_governor.h)
@@ -16,16 +16,16 @@
 //                       --json FILE (generate, chat: every answer is JSON that fits the schema in FILE; see json_schema.h)
 //                       --mem-rule [--mem-threshold MB] [--meminfo FILE] (generate: watch the phone's memory, see
 //                         memory_governor.h; --keep K applies; FILE replaces /proc/meminfo for tests)
-//   mie_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
-//   mie_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
-//   mie_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
-//   mie_run chat     <model.gguf> <questions> [n_new]       one question per line, each answered with the chat so far in
+//   tikau_run tokenize <model.gguf> <text>                    print token ids (special tokens parsed)
+//   tikau_run logits   <model.gguf> <out.f32> <id> [id ...]   write n_tokens x n_vocab float32 logits
+//   tikau_run generate <model.gguf> <prompt> [n_new]          greedy decode; prints ids, text and speed
+//   tikau_run chat     <model.gguf> <questions> [n_new]       one question per line, each answered with the chat so far in
 //                                                           view; prints what was read and what was taken over.
 //                                                           --state FILE keeps it (run again after a kill), --ctx N sets
 //                                                           the context (default 2048), --reread reads the whole chat for
 //                                                           every question (to compare)
-//   mie_run dequant  <model.gguf> <tensor> <out.f32>         write one tensor dequantized to float32
-//   mie_run perplexity <model.gguf> <text> [n_ctx] [chunks] perplexity, same method as llama-perplexity
+//   tikau_run dequant  <model.gguf> <tensor> <out.f32>         write one tensor dequantized to float32
+//   tikau_run perplexity <model.gguf> <text> [n_ctx] [chunks] perplexity, same method as llama-perplexity
 // Text arguments may use \n, \t and \\ escapes.
 #include <algorithm>
 #include <chrono>
@@ -37,15 +37,15 @@
 #include <string>
 #include <vector>
 
-#include "mie/chat.h"
-#include "mie/gguf.h"
-#include "mie/json_schema.h"
-#include "mie/lookup.h"
-#include "mie/model.h"
-#include "mie/pack.h"
-#include "mie/resumable.h"
-#include "mie/session_file.h"
-#include "mie/tokenizer.h"
+#include "tikau/chat.h"
+#include "tikau/gguf.h"
+#include "tikau/json_schema.h"
+#include "tikau/lookup.h"
+#include "tikau/model.h"
+#include "tikau/pack.h"
+#include "tikau/resumable.h"
+#include "tikau/session_file.h"
+#include "tikau/tokenizer.h"
 
 namespace {
 
@@ -68,12 +68,12 @@ double now_s() {
 int usage() {
   std::fprintf(stderr,
                "usage:\n"
-               "  mie_run tokenize <model.gguf> <text>\n"
-               "  mie_run logits   <model.gguf> <out.f32> <id> [id ...]\n"
-               "  mie_run generate <model.gguf> <prompt> [n_new]\n"
-               "  mie_run chat     <model.gguf> <questions file> [n_new]\n"
-               "  mie_run perplexity <model.gguf> <text file> [n_ctx=512] [max_chunks] [first_chunk] [per_token.txt]\n"
-               "  mie_run dequant  <model.gguf> <tensor> <out.f32>\n");
+               "  tikau_run tokenize <model.gguf> <text>\n"
+               "  tikau_run logits   <model.gguf> <out.f32> <id> [id ...]\n"
+               "  tikau_run generate <model.gguf> <prompt> [n_new]\n"
+               "  tikau_run chat     <model.gguf> <questions file> [n_new]\n"
+               "  tikau_run perplexity <model.gguf> <text file> [n_ctx=512] [max_chunks] [first_chunk] [per_token.txt]\n"
+               "  tikau_run dequant  <model.gguf> <tensor> <out.f32>\n");
   return 2;
 }
 
@@ -91,14 +91,14 @@ std::vector<int> parse_cpus(const char* s) {
 
 int main(int argc_in, char** argv_in) {
   // Pull the options out; what is left is positional.
-  mie::SessionOptions opt;
+  tikau::SessionOptions opt;
   int64_t window = 0, keep = 0;
   int64_t score_from = -1;
   bool refill = false, lookup = false;
   std::string state;
   int64_t chat_ctx = 2048;
   bool reread = false;
-  mie::Sampling sampling;
+  tikau::Sampling sampling;
   std::string json_file;
   int save_every = 32;
   bool mem_rule = false;
@@ -137,14 +137,14 @@ int main(int argc_in, char** argv_in) {
   if (argc < 4) return usage();
   const std::string mode = argv[1];
   std::string err;
-  mie::GGUFFile gguf;
+  tikau::GGUFFile gguf;
   if (!gguf.load(argv[2], &err)) {
     std::fprintf(stderr, "load failed: %s\n", err.c_str());
     return 1;
   }
 
   if (mode == "tokenize") {
-    mie::Tokenizer tok;
+    tikau::Tokenizer tok;
     if (!tok.load(gguf, &err)) {
       std::fprintf(stderr, "tokenizer: %s\n", err.c_str());
       return 1;
@@ -156,7 +156,7 @@ int main(int argc_in, char** argv_in) {
 
   if (mode == "dequant") {
     if (argc < 5) return usage();
-    const mie::Tensor* t = gguf.find_tensor(argv[3]);
+    const tikau::Tensor* t = gguf.find_tensor(argv[3]);
     if (!t) {
       std::fprintf(stderr, "no tensor %s\n", argv[3]);
       return 1;
@@ -165,30 +165,30 @@ int main(int argc_in, char** argv_in) {
     FILE* f = std::fopen(argv[4], "wb");
     if (!f) return 1;
     for (int64_t r = 0; r < t->nrows(); ++r) {
-      if (!mie::dequantize_tensor_row(*t, r, row.data())) {
-        std::fprintf(stderr, "cannot dequantize type %s\n", mie::type_traits(t->type).name);
+      if (!tikau::dequantize_tensor_row(*t, r, row.data())) {
+        std::fprintf(stderr, "cannot dequantize type %s\n", tikau::type_traits(t->type).name);
         std::fclose(f);
         return 1;
       }
       std::fwrite(row.data(), sizeof(float), row.size(), f);
     }
     std::fclose(f);
-    std::printf("%s %s rows=%lld\n", t->name.c_str(), mie::type_traits(t->type).name, static_cast<long long>(t->nrows()));
+    std::printf("%s %s rows=%lld\n", t->name.c_str(), tikau::type_traits(t->type).name, static_cast<long long>(t->nrows()));
     return 0;
   }
 
-  mie::Model model;
+  tikau::Model model;
   if (!model.load(gguf, &err)) {
     std::fprintf(stderr, "model: %s\n", err.c_str());
     return 1;
   }
-  const mie::ModelConfig& c = model.config();
+  const tikau::ModelConfig& c = model.config();
 
   if (mode == "logits") {
     if (argc < 5) return usage();
     std::vector<int32_t> ids;
     for (int i = 4; i < argc; ++i) ids.push_back(static_cast<int32_t>(std::atoi(argv[i])));
-    mie::Session s;
+    tikau::Session s;
     std::vector<float> logits;
     if (!s.init(model, static_cast<int64_t>(ids.size()), &err, opt) ||
         !s.eval(ids.data(), static_cast<int64_t>(ids.size()), true, &logits, &err)) {
@@ -210,7 +210,7 @@ int main(int argc_in, char** argv_in) {
     // (BOS per the model), split into n_ctx-token chunks, evaluate each chunk from an empty cache, and score only
     // the second half (positions n_ctx/2 .. n_ctx-2 predict the next token), so every scored token has at least
     // n_ctx/2 tokens of context. The first token of a chunk becomes BOS if the model adds one.
-    mie::Tokenizer tok;
+    tikau::Tokenizer tok;
     if (!tok.load(gguf, &err)) {
       std::fprintf(stderr, "tokenizer: %s\n", err.c_str());
       return 1;
@@ -233,7 +233,7 @@ int main(int argc_in, char** argv_in) {
     FILE* per_tok = argc > 7 ? std::fopen(argv[7], "w") : nullptr;  // optional: chunk position nll top1 per line
     std::printf("%zu tokens, %lld chunks of %lld\n", tokens.size(), static_cast<long long>(n_chunks),
                 static_cast<long long>(n_ctx));
-    mie::Session s;
+    tikau::Session s;
     if (!s.init(model, window > 0 ? window : n_ctx, &err, opt) || (window > 0 && !s.set_window(window, keep, &err))) {
       std::fprintf(stderr, "session: %s\n", err.c_str());
       return 1;
@@ -315,19 +315,19 @@ int main(int argc_in, char** argv_in) {
     return 0;
   }
 
-  mie::Tokenizer tok;
-  std::unique_ptr<mie::JsonConstraint> only;
+  tikau::Tokenizer tok;
+  std::unique_ptr<tikau::JsonConstraint> only;
   if (!json_file.empty() && (mode == "generate" || mode == "chat")) {
     std::string schema;
     FILE* f = std::fopen(json_file.c_str(), "rb");
     for (int ch; f && (ch = std::fgetc(f)) != EOF;) schema.push_back(static_cast<char>(ch));
     if (f) std::fclose(f);
-    const auto g = mie::Grammar::from_json_schema(schema, &err);
+    const auto g = tikau::Grammar::from_json_schema(schema, &err);
     if (!g) {
       std::fprintf(stderr, "%s: %s\n", json_file.c_str(), err.c_str());
       return 1;
     }
-    only = std::make_unique<mie::JsonConstraint>(g, [&tok](int32_t id) { return tok.decode_token(id); }, [&tok](int32_t id) { return tok.is_eog(id); });
+    only = std::make_unique<tikau::JsonConstraint>(g, [&tok](int32_t id) { return tok.decode_token(id); }, [&tok](int32_t id) { return tok.is_eog(id); });
   }
 
   if (mode == "generate") {
@@ -337,14 +337,14 @@ int main(int argc_in, char** argv_in) {
     }
     const int n_new = argc > 4 ? std::atoi(argv[4]) : 32;
     std::vector<int32_t> prompt = tok.encode(unescape(argv[3]), true);
-    mie::Session s;
+    tikau::Session s;
     const int64_t need = static_cast<int64_t>(prompt.size()) + n_new;
     if (!s.init(model, window > 0 ? std::min(window, need) : need, &err, opt) ||
         (window > 0 && window < need && !s.set_window(window, keep, &err))) {
       std::fprintf(stderr, "session: %s\n", err.c_str());
       return 1;
     }
-    mie::SessionFile file;
+    tikau::SessionFile file;
     double open_ms = 0;
     if (!state.empty()) {
       const double t = now_s();
@@ -356,13 +356,13 @@ int main(int argc_in, char** argv_in) {
       }
       if (!file.why().empty()) std::printf("[state: %s] ", file.why().c_str());
     }
-    mie::ResumableGenerator run(s, &file, save_every);
-    mie::LookupGenerator& gen = run.generator();
+    tikau::ResumableGenerator run(s, &file, save_every);
+    tikau::LookupGenerator& gen = run.generator();
     gen.enabled = lookup;
     gen.sampling = sampling;
     gen.only = only.get();
     if (mem_rule) {
-      mie::MemoryRule rule;
+      tikau::MemoryRule rule;
       rule.threshold_kb = mem_threshold_mb << 10;
       rule.max_limit = s.kv_limit();
       run.watch_memory(rule, keep, meminfo);
@@ -421,8 +421,8 @@ int main(int argc_in, char** argv_in) {
   }
 
   if (mode == "chat") {
-    mie::ChatFormat fmt;
-    if (!tok.load(gguf, &err) || !mie::detect_chat_format(tok, &fmt)) {
+    tikau::ChatFormat fmt;
+    if (!tok.load(gguf, &err) || !tikau::detect_chat_format(tok, &fmt)) {
       std::fprintf(stderr, "tokenizer: %s\n", err.empty() ? "no known chat format" : err.c_str());
       return 1;
     }
@@ -431,29 +431,29 @@ int main(int argc_in, char** argv_in) {
       std::fprintf(stderr, "cannot open %s\n", argv[3]);
       return 1;
     }
-    std::vector<mie::ChatTurn> all(1), turns;
+    std::vector<tikau::ChatTurn> all(1), turns;
     for (int ch; (ch = std::fgetc(f)) != EOF;) {
       if (ch == '\n') all.emplace_back();
       else if (ch != '\r') all.back().user.push_back(static_cast<char>(ch));
     }
     std::fclose(f);
     const int64_t n_new = argc > 4 ? std::atoi(argv[4]) : 64;
-    const mie::ChatCodec codec = mie::chat_codec(tok);
-    mie::Session s;
-    mie::SessionFile file;
+    const tikau::ChatCodec codec = tikau::chat_codec(tok);
+    tikau::Session s;
+    tikau::SessionFile file;
     if (state.empty()) state = std::string(argv[3]) + ".kv.tmp";
     if (!s.init(model, chat_ctx, &err, opt) || !file.open(state, s, &err)) {
       std::fprintf(stderr, "session: %s\n", err.c_str());
       return 1;
     }
-    for (const mie::ChatTurn& q : all) {
+    for (const tikau::ChatTurn& q : all) {
       if (q.user.empty()) continue;
       turns.push_back(q);
-      mie::ResumableGenerator run(s, &file, save_every);
+      tikau::ResumableGenerator run(s, &file, save_every);
       run.generator().enabled = lookup;
       run.generator().sampling = sampling;
       run.generator().only = only.get();
-      const mie::ChatPrompt p = mie::make_chat_prompt(codec, fmt, turns, run.held(), chat_ctx - std::min(n_new, chat_ctx / 2));
+      const tikau::ChatPrompt p = tikau::make_chat_prompt(codec, fmt, turns, run.held(), chat_ctx - std::min(n_new, chat_ctx / 2));
       run.set_cut(p.cut_begin, p.cut_count);
       run.set_reuse(reread, true);
       const double t0 = now_s();

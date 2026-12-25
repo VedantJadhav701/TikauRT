@@ -1,4 +1,4 @@
-#include "mie/mapped_file.h"
+#include "tikau/mapped_file.h"
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-namespace mie {
+namespace tikau {
 
 namespace {
 void set_err(std::string* err, const std::string& msg) {
@@ -104,4 +104,4 @@ void MappedFile::release_pages() const {
 
 #endif
 
-}  // namespace mie
+}  // namespace tikau

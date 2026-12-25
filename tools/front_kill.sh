@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Why does Android kill the app on screen, and does it when the memory is taken by another app? ANDROID WILL CLOSE BACKGROUND APPS.
 #   tools/front_kill.sh [who takes the memory, one run each = "shell app app app app app"]      about 1 min per run
-#   shell: mie_memhog, unknown to the low-memory killer      app: HogService, an ordinary background process
+#   shell: tikau_memhog, unknown to the low-memory killer      app: HogService, an ordinary background process
 # The app writes a 450-token answer on screen meanwhile. Prints who was killed, the killer's own reason, and whether the text is
 # that of an undisturbed run. Phone unlocked, plugged in. Runs detached on the phone; this prints as it goes.
 set -euo pipefail
@@ -12,7 +12,7 @@ win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; 
 TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
 cat > "$TMP" <<'PHONE'
 cd "$(dirname "$0")" || exit 1
-A=dev.mie.testapp; L=/sdcard/Android/data/$A/files/app_log.txt; M=Llama-3.2-1B-Instruct-Q4_K_M.mie.gguf
+A=dev.tikaurt.testapp; L=/sdcard/Android/data/$A/files/app_log.txt; M=Llama-3.2-1B-Instruct-Q4_K_M.tikau.gguf
 Q="Write a very long and detailed story about a ship captain who discovers an unknown island. Describe every day."
 G=; S=; C=; trap 'kill -9 $G $S $C 2>/dev/null; am force-stop $A; rm -f fk.*; echo "ended by a signal"; echo FKEND; exit 1' INT TERM HUP
 ask() { am start -n $A/.MainActivity --es model $M --es action generate --ei threads 2 --es prompt "$Q" --ei n 450 >/dev/null 2>&1; }
@@ -24,11 +24,11 @@ REF=$(text); echo "undisturbed text: $REF"
 for K in $*; do
   am force-stop $A; sleep 4; N=$(wc -l < $L); 
   # Live: the log is overwritten within seconds while apps are being killed.
-  logcat -b all -T 1 -v raw -s lowmemorykiller:I miehog:I > fk.log 2>/dev/null & C=$!
+  logcat -b all -T 1 -v raw -s lowmemorykiller:I tikauhog:I > fk.log 2>/dev/null & C=$!
   ask; sleep 6; P=$(pidof $A)
   touch fk.run  # stopped by removing this: on Android's shell a TERM to this subshell reaches the script itself too
   ( while [ -d /proc/$P ] && [ -f fk.run ]; do echo "$(date +%S) adj $(cat /proc/$P/oom_score_adj) $(grep -E 'MemFree|MemAvail|SwapFree' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"; sleep 0.5; done > fk.mem 2>/dev/null ) & S=$!
-  if [ $K = shell ]; then ./mie_memhog $P 12000 400 10 256 > fk.hog & G=$!; wait $G; G=
+  if [ $K = shell ]; then ./tikau_memhog $P 12000 400 10 256 > fk.hog & G=$!; wait $G; G=
   else
     am start -n $A/.MainActivity --ei hog 12000 >/dev/null 2>&1; sleep 2; H=$(pidof $A:hog); HA=$(cat /proc/$H/oom_score_adj 2>/dev/null)
     i=0; while [ $i -lt 100 ] && [ -d /proc/$P ] && [ -n "$H" ] && [ -d /proc/$H ]; do sleep 0.5; i=$((i + 1)); done; sleep 1
@@ -48,8 +48,8 @@ done
 input keyevent 3; am force-stop $A; rm -f fk.*; echo FKEND
 PHONE
 "$ADB" push "$(win "$TMP")" "$D/front_kill_phone.sh" >/dev/null
-"$ADB" push "$(win "$REPO_ROOT/build/android-arm64/mie_memhog")" "$D/" >/dev/null
-"$ADB" shell "chmod 755 $D/mie_memhog; sh -n $D/front_kill_phone.sh"
+"$ADB" push "$(win "$REPO_ROOT/build/android-arm64/tikau_memhog")" "$D/" >/dev/null
+"$ADB" shell "chmod 755 $D/tikau_memhog; sh -n $D/front_kill_phone.sh"
 [ "${1:-}" = check ] && exit
 timeout 15 "$ADB" shell "cd $D && rm -f front_kill.out && setsid nohup sh front_kill_phone.sh ${*:-shell app app app app app} </dev/null >front_kill.out 2>&1 &" || true
 N=1

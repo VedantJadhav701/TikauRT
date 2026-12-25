@@ -1,11 +1,11 @@
-#include "mie/session_file.h"
+#include "tikau/session_file.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <memory>
 
-#include "mie/mapped_file.h"
+#include "tikau/mapped_file.h"
 
 #if !defined(_WIN32)
 #include <cerrno>
@@ -15,7 +15,7 @@
 #include <unistd.h>
 #endif
 
-namespace mie {
+namespace tikau {
 
 namespace {
 
@@ -450,4 +450,4 @@ bool SessionFile::unpark(std::string* err) {
 
 #endif
 
-}  // namespace mie
+}  // namespace tikau

@@ -14,4 +14,4 @@ cd "$REPO_ROOT"
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror >/dev/null  # warnings are errors, as in CI
 "$SDK_CMAKE_BIN/cmake$EXE" --build build/android-arm64
-echo "Built: build/android-arm64/mie_tests"
+echo "Built: build/android-arm64/tikau_tests"
