@@ -47,7 +47,8 @@ before the first public release.
   it back on reset: Llama-3.2-1B after a short chat 206 -> 78 MB anonymous memory, output unchanged
   ([results](bench/results/2026-12-16_memory_signals.md)).
   Overnight tests, 2026-12-23/24: in 50 stress runs the app was killed 60 times and every answer still finished with the right
-  text; three 30-minute chats without a crash or slowdown ([results](bench/results/2026-12-24_app_stress.md)). On screen,
+  text; three 30-minute chats without a crash or slowdown ([results](bench/results/2026-12-24_app_stress.md)). The same 50 runs
+  with the faster prompt code the next night: again 60 kills, all texts right ([results](bench/results/2026-12-25_app_stress.md)). On screen,
   the app lives when a background app takes too much memory (7 of 7 runs; Android kills that app)
   ([results](bench/results/2026-12-24_front_kill.md)). Android's battery saver changes neither the speed nor the text
   ([results](bench/results/2026-12-25_battery_saver.md)). Against llama.cpp over 20 minutes: writing level,
