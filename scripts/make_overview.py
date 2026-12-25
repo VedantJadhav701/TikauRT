@@ -112,7 +112,7 @@ class Svg:
 
 def architecture():
     s = Svg("architecture", 880, 668, "TikauRT architecture: app, C++ engine with a reliability layer, model file, phone and saved chat")
-    s.box(26, 12, 828, 50, "The app", ["a test app today; a ready-made Android library is planned (Phase 4)"])
+    s.box(26, 12, 828, 50, "The app", ["the TikauRT app, or your own app with the Android library"])
     s.arrow("M440 62V84")
     s.box(26, 86, 828, 38, "Bridge between Java and C++ (JNI)")
     s.arrow("M440 124V146")
