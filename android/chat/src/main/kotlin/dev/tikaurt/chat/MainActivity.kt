@@ -4,12 +4,12 @@ package dev.tikaurt.chat
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -27,7 +27,6 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -56,13 +55,17 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
     private lateinit var notice: TextView
+    private lateinit var dare: LinearLayout     // to close the app in the middle of an answer, until the user has seen what happens then
     private lateinit var field: LinearLayout
     private lateinit var input: EditText
-    private lateinit var send: ImageButton
-    private var answer: Ui.Answer? = null      // the one being written
-    private var answerNote: TextView? = null
-    private var bar: ProgressBar? = null       // of the download
+    private lateinit var send: SendButton
+    private val entrances = Entrances()
+    private var dye = 0
+    private var chosen = Model.All.first()
+    private var answer: ThreadAnswer? = null      // the one being written
+    private var bar: Weave? = null             // of the download
     private var barText: TextView? = null
+    private var barStep: TextView? = null
     private var shown = NEWEST                 // how many turns are on the screen
 
     override fun onCreate(saved: Bundle?) {
@@ -84,7 +87,7 @@ class MainActivity : Activity() {
         scope.launch {
             assistant.live.collect {
                 showLive(it)
-                delay(70)  // not for every piece of a word: drawing takes time from the model
+                delay(60)  // not for every piece of a word: drawing takes time from the model
             }
         }
     }
@@ -97,7 +100,8 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------------------------------------ the frame
 
     private fun build() {
-        u = Ui(this)
+        u = Ui(this, resources.getFont(dev.tikaurt.chat.R.font.anek))
+        dye = getColor(dev.tikaurt.chat.R.color.dye)
         val root = FrameLayout(this)
         root.setBackgroundColor(u.ground)
         Ui.insets(root)
@@ -111,7 +115,7 @@ class MainActivity : Activity() {
         val page = u.box(LinearLayout.VERTICAL)
         val top = u.box(LinearLayout.HORIZONTAL)
         top.setPadding(u.dp(12f), u.dp(6f), u.dp(4f), u.dp(6f))
-        modelName = u.text("", 18f, u.ink, Ui.BOLD).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END }
+        modelName = u.text("", 19f, u.ink, Ui.BOLD).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END }
         state = u.text("", 13f, u.ink2, Ui.REGULAR)
         val name = u.box(LinearLayout.HORIZONTAL)
         name.addView(modelName, Ui.size(Ui.WRAP, Ui.WRAP, 0f))
@@ -128,12 +132,18 @@ class MainActivity : Activity() {
         top.addView(clear)
         top.addView(u.icon(R.drawable.ic_info, "About TikauRT", u.ink2) { about() })
         page.addView(top)
-        page.addView(u.rule())
 
         scroll = ScrollView(this).apply { isFillViewport = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY }
         content = u.box(LinearLayout.VERTICAL)
         content.setPadding(u.dp(20f), u.dp(8f), u.dp(20f), u.dp(20f))
+        content.clipToPadding = false
+        content.clipChildren = false
         scroll.addView(content)
+        // The keyboard takes from the height: what was at the end stays at the end.
+        scroll.addOnLayoutChangeListener { _, _, t, _, b, _, t0, _, b0 ->
+            val less = (b0 - t0) - (b - t)
+            if (less > 0 && content.height - (b0 - t0) - scroll.scrollY < u.dp(96f)) toEnd()
+        }
         page.addView(scroll, Ui.size(Ui.MATCH, 0, 1f))
 
         notice = u.text("", 14f, u.warn, Ui.MEDIUM)
@@ -141,11 +151,17 @@ class MainActivity : Activity() {
         notice.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         page.addView(notice)
 
+        dare = u.box(LinearLayout.HORIZONTAL)
+        dare.setPadding(u.dp(20f), u.dp(6f), u.dp(12f), u.dp(6f))
+        dare.addView(u.text("Try it: close the app now, then open it again.", 15f, u.ink2, Ui.REGULAR), Ui.size(0, Ui.WRAP, 1f).apply { rightMargin = u.dp(12f) })
+        dare.addView(button("Close the app", u.knot, getColor(dev.tikaurt.chat.R.color.on_knot)) { assistant.killThisApp() }, Ui.size(Ui.WRAP, Ui.WRAP, 0f))
+        page.addView(dare)
+
         field = u.box(LinearLayout.HORIZONTAL)
         field.gravity = Gravity.BOTTOM
         field.background = u.round(u.surface, 28f).apply { setStroke(maxOf(1, u.dp(1f)), u.line) }
         field.setPadding(u.dp(18f), u.dp(4f), u.dp(4f), u.dp(4f))
-        input = u.style(EditText(this), 16f, u.ink, Ui.REGULAR).apply {
+        input = u.style(EditText(this), 17f, u.ink, Ui.REGULAR).apply {
             id = dev.tikaurt.chat.R.id.question
             background = null
             hint = "Ask a question"
@@ -162,8 +178,9 @@ class MainActivity : Activity() {
             })
         }
         field.addView(input, Ui.size(0, Ui.WRAP, 1f))
-        send = u.icon(R.drawable.ic_send, "", u.onAccent) { sendOrStop() }
-        field.addView(send)
+        send = SendButton(u, dye).pressable()
+        send.setOnClickListener { sendOrStop() }
+        field.addView(send, Ui.size(u.dp(48f), u.dp(48f), 0f))
         page.addView(field, u.wide(6f, 10f).apply { leftMargin = u.dp(12f); rightMargin = u.dp(12f) })
 
         root.addView(page, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
@@ -185,22 +202,18 @@ class MainActivity : Activity() {
             else -> "Writing"
         }
         val can = ready && (live != null || input.text.isNotBlank())
-        send.setImageResource(if (live != null) R.drawable.ic_stop else R.drawable.ic_send)
-        send.contentDescription = if (live != null) "Stop the answer" else "Send the question"
-        send.tooltipText = send.contentDescription
-        send.isEnabled = can
-        send.background = u.touch(u.round(if (can) u.accent else u.line, 24f), 24f, u.onAccent)
-        send.imageTintList = ColorStateList.valueOf(if (can) u.onAccent else u.ink2)
+        send.set(can, live != null)
         clear.visibility = if (ready && live == null && assistant.turns.value.isNotEmpty()) View.VISIBLE else View.GONE
         field.visibility = if (ready) View.VISIBLE else View.GONE
+        dare.visibility = if (live != null && !assistant.hasSeenKnot) View.VISIBLE else View.GONE
         if (live != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun show() {
-        val follow = atEnd() || assistant.live.value != null
+        val chat = assistant.phase.value == Assistant.Phase.Ready && (assistant.turns.value.isNotEmpty() || assistant.live.value != null)
+        val follow = chat && (atEnd() || assistant.live.value != null)
         content.removeAllViews()
         answer = null
-        answerNote = null
         bar = null
         barText = null
         when (val phase = assistant.phase.value) {
@@ -212,7 +225,7 @@ class MainActivity : Activity() {
         showState()
         showProgress()
         showLive(assistant.live.value)
-        if (follow) toEnd()
+        if (follow) toEnd() else if (!chat) scroll.scrollTo(0, 0)
     }
 
     private fun note(s: String) {
@@ -223,76 +236,113 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------------------------------------ first start
 
+    /** The word on its rope, from one side of the screen to the other. */
+    private fun ropeWord(play: Boolean) {
+        val w = resources.displayMetrics.widthPixels
+        val word = RopeWord(this, resources.getFont(dev.tikaurt.chat.R.font.anek), u.ink, u.knot, play)
+        content.addView(word, Ui.size(Ui.MATCH, (w * 0.4f).toInt(), 0f).apply { leftMargin = -u.dp(20f); rightMargin = -u.dp(20f) })
+    }
+
+    private fun button(s: String, fill: Int, ink: Int, act: () -> Unit) =
+        u.button(s, true) { act() }.apply { background = u.touch(u.round(fill, 26f), 26f, ink); setTextColor(ink); textSize = 17f; minHeight = u.dp(54f) }.pressable()
+
     private fun showModels() {
         content.addView(View(this), Ui.size(1, 0, 1f))
-        content.addView(u.text("An AI chat that stays on this phone", 26f, u.ink, Ui.BOLD), u.wide(24f, 14f))
-        thread("It works without internet. If Android closes the app in the middle of an answer, ", "the answer goes on where it stopped.")
-        content.addView(u.text("First it needs a model, once. Choose one:", 16f, u.ink, Ui.REGULAR), u.wide(8f, 4f))
-        for (m in Model.All) {
-            val has = assistant.has(m)
-            val card = u.box(LinearLayout.VERTICAL)
-            card.background = u.round(u.surface, 20f).apply { setStroke(maxOf(1, u.dp(1f)), u.line) }
-            card.setPadding(u.dp(18f), u.dp(16f), u.dp(18f), u.dp(16f))
-            card.addView(u.text(m.name, 18f, u.ink, Ui.BOLD))
-            card.addView(u.text(m.about, 15f, u.ink2, Ui.REGULAR), u.wide(4f, 12f))
-            card.addView(u.button(if (has) "Use it" else "Download, ${m.size}", m == Model.All.first() || has) { if (has) assistant.open(m) else get(m) }, u.wide(0f, 0f))
-            content.addView(card, u.wide(12f, 0f))
+        ropeWord(play = !greeted)
+        greeted = true
+        content.addView(u.text("An AI chat that keeps its thread", 34f, u.ink, Ui.BOLD).apply { setLineSpacing(0f, 0.95f); letterSpacing = -0.01f }, u.wide(20f, 10f))
+        content.addView(u.text("Tikau is Hindi for durable. The chat runs on this phone, without internet. If Android closes the app in the middle of an answer, the answer goes on where it stopped.", 17f, u.ink2, Ui.REGULAR), u.wide(0f, 22f))
+        content.addView(u.text("It needs a model, once:", 17f, u.ink, Ui.MEDIUM), u.wide(0f, 8f))
+        val options = u.box(LinearLayout.VERTICAL)
+        val go = button("", dye, WHITE) { if (assistant.has(chosen)) assistant.open(chosen) else get(chosen) }
+        fun draw() {
+            options.removeAllViews()
+            for (m in Model.All) {
+                val on = m == chosen
+                val row = u.box(LinearLayout.HORIZONTAL)
+                row.background = u.touch(u.round(if (on) u.wash else 0, 18f), 18f, u.accent)
+                row.setPadding(u.dp(16f), u.dp(12f), u.dp(16f), u.dp(12f))
+                val words = u.box(LinearLayout.VERTICAL)
+                words.addView(u.text(m.word, 19f, if (on) u.accent else u.ink, Ui.BOLD))
+                words.addView(u.text(m.about, 15f, u.ink2, Ui.REGULAR))
+                row.addView(words, Ui.size(0, Ui.WRAP, 1f))
+                row.addView(u.text(m.size, 17f, if (on) u.accent else u.ink2, Ui.MEDIUM), Ui.size(Ui.WRAP, Ui.WRAP, 0f).apply { leftMargin = u.dp(12f) })
+                row.isSelected = on
+                row.contentDescription = "${m.word}, ${m.size}. ${m.about}" + if (on) " Chosen" else ""
+                row.setOnClickListener { chosen = m; draw() }
+                options.addView(row, u.wide(0f, 4f))
+            }
+            go.text = if (assistant.has(chosen)) "Use ${chosen.name}" else "Download ${chosen.name}"
         }
-        content.addView(u.text("Free models by the Qwen team, from huggingface.co. Models this small make mistakes: check what matters.", 13f, u.ink2, Ui.REGULAR), u.wide(14f, 12f))
+        draw()
+        content.addView(options, u.wide(0f, 12f).apply { leftMargin = -u.dp(6f); rightMargin = -u.dp(6f) })
+        content.addView(go, u.wide(0f, 12f))
+        content.addView(u.text("Free models by the Qwen team, from huggingface.co", 14f, u.ink2, Ui.REGULAR).apply { gravity = Gravity.CENTER }, u.wide(0f, 8f))
         content.addView(View(this), Ui.size(1, 0, 1f))
     }
 
     private fun get(m: Model) {
         // Without the permission the download works too, only the notification is missing.
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        if (!getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return assistant.get(m, mobileData = false)
-        AlertDialog.Builder(this).setTitle("No Wi-Fi").setMessage("The model has ${m.size}. Over mobile data that may cost money.")
-            .setPositiveButton("Wait for Wi-Fi") { _, _ -> assistant.get(m, mobileData = false) }
-            .setNegativeButton("Use mobile data") { _, _ -> assistant.get(m, mobileData = true) }.show()
+        val net = getSystemService(ConnectivityManager::class.java)
+        val mobile = net.getNetworkCapabilities(net.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        if (!mobile && !net.isActiveNetworkMetered) return assistant.get(m, mobileData = false)
+        question("No Wi-Fi", "The model has ${m.size}. Downloading it over mobile data may cost money.",
+            "Wait for Wi-Fi", { assistant.get(m, mobileData = false) }, "Use mobile data") { assistant.get(m, mobileData = true) }
     }
 
     private fun showDownload(waits: Boolean) {
         content.addView(View(this), Ui.size(1, 0, 1f))
-        barText = u.text("", 20f, u.ink, Ui.BOLD).also { content.addView(it, u.wide(0f, 12f)) }
-        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progressTintList = ColorStateList.valueOf(u.accent)
-            progressBackgroundTintList = ColorStateList.valueOf(u.line)
-        }.also { content.addView(it, u.wide(0f, 12f)) }
+        val w = resources.displayMetrics.widthPixels - u.dp(40f)
+        bar = Weave(this, dye, u.accent, u.line, u.ink, u.knot).also { content.addView(it, Ui.size(Ui.MATCH, w * 19 / 27, 0f)) }
+        barText = u.text("", 64f, u.ink, Ui.BOLD).apply { letterSpacing = -0.02f; fontFeatureSettings = "tnum" }.also { content.addView(it, u.wide(20f, 0f)) }
+        barStep = u.text("", 19f, u.ink, Ui.MEDIUM).also { content.addView(it, u.wide(0f, 8f)) }
         val m = assistant.model
-        content.addView(u.text(if (waits) "It goes on by itself when there is a connection." else "Only this once. You can leave the app; if the connection breaks, it goes on where it was.", 15f, u.ink2, Ui.REGULAR), u.wide(0f, 20f))
-        if (waits && m != null) content.addView(u.button("Use mobile data", true) { assistant.get(m, mobileData = true) }, u.wide(0f, 10f))
-        content.addView(u.button("Stop", false) { assistant.stopGetting() }, u.wide(0f, 0f))
+        content.addView(u.text(if (waits) "It goes on by itself when there is Wi-Fi." else "Only this once. You can leave the app; if the connection breaks, it goes on where it was.", 17f, u.ink2, Ui.REGULAR), u.wide(0f, 22f))
+        if (waits && m != null) content.addView(button("Use mobile data", dye, WHITE) { assistant.get(m, mobileData = true) }, u.wide(0f, 10f))
+        content.addView(button("Stop", u.wash, u.accent) { assistant.stopGetting() }, u.wide(0f, 0f))
         content.addView(View(this), Ui.size(1, 0, 1f))
     }
 
     private fun showProgress() {
         val p = assistant.phase.value as? Assistant.Phase.Getting ?: return
-        barText?.text = if (p.waitsForWifi) p.step else "${p.step}: ${p.percent} %"
-        bar?.progress = p.percent
+        barText?.text = "${p.percent}%"
+        barStep?.text = if (p.step == "Downloading") "Downloading ${assistant.model?.name}" else p.step
+        // The three steps on one cloth: nearly all of the time goes into the first.
+        bar?.progress(when (p.step) {
+            "Checking the file" -> 0.88f + p.percent * 0.0005f
+            "Preparing it for this phone" -> 0.93f + p.percent * 0.0007f
+            else -> p.percent * 0.0088f
+        })
     }
 
     // ------------------------------------------------------------------------------------------------ the chat
 
-    /** Text beside the line with the knot. */
-    private fun thread(before: String, after: String) {
-        content.addView(Ui.Answer(u).apply { text = before + after; knot(before.length) }, u.wide(0f, 12f))
-    }
-
     private fun showWelcome() {
         content.addView(View(this), Ui.size(1, 0, 1f))
-        content.addView(u.text("Ask this phone something", 26f, u.ink, Ui.BOLD), u.wide(24f, 14f))
-        thread("Nothing you write leaves this phone. Try it: close the app while it writes, open it again, and ", "the answer goes on.")
-        for (s in EXAMPLES) {
-            content.addView(u.rule())
-            content.addView(u.text(s, 16f, u.accent, Ui.MEDIUM).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                minHeight = u.dp(52f)
-                setPadding(0, u.dp(8f), 0, u.dp(8f))
-                background = u.touch(null, 8f, u.accent)
-                setOnClickListener { assistant.ask(s) }
-            }, u.wide(0f, 0f))
+        ropeWord(play = !greeted)
+        greeted = true
+        content.addView(u.text("Ask this phone something", 34f, u.ink, Ui.BOLD).apply { setLineSpacing(0f, 0.95f); letterSpacing = -0.01f }, u.wide(20f, 8f))
+        content.addView(u.text("Nothing you write leaves it.", 17f, u.ink2, Ui.REGULAR), u.wide(0f, 24f))
+        content.addView(View(this), Ui.size(1, 0, 1f))
+        // Questions that are not sent yet: a tap sends them.
+        for ((i, s) in EXAMPLES.withIndex()) {
+            val r = u.dp(22f).toFloat()
+            val b = u.text(s, 17f, u.accent, Ui.MEDIUM).apply {
+                val shape = u.round(0, 22f).apply { cornerRadii = floatArrayOf(r, r, r, r, r / 4, r / 4, r, r); setStroke(u.dp(1.5f), u.accent) }
+                background = u.touch(shape, 22f, u.accent)
+                setPadding(u.dp(18f), u.dp(12f), u.dp(18f), u.dp(12f))
+                setOnClickListener { ask(s) }
+            }.pressable()
+            content.addView(b, Ui.size(Ui.WRAP, Ui.WRAP, 0f).apply { gravity = Gravity.END; topMargin = u.dp(10f) })
+            entrances.enter(b, "example$i", u.dp(80f).toFloat(), 0f, 120L * i + 200)
         }
+    }
+
+    private fun ask(q: String) {
+        entrances.forget("q${assistant.turns.value.size}")
+        assistant.ask(q)
+        toEnd()
     }
 
     private fun showTurns() {
@@ -304,38 +354,38 @@ class MainActivity : Activity() {
     }
 
     private fun showTurn(i: Int, t: Turn, last: Boolean) {
-        val r = u.dp(20f).toFloat()
-        val s = u.dp(6f).toFloat()
-        content.addView(u.text(t.question, 16f, u.ink, Ui.REGULAR).apply {
-            background = u.round(u.wash, 20f).apply { cornerRadii = floatArrayOf(r, r, r, r, s, s, r, r) }
-            setPadding(u.dp(16f), u.dp(10f), u.dp(16f), u.dp(10f))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
+        val r = u.dp(22f).toFloat()
+        val q = u.text(t.question, 17f, WHITE, Ui.MEDIUM).apply {
+            background = u.round(dye, 22f).apply { cornerRadii = floatArrayOf(r, r, r, r, r / 4, r / 4, r, r) }
+            setPadding(u.dp(18f), u.dp(12f), u.dp(18f), u.dp(12f))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
             setTextIsSelectable(true)
-        }, Ui.size(Ui.WRAP, Ui.WRAP, 0f).apply { gravity = Gravity.END; topMargin = u.dp(20f); bottomMargin = u.dp(14f) })
+        }
+        content.addView(q, Ui.size(Ui.WRAP, Ui.WRAP, 0f).apply { gravity = Gravity.END; topMargin = u.dp(22f); bottomMargin = u.dp(16f) })
 
         val writing = last && assistant.live.value != null && t.state == Turn.State.Unfinished
-        val a = Ui.Answer(u)
-        a.visibility = if (t.answer.isEmpty()) View.GONE else View.VISIBLE
+        // From the field at the bottom, where it was written.
+        if (writing && assistant.knot(i) < 0) entrances.enter(q, "q$i", 0f, u.dp(90f).toFloat())
+        val a = ThreadAnswer(u)
+        a.visibility = if (t.answer.isEmpty() && !writing) View.GONE else View.VISIBLE
+        a.minHeight = if (writing) u.dp(64f) else 0
         content.addView(a, u.wide(0f, 0f))
         val knot = assistant.knot(i)
         val foot = u.box(LinearLayout.HORIZONTAL)
         foot.minimumHeight = u.dp(48f)
-        foot.setPadding(u.dp(20f), 0, 0, 0)
-        val note = u.text("", 13f, u.ink2, Ui.REGULAR)
+        foot.setPadding(u.dp(22f), 0, 0, 0)
+        val note = u.text("", 15f, u.ink2, Ui.REGULAR)
         foot.addView(note, Ui.size(0, Ui.WRAP, 1f))
         content.addView(foot, u.wide(0f, 0f))
         if (writing) {
             answer = a
-            answerNote = note
-            if (!assistant.hasSeenKnot) content.addView(u.button("Try it: close the app now", false) { assistant.killThisApp() },
-                Ui.size(Ui.WRAP, Ui.WRAP, 0f).apply { leftMargin = u.dp(20f) })
+            a.writing = true
             return
         }
-        a.text = Markdown.show(t.answer, u)
-        if (knot >= 0) a.knot(Markdown.show(t.answer.take(knot), u).length)
+        a.show(Markdown.show(t.answer, u), if (knot >= 0) Markdown.show(t.answer.take(knot), u).length else -1, fade = false)
         a.setTextIsSelectable(true)
         note.text = when {
-            knot >= 0 -> "The app was closed at the orange knot, and the answer went on there."
+            knot >= 0 -> "Closed at the knot, and went on"
             t.state == Turn.State.Stopped && t.answer.isEmpty() -> "No answer"
             t.state == Turn.State.Stopped -> "Stopped here"
             else -> ""
@@ -348,12 +398,10 @@ class MainActivity : Activity() {
         val a = answer ?: return
         if (s == null) return
         val follow = atEnd()
-        answerNote?.text = if (s.isEmpty()) "Reading your question" else ""
         if (s.isEmpty()) return
-        a.text = Markdown.show(s, u)
         val knot = assistant.knot(assistant.turns.value.lastIndex)
-        if (knot >= 0) a.knot(Markdown.show(s.take(knot), u).length)
-        a.visibility = View.VISIBLE
+        a.show(Markdown.show(s, u), if (knot >= 0) Markdown.show(s.take(knot), u).length else -1, fade = s.length > knot)
+        if (assistant.takeFresh()) a.tie()
         if (follow) toEnd()
     }
 
@@ -377,13 +425,11 @@ class MainActivity : Activity() {
         input.setText("")
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
         input.clearFocus()
-        assistant.ask(q)
-        toEnd()
+        ask(q)
     }
 
     private fun clearChat() {
-        AlertDialog.Builder(this).setTitle("Clear the chat?").setMessage("All questions and answers are deleted from this phone.")
-            .setNegativeButton("Keep", null).setPositiveButton("Clear") { _, _ -> assistant.clear() }.show()
+        question("Clear the chat?", "All questions and answers are deleted from this phone.", "Clear the chat", { assistant.clear() }, "Keep it")
     }
 
     private fun copy(s: String) {
@@ -393,11 +439,24 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------------------------------------ sheets
 
+    /** From the bottom of the screen; scrolls when it is higher than that. */
+    private fun sheet(content: View) = u.sheet(ScrollView(this).apply { addView(content); isVerticalScrollBarEnabled = false })
+
+    private fun question(title: String, about: String, yes: String, onYes: () -> Unit, no: String, onNo: () -> Unit = {}) {
+        val page = u.box(LinearLayout.VERTICAL)
+        val sheet = sheet(page)
+        page.addView(u.text(title, 24f, u.ink, Ui.BOLD))
+        page.addView(u.text(about, 17f, u.ink2, Ui.REGULAR), u.wide(4f, 20f))
+        page.addView(button(yes, dye, WHITE) { sheet.dismiss(); onYes() }, u.wide(0f, 10f))
+        page.addView(button(no, u.wash, u.accent) { sheet.dismiss(); onNo() }, u.wide(0f, 0f))
+        sheet.show()
+    }
+
     private fun chooseModel() {
         val phase = assistant.phase.value
         if (phase == Assistant.Phase.Choose || phase is Assistant.Phase.Getting) return  // on the screen already
         val list = u.box(LinearLayout.VERTICAL)
-        val sheet = u.sheet(list)
+        val sheet = sheet(list)
         list.addView(u.heading("Models"))
         for (m in Model.All) {
             val has = assistant.has(m)
@@ -416,13 +475,12 @@ class MainActivity : Activity() {
     }
 
     private fun delete(m: Model) {
-        AlertDialog.Builder(this).setTitle("Delete ${m.name}?").setMessage("Frees ${m.size}. The chat stays, and is there again when you download the model again.")
-            .setNegativeButton("Keep", null).setPositiveButton("Delete") { _, _ -> assistant.delete(m) }.show()
+        question("Delete ${m.name}?", "Frees ${m.size}. The chat stays, and is there again when you download the model again.", "Delete the model", { assistant.delete(m) }, "Keep it")
     }
 
     private fun about() {
         val page = u.box(LinearLayout.VERTICAL)
-        val sheet = u.sheet(page)
+        val sheet = sheet(page)
         page.addView(u.text("TikauRT", 24f, u.ink, Ui.BOLD))
         page.addView(u.text("Version ${BuildConfig.VERSION_NAME}, an early version. Made from scratch by Vedant Jadhav.", 15f, u.ink2, Ui.REGULAR), u.wide(2f, 14f))
         page.addView(u.text("Your chat stays on this phone. The internet is used only to download a model.", 16f, u.ink, Ui.REGULAR), u.wide(0f, 10f))
@@ -448,9 +506,12 @@ class MainActivity : Activity() {
         val s = listOf("NOTICE", "THIRD_PARTY_NOTICES.md", "LICENSE").joinToString("\n\n\n") { f ->
             javaClass.classLoader?.getResourceAsStream("META-INF/tikaurt/$f")?.use { it.reader().readText() } ?: f
         }
-        val text = u.text("$s\n\n\nThis app also uses Kotlin and AndroidX, Apache License 2.0.", 13f, u.ink, Ui.REGULAR)
-        text.setPadding(u.dp(24f), u.dp(12f), u.dp(24f), u.dp(12f))
-        AlertDialog.Builder(this).setTitle("Licences").setView(ScrollView(this).apply { addView(text) }).setPositiveButton("Close", null).show()
+        val font = resources.openRawResource(dev.tikaurt.chat.R.raw.anek_licence).use { it.reader().readText() }
+        val page = u.box(LinearLayout.VERTICAL)
+        page.addView(u.text("Licences", 24f, u.ink, Ui.BOLD), u.wide(0f, 12f))
+        page.addView(u.text("This app also uses Kotlin and AndroidX (Apache License 2.0) and the font Anek by Ek Type (SIL Open Font License 1.1).\n\n\n" +
+            "${s.replace("`", "")}\n\n\nAnek\n\n$font", 14f, u.ink, Ui.REGULAR))
+        sheet(page).show()
     }
 
     private fun web(address: String) {
@@ -463,6 +524,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val NEWEST = 10
+        const val WHITE = 0xFFFFFFFF.toInt()
+        var greeted = false  // the rope is cut and tied once in the life of the process
         val EXAMPLES = listOf("Explain in simple words how a solar panel works", "Write a polite message asking for a day off", "Give me five ideas for a quick dinner")
     }
 }

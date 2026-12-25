@@ -58,6 +58,10 @@ class Assistant private constructor(private val app: Context) {
     var model: Model? = Model.of(prefs.getString("model", null))
         private set
 
+    /** The last answer has just gone on after the app was closed, and the screen has not shown it yet. */
+    private var fresh = false
+    fun takeFresh(): Boolean = fresh.also { fresh = false }
+
     /** The user has seen an answer go on after the app was closed. */
     val hasSeenKnot: Boolean get() = prefs.getBoolean("seen", false)
 
@@ -95,6 +99,7 @@ class Assistant private constructor(private val app: Context) {
     }
 
     fun get(m: Model, mobileData: Boolean) {
+        model = m
         _phase.value = Phase.Getting("Starting the download", 0, false)
         scope.launch {
             DownloadWorker.start(app, m, mobileData)
@@ -177,6 +182,7 @@ class Assistant private constructor(private val app: Context) {
     /** The app was closed or killed in the middle of the last answer. */
     private suspend fun goOn(c: TikauChat) {
         val already = c.unfinishedAnswer()
+        fresh = already.isNotEmpty()
         if (already.isNotEmpty()) prefs.edit().putInt("knot-${c.name}-${c.turns.value.lastIndex}", already.length).putBoolean("seen", true).apply()
         write(c, c.resume(), already)
     }
@@ -208,9 +214,9 @@ class Assistant private constructor(private val app: Context) {
 
     /** What Android does to apps in the background, at the worst moment: no warning, no chance to save anything. */
     fun killThisApp() {
-        Toast.makeText(app, "Closed in the middle of the answer. Now open TikauRT again.", Toast.LENGTH_LONG).show()
+        Toast.makeText(app, "Closed. Now open TikauRT again.", Toast.LENGTH_LONG).show()
         scope.launch {
-            delay(400)
+            delay(250)
             Process.killProcess(Process.myPid())
         }
     }
