@@ -62,6 +62,8 @@ thrown away: the phone was downloading at the same time.
 
 ## What is left
 
+Later the same day: [four small cores help with prompts](2026-12-25_prompt_cores.md), another 26-46%.
+
 90% of the time is now in the matrix products. In Q4_0, 40 of 112 vector instructions per block turn integers into floats, because every 32
 activations have their own scale. MNN's format has a scale per 128 weights.
 
