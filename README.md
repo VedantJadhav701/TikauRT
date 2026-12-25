@@ -7,7 +7,7 @@
 Runs small language models inside an Android app: offline, with little memory, and still there after Android closes the app.
 
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-3949ab)](LICENSE)
-[![CI](https://github.com/VedantJadhav701/Mobile-inference-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/VedantJadhav701/Mobile-inference-engine/actions/workflows/ci.yml)
+[![CI](https://github.com/VedantJadhav701/TikauRT/actions/workflows/ci.yml/badge.svg)](https://github.com/VedantJadhav701/TikauRT/actions/workflows/ci.yml)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-3949ab)
 ![arm64](https://img.shields.io/badge/CPU-arm64-3949ab)
 ![Library: 0.5 MB](https://img.shields.io/badge/library-0.5%20MB-f9a825)
@@ -117,7 +117,7 @@ The details, with charts: [docs/TikauRT.md](docs/TikauRT.md). Part by part, for 
 
 TikauRT is young. Before you build on it, know this:
 
-- **One phone.** Everything was measured on a Moto G54 with 12 GB of memory. A phone with 4 GB, the kind it is meant for, is [still to be tested](https://github.com/VedantJadhav701/Mobile-inference-engine/issues/4).
+- **One phone.** Everything was measured on a Moto G54 with 12 GB of memory. A phone with 4 GB, the kind it is meant for, is [still to be tested](https://github.com/VedantJadhav701/TikauRT/issues/1).
 - **CPU only, three model families.** llama.cpp, MNN and others run many more models, and use graphics chips.
 - **Others are ahead in places.** On the same two cores MNN reads 1.4 times as fast, and it writes faster. [Where others are ahead](docs/TikauRT.md#where-others-are-ahead).
 - **The interface may still change** until version 1.0.
