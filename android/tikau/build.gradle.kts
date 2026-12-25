@@ -1,7 +1,7 @@
 // Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
 // SPDX-License-Identifier: Apache-2.0
 // The engine as an Android library (AAR): build/outputs/aar/tikau-release.aar
-// As a package for other projects on this computer: ./gradlew :tikau:publishToMavenLocal
+// As a package for other projects on this computer: ./gradlew :tikau:publishToMavenLocal; for Maven Central: scripts/release_bundle.sh
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -61,6 +61,8 @@ val javadocJar by tasks.registering(Jar::class) {
 }
 
 publishing {
+    // Only a folder, for scripts/release_bundle.sh. Nothing is uploaded from here.
+    repositories { maven { name = "bundle"; url = uri(rootProject.file("../build/central")) } }
     publications.register<MavenPublication>("release") {
         groupId = "io.github.vedantjadhav701"
         artifactId = "tikaurt"
@@ -79,12 +81,14 @@ publishing {
             }
             developers {
                 developer {
+                    id = "VedantJadhav701"
                     name = "Vedant Jadhav"
                     url = "https://vedantjadhav-ai.vercel.app"
                 }
             }
             scm {
                 connection = "scm:git:https://github.com/VedantJadhav701/TikauRT.git"
+                developerConnection = "scm:git:https://github.com/VedantJadhav701/TikauRT.git"
                 url = "https://github.com/VedantJadhav701/TikauRT"
             }
         }
