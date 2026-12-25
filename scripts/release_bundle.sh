@@ -25,10 +25,11 @@ done
 for F in .aar .pom .module -sources.jar -javadoc.jar; do
   [ -f "$DIR/tikaurt-$VERSION$F.asc" ] || { echo "missing: tikaurt-$VERSION$F"; exit 1; }
 done
+# Not "unzip -l | grep -q": grep stops at the first match, and unzip then sometimes ends with an error (a closed pipe).
 for F in "$DIR/tikaurt-$VERSION-sources.jar" "$DIR/tikaurt-$VERSION-javadoc.jar"; do
-  unzip -l "$F" | grep -q "NOTICE" || { echo "no NOTICE in $F"; exit 1; }
+  unzip -tqq "$F" NOTICE >/dev/null 2>&1 || { echo "no NOTICE in $F"; exit 1; }
 done
-unzip -p "$DIR/tikaurt-$VERSION.aar" classes.jar > classes.jar; unzip -l classes.jar | grep -q META-INF/tikaurt/NOTICE || { echo "no NOTICE in the library"; exit 1; }
+unzip -p "$DIR/tikaurt-$VERSION.aar" classes.jar > classes.jar; unzip -tqq classes.jar META-INF/tikaurt/NOTICE >/dev/null 2>&1 || { echo "no NOTICE in the library"; exit 1; }
 rm -f classes.jar
 tar -czf "tikaurt-$VERSION-bundle.tar.gz" "${DIR#./}"
 echo "commit $(git rev-parse --short HEAD), key ${KEY: -16}"
