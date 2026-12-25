@@ -155,6 +155,9 @@ For a question about a document the model always takes the most likely words, un
   missing).
 - **Where chats are**: in the app's private storage that is not backed up. They are not encrypted beyond what Android does.
 - **Calls** can come from any thread. `Tikau.load` takes about a second and does not block the caller.
+- **Cores**: the engine picks them itself. Writing uses the fast cores; reading a question also uses up to four small ones, as long as
+  two cores stay free for your app and the system. When your app leaves the screen, Android takes both fast cores away unless a foreground
+  service runs; answers then come at about a third of the speed (Moto G54).
 - **Errors** are a `TikauException` with a message that says what is wrong, for example a question longer than the context.
 
 ## Tested

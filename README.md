@@ -23,7 +23,8 @@ Until 2026-12-25 the code was called `mie`. Older results use that name (`mie_ru
   85-88% of llama.cpp. Llama-3.2-1B and Gemma-3-1B added: identical to HF, phone = desktop; vs llama.cpp
   decode 96-101% / 103-108%, prompt 86-89% / 165-180% ([results](bench/results/2026-12-15_llama3.2_gemma3_1b.md)). Since
   2026-12-25 prompts are read faster: 102% / 240-247%, and 104-113% on Qwen 1.5B
-  ([results](bench/results/2026-12-25_prompt_speed.md)).
+  ([results](bench/results/2026-12-25_prompt_speed.md)), and four small cores now help: another 26-46%
+  ([results](bench/results/2026-12-25_prompt_cores.md)).
   Android test app ([android/](android/README.md)): runs the sustained test unplugged and records how Android ended
   each run (low-memory kill, crash, ...); output identical to `tikau_run`. Q6_K prompt kernel +31-40% (now at Q4_K's rate).
   On battery with the app on screen, 20 min: writing steady at 12.8 tok/s, prompt speed -7% after the phone cut the clock

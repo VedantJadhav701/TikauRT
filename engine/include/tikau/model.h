@@ -93,6 +93,8 @@ struct SessionOptions {
   // threads = fast cores allowed (at most n_threads), pinned to them. Ignores cpus / pin_caller. Results do not
   // depend on it.
   bool adapt_cpus = false;
+  // With adapt_cpus: at most this many slower cores help while a prompt is read (see plan_helpers).
+  int prompt_helpers = 4;
   // Fast path: keep the KV cache in FP16 (half the memory, and long-context attention reads half the bytes). The
   // reference path always uses FP32. Conversion is round-to-nearest-even on write (the same scalar code on every
   // platform) and exact on read, so phone and desktop still agree bit for bit.

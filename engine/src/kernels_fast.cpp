@@ -608,24 +608,18 @@ bool matmul(const Tensor& W, const QuantAct& X, float* Y, ThreadPool& pool, Isa 
     });
     return true;
   }
-  // Prompt: threads take chunks of row groups from a shared counter, so a thread on a slower or busier core simply
-  // does fewer chunks instead of holding the others up (an even split waits for the slowest thread). Rows are
+  // Prompt: threads take chunks of row groups from a shared counter (Dealer), so a thread on a slower or busier core
+  // simply does less instead of holding the others up (an even split waits for the slowest thread). Rows are
   // independent, so the result is the same however they are dealt out. Chunks match the kernels' own weight
   // chunks (chunk_bytes). (Measured on the G54, Qwen2.5-0.5B: prompt +6% on 2 A78, +25% with one A78 busy, 2x on A78+A55.
   // For one-token decode the even split stays: one contiguous stream per thread keeps the prefetchers going, and
   // chunks lost 17% there.)
   const size_t rb = std::max<size_t>(1, W.row_bytes());
   const int64_t target = (X.n_tok > 1 ? chunk_bytes(X) : 16384) / static_cast<int64_t>(rb) / kRowGroup;
-  const int64_t even = (groups + 4 * nth_run - 1) / (4 * nth_run);  // at least ~4 chunks per thread
-  const int64_t chunk = std::max<int64_t>(1, std::min(target, even));
-  std::atomic<int64_t> next{0};
-  pool.run([&](int, int) {
-    for (;;) {
-      const int64_t g0 = next.fetch_add(chunk, std::memory_order_relaxed);
-      if (g0 >= groups) break;
-      const int64_t o0 = g0 * kRowGroup, o1 = std::min(n_out, (g0 + chunk) * kRowGroup);
-      matmul_rows(W, X, Y, o0, o1, isa);
-    }
+  Dealer deal(pool, groups, target);
+  pool.run([&](int tid, int) {
+    for (int64_t g0, g1; deal.take(tid, &g0, &g1);)
+      matmul_rows(W, X, Y, g0 * kRowGroup, std::min(n_out, g1 * kRowGroup), isa);
   });
   return true;
 }

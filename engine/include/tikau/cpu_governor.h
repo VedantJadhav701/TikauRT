@@ -26,6 +26,12 @@ struct CpuCore {
 // id first. Pure function, for tests.
 std::vector<int> plan_cpus(std::vector<CpuCore> allowed, int max_threads);
 
+// Slower cores that help the planned ones (`main`, from plan_cpus) to read a prompt, fastest first, at most max_helpers.
+// Two of the allowed cores are always left alone, for the app's own screen and the system. Empty if `main` are already
+// the slowest kind (app in the background). Not for one-token decode: it is limited by memory, and slower cores only
+// hold it up. Pure function, for tests.
+std::vector<int> plan_helpers(std::vector<CpuCore> allowed, const std::vector<int>& main, int max_helpers);
+
 // The CPUs this process may run on now, with their capacities (probes by widening the calling thread's affinity
 // and reading back what the kernel allows, then restores it).
 std::vector<CpuCore> allowed_cores();
@@ -69,25 +75,31 @@ class DecodeTuner {
 
 class CpuGovernor {
  public:
-  // max_threads: the most threads to use (the pool's size).
-  explicit CpuGovernor(int max_threads) : max_threads_(max_threads) {}
+  // max_threads: the most threads to use; max_helpers: the most slower cores to add for prompts. The pool's size is the
+  // sum of both.
+  explicit CpuGovernor(int max_threads, int max_helpers = 0) : max_threads_(max_threads), max_helpers_(max_helpers) {}
 
   // Call before each eval of n_tok tokens, from the thread that calls pool.run(). Re-plans (set_active + repin) when
   // the calling thread's affinity is no longer the one this governor set, or on the first call; then puts the pool
-  // on the planned cores (prompt) or the tuner's cores (one-token decode). Returns true if it re-planned.
+  // on the planned cores (prompt; with the helpers from kHelpFrom tokens on) or the tuner's cores (one-token decode). Returns true if it re-planned.
   bool check(ThreadPool& pool, int64_t n_tok = 1);
   // After a one-token eval that took `seconds`: feed the decode tuner.
   void decode_done(ThreadPool& pool, double seconds);
 
+  static constexpr int64_t kHelpFrom = 16;
+
   const std::vector<int>& cpus() const { return cpus_; }
+  const std::vector<int>& helpers() const { return helpers_; }
   int replans() const { return replans_; }
   // e.g. "2 thread(s) on cpu7,6 (allowed 0-7)", plus "; decode on cpu6" while the tuner has dropped a core.
   std::string describe() const;
 
  private:
   void apply(ThreadPool& pool, const std::vector<int>& use);
-  int max_threads_;
+  int max_threads_, max_helpers_;
   std::vector<int> cpus_;     // planned cores, fastest first
+  std::vector<int> helpers_;  // slower ones, for prompts
+  std::vector<CpuCore> allowed_;
   std::vector<int> applied_;  // cores the pool is on now
   DecodeTuner tuner_;
   int replans_ = 0;

@@ -111,6 +111,7 @@ int main(int argc_in, char** argv_in) {
     else if ((a == "-t" || a == "--threads") && i + 1 < argc_in) opt.n_threads = std::atoi(argv_in[++i]);
     else if (a == "--cpus" && i + 1 < argc_in) { opt.cpus = parse_cpus(argv_in[++i]); opt.pin_caller = true; }
     else if (a == "--adapt") opt.adapt_cpus = true;
+    else if (a == "--helpers" && i + 1 < argc_in) opt.prompt_helpers = std::atoi(argv_in[++i]);
     else if (a == "--kv-f16") opt.kv_f16 = true;
     else if (a == "--window" && i + 1 < argc_in) window = std::atoi(argv_in[++i]);
     else if (a == "--keep" && i + 1 < argc_in) keep = std::atoi(argv_in[++i]);
