@@ -18,6 +18,20 @@ jobs:
       - name: Unit tests
         run: cd build && ./tikau_tests .
 
+  # The kernels that run on phones, on a real arm64 processor.
+  neon:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build -j
+      - name: Unit tests, with the NEON kernels
+        run: |
+          cd build && ./tikau_tests . | tee tests.log; test "${PIPESTATUS[0]}" = 0
+          grep -q "^kernels: neon-dotprod" tests.log
+
   android:
     runs-on: ubuntu-24.04
     steps:
