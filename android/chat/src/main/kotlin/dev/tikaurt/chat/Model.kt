@@ -38,7 +38,8 @@ class Model(name: String, val word: String, val about: String, key: String? = nu
 
         fun of(key: String?) = All.firstOrNull { it.key == key }
 
-        fun size(bytes: Long) = if (bytes >= 950_000_000) "%.1f GB".format(java.util.Locale.US, bytes / 1e9) else "${(bytes + 500_000) / 1_000_000} MB"
+        /** With a space at which the line does not break. */
+        fun size(bytes: Long) = if (bytes >= 950_000_000) "%.1f\u00A0GB".format(java.util.Locale.US, bytes / 1e9) else "${(bytes + 500_000) / 1_000_000}\u00A0MB"
     }
 }
 

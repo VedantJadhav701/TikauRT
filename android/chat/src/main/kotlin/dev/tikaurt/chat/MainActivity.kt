@@ -113,7 +113,7 @@ class MainActivity : Activity() {
         name.addView(ImageView(this).apply { setImageResource(R.drawable.ic_down); imageTintList = ColorStateList.valueOf(u.ink2) }, Ui.size(u.dp(22f), u.dp(22f), 0f))
         val pick = u.box(LinearLayout.VERTICAL)
         pick.addView(name)
-        pick.addView(state)
+        pick.addView(state, Ui.size(Ui.WRAP, Ui.WRAP, 0f))  // else as wide as the name above it
         pick.setPadding(u.dp(8f), u.dp(4f), u.dp(8f), u.dp(4f))
         pick.background = u.touch(null, 12f, u.accent)
         pick.setOnClickListener { chooseModel() }

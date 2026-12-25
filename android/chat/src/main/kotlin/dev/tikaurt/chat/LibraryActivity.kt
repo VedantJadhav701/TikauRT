@@ -79,7 +79,9 @@ class LibraryActivity : Activity() {
         row.setPadding(0, u.dp(12f), 0, u.dp(12f))
         row.background = u.touch(null, 12f, u.accent)
         val line = u.box(LinearLayout.HORIZONTAL)
-        line.addView(u.text(m.weight, 24f, u.ink, Ui.BOLD).apply { fontFeatureSettings = "tnum" }, Ui.size(u.dp(80f), Ui.WRAP, 0f))
+        // As wide as the widest, also when the user has large text.
+        val weight = u.text(m.weight, 24f, u.ink, Ui.BOLD).apply { fontFeatureSettings = "tnum" }
+        line.addView(weight, Ui.size(weight.paint.measureText("000M").toInt() + u.dp(14f), Ui.WRAP, 0f))
         val words = u.box(LinearLayout.VERTICAL)
         words.addView(u.text("${m.word}, ${m.size}", 17f, u.ink, Ui.MEDIUM))
         val note = u.text(m.about, 15f, u.ink2, Ui.REGULAR)
