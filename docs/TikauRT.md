@@ -190,7 +190,7 @@ The engine's code is our own, except for a few small pieces named in [THIRD_PART
 |---|---|---|---|
 | **CPU governor.** One cheap check before each step notices that Android took a core away, and moves the work to the best cores left | Writing in the background 7.35 to 15.5 tok/s | Ours | [Test](../bench/results/2026-12-16_cpu_governor.md) |
 | **Dealing out work in pieces.** A core that another app keeps busy takes fewer; one that holds the others back is dropped | Prompts 35% faster with a busy core | Known idea for the pieces; dropping a core is ours | [Test](../bench/results/2026-12-16_cpu_governor.md) |
-| **Small cores help with prompts.** The work is dealt out by speed, so nobody waits for a small core at the end. Writing stays on the fast cores, and small cores are added only while two others stay free | Prompts 26 to 46% faster, with the same bits as result | Known idea to share by speed; when to use which cores is ours | [Test](../bench/results/2026-12-25_prompt_cores.md) |
+| **Small cores help with prompts.** The work is dealt out by speed, so nobody waits for a small core at the end. Writing stays on the fast cores, and small cores are added only while two others stay free | Prompts 26 to 46% faster, with the same bits as result; 16% less battery for the same text with the screen on (Llama, one run) | Known idea to share by speed; when to use which cores is ours | [Test](../bench/results/2026-12-25_prompt_cores.md), [battery](../bench/results/2026-12-25_prompt_energy.md) |
 | **Interleaved kernels.** The numbers of 8 tokens lie side by side, so one instruction stream serves all 8 | Prompts 4.5 to 15% faster per step, with the same bits as result | Known idea, our code | [Test](../bench/results/2026-12-25_prompt_speed.md) |
 | **Attention in blocks.** Four tokens and all heads that share a piece of the cache use it while it is close to the core | Prompts from 22.2 to 25.8 tok/s | Known idea, our code | [Test](../bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md) |
 | **Prompt lookup.** Guesses that a phrase repeats and checks several tokens at once. The text stays the same | 30 to 62% faster writing in three tasks that repeat their input; nothing elsewhere | Known idea | [Test](../bench/results/2026-12-23_lookup.md) |
@@ -236,6 +236,7 @@ Moto G54 5G (Dimensity 7020: two Cortex-A78 and six Cortex-A55 cores), 12 GB of 
 Every test has its own page, also the ones that went against us.
 
 - 2026-12-25: [Reading prompts faster](../bench/results/2026-12-25_prompt_speed.md)
+- 2026-12-25: [What the small cores cost in battery](../bench/results/2026-12-25_prompt_energy.md)
 - 2026-12-25: [Reading prompts on the small cores too](../bench/results/2026-12-25_prompt_cores.md)
 - 2026-12-25: [Quality of long chats after many cuts](../bench/results/2026-12-25_long_chats.md)
 - 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
