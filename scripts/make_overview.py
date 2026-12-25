@@ -450,8 +450,8 @@ DOC = [
       ["3", "llama.cpp", "11.61 tok/s", "45.5 tok/s", "913 MB"], ["4", "TikauRT", "11.63 tok/s", "44.1 tok/s", "32 MB"]]),
     ("h3", "In the background"),
     ("fig", background_chart, "When the user leaves the app, Android takes one of the two fast cores away without telling the app. TikauRT notices and moves "
-     "its work. Qwen 2.5 0.5B, app with a foreground service (a running notification). Without one Android takes both fast cores, and answers get much slower: "
-     "Llama 3.2 1B then wrote 3.4 tok/s.",
+     "its work. Qwen 2.5 0.5B, app with a foreground service (a running notification). Without one Android takes both fast cores, and freezes the app soon after another "
+     "one is opened; the answer then goes on when the app is opened again. " + L("Test", "2026-12-25_background_answer.md") + ".",
      ["", "Without the CPU governor", "With it"], [["Writing", "7.35 tok/s", "15.5 tok/s"], ["Reading the prompt", "26.7 tok/s", "51.0 tok/s"]]),
     ("h3", "Accuracy"),
     ("fig", quality_chart, "How much worse the model predicts a test text than with exact arithmetic (perplexity; lower is better). Qwen 2.5 1.5B.",
