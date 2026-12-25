@@ -108,6 +108,8 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private View settingsPage;
     private LinearLayout messages;
+    private static final int NEWEST = 6;
+    private int shown = NEWEST;  // entries on screen: every one costs memory, 40 long ones 16 MB and more
     private ScrollView scroll;
     private TextView modelName, state, notice;
     private EditText input;
@@ -401,6 +403,7 @@ public class MainActivity extends Activity {
             live.setLength(0);
         }
         transcript.save();
+        shown = NEWEST;
         showMessages();
     }
 
@@ -873,6 +876,26 @@ public class MainActivity extends Activity {
     }
 
     private void showMessages() {
+        fillMessages();
+        if (running != null) toEnd();
+    }
+
+    /** Puts older entries above those on screen, which stay where they are. */
+    private void showEarlier() {
+        int below = messages.getHeight() - scroll.getScrollY();
+        shown += 2 * NEWEST;
+        fillMessages();
+        messages.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                messages.getViewTreeObserver().removeOnPreDrawListener(this);
+                scroll.scrollTo(0, messages.getHeight() - below);
+                return true;
+            }
+        });
+    }
+
+    private void fillMessages() {
         messages.removeAllViews();
         runningView = null;
         runningNote = null;
@@ -881,7 +904,14 @@ public class MainActivity extends Activity {
             return;
         }
         int firstSeen = firstSeen();
-        for (int i = 0; i < transcript.entries.size(); i++) {
+        int from = Math.max(0, transcript.entries.size() - shown);
+        if (from > 0) {
+            LinearLayout.LayoutParams p = Ui.size(Ui.WRAP, Ui.WRAP, 0);
+            p.gravity = Gravity.CENTER_HORIZONTAL;
+            p.topMargin = u.dp(12);
+            messages.addView(u.button("Show earlier messages", false, this::showEarlier), p);
+        }
+        for (int i = from; i < transcript.entries.size(); i++) {
             Transcript.Entry e = transcript.entries.get(i);
             if (i == firstSeen) {
                 messages.addView(u.rule(), u.wide(20, 0));
@@ -931,7 +961,6 @@ public class MainActivity extends Activity {
                 foot.addView(u.icon(R.drawable.ic_copy, "Copy the answer", u.ink2, () -> copy("Answer", e.answer)));
             }
         }
-        if (running != null) toEnd();
     }
 
     /** Index of the oldest entry the model had in view for its last answer; -1 if that is all of them. */
