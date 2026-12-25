@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- Only to download the model; everything else is offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- The three for DownloadWorker: the download goes on while the user does something else. -->
+    <!-- For AnswerService and DownloadWorker: they go on while the user does something else. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Only for DownloadWorker. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="TikauRT sample" android:networkSecurityConfig="@xml/network" android:theme="@android:style/Theme.DeviceDefault.DayNight" android:allowBackup="false">
@@ -15,6 +16,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".AnswerService" android:exported="false" android:foregroundServiceType="shortService" />
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />
     </application>
 </manifest>

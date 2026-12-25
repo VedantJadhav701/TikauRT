@@ -39,6 +39,8 @@ class SampleActivity : Activity() {
     private var chat: TikauChat? = null
     private var writing: Job? = null
     private var document: Document? = null
+    private var pieces = 0  // of the answer being written, for the test of the speed in the background
+    private var service = true
     private val early = ArrayList<Intent>()  // came while the model was loading
     private lateinit var text: TextView
     private lateinit var input: EditText
@@ -137,7 +139,12 @@ class SampleActivity : Activity() {
     private fun show(answer: Flow<String>) {
         writing = scope.launch {
             try {
-                answer.collect { text.append(it) }
+                pieces = 0
+                (if (service) AnswerService.around(this@SampleActivity, answer) else answer).collect {
+                    text.append(it)
+                    pieces++
+                }
+                Log.i("sample", "pieces: $pieces")
                 text.append("\n" + hint(chat?.turns?.value?.lastOrNull()))
                 Log.i("sample", "answer: " + chat?.turns?.value?.lastOrNull()?.let { "${it.state} ${it.answer.replace("\n", "\\n")}" })
             } catch (e: TikauException) {
@@ -147,6 +154,11 @@ class SampleActivity : Activity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (writing?.isActive == true) Log.i("sample", "left: $pieces")
+    }
+
     override fun onDestroy() {
         scope.cancel()
         tikau?.close()
@@ -154,7 +166,7 @@ class SampleActivity : Activity() {
     }
 
     // For the test scripts (scripts/phone/library_test.sh, download_test.sh): am start with --es ask "..." [--es schema '{...}'] [--es doc file] [--es chat name] or
-    // --es do clear, stop, turns; --ez leave true: do not go on; --es url, --es sha256: get this model, --ez worker true: in the background
+    // --es do clear, stop, turns; --ez leave true: do not go on; --es url, --es sha256: get this model, --ez worker true: in the background; --ez service false: without AnswerService
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (chat == null) early += intent else command(intent)
@@ -163,6 +175,7 @@ class SampleActivity : Activity() {
     private fun command(intent: Intent) {
         intent.getStringExtra("chat")?.let { name -> chat = tikau?.chat(name)?.also(::showTurns) }
         val c = chat ?: return
+        service = intent.getBooleanExtra("service", true)
         intent.getStringExtra("ask")?.let {
             text.append("\n> $it\n")
             val doc = intent.getStringExtra("doc")?.let { name -> Document(File(getExternalFilesDir(null), name).readText()) }
