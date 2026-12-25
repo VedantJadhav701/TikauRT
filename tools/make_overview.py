@@ -374,9 +374,9 @@ DOC = [
           "outside libraries. Its name comes from the Hindi word *tikau*, durable, and that is the aim: a chat that keeps going when the phone "
           "is hot, busy or short of memory."),
     ("p", "On our test phone, a mid-range Moto G54, it **writes as fast as llama.cpp**, the best-known engine of this kind, while using **11 to 28 "
-          "times less private memory**. In 50 stress runs the app was killed 60 times, and **no answer was lost**."),
+          "times less private memory**. In 100 stress runs over two nights the app was killed 120 times, and **no answer was lost**."),
     ("tiles", [("32 MB", "private memory, against 913 MB with llama.cpp", "Llama 3.2 1B, 20-minute test"),
-               ("50 of 50", "answers finished with the right text", "after 60 kills of the app"),
+               ("100 of 100", "answers finished with the right text", "after 120 kills of the app"),
                ("0.04 s", "to bring back a long chat, instead of 29.5 s", "1,176 tokens, Llama 3.2 1B"),
                ("2.4×", "llama.cpp's speed at reading prompts", "Gemma 3 1B and Qwen 2.5 0.5B only")]),
     ("note", "*Private memory* is memory Android cannot take back without closing the app. The model file itself (about 800 MB) also sits in "
@@ -390,8 +390,8 @@ DOC = [
          "llama.cpp with default settings, 2 threads. " + L("20-minute test", "2026-12-24_compare_sustained.md") + ", "
          + L("memory", "2026-12-15_phase2_qwen1.5b_q4_0.md")],
         ["**Never lost an answer in our stress test**",
-         "50 runs, 60 kills (30 by Android for lack of memory, 30 forced by us). Every answer finished with exactly the same text",
-         "Llama 3.2 1B and Gemma 3 1B, 450-token answers. " + L("Stress test", "2026-12-24_app_stress.md")],
+         "100 runs, 120 kills (60 by Android for lack of memory, 60 forced by us). Every answer finished with exactly the same text",
+         "Llama 3.2 1B and Gemma 3 1B, 450-token answers. " + L("First night", "2026-12-24_app_stress.md") + ", " + L("second night", "2026-12-25_app_stress.md")],
         ["**Brings a long chat back in under 50 ms**",
          "41 to 44 ms from the saved file; reading the text again took 29.5 s",
          "The file was probably still in the phone's memory; from flash it may take longer. " + L("Saved chats", "2026-12-23_session_file.md")],
@@ -451,14 +451,15 @@ DOC = [
      ["Model format", "TikauRT", "llama.cpp"], [["Q4_0", "+0.16%", "+1.31%"], ["Q4_K_M", "+0.76%", "+1.68%"]]),
     ("h3", "Reliability"),
     ("table", "Reliability tests in the app", ["Test", "Runs", "Result"], [
-        ["App in the background, memory filled until Android kills it", "20", "20 answers finished, same text"],
-        ["App on screen, memory filled by a tool that Android cannot close", "10", "App killed each time; 10 answers finished, same text"],
-        ["App killed directly at a random moment, every other run twice", "20", "20 answers finished, same text"],
+        ["App in the background, memory filled until Android kills it", "40", "40 answers finished, same text"],
+        ["App on screen, memory filled by a tool that Android cannot close", "20", "App killed each time; 20 answers finished, same text"],
+        ["App killed directly at a random moment, every other run twice", "40", "40 answers finished, same text"],
         ["App on screen, memory filled by an ordinary background app", "7", "App stayed alive in all 7; Android closed the other app"],
+        ["Three 10-minute chats with the faster prompt code", "85 answers", "All as expected, no crash, no slow-down"],
         ["Battery saver switched on and off during answers, on screen and in the background", "14 answers", "14 answers finished, same text; the speed was the same with and without it"],
         ["Three 30-minute chats, one per model", "244 answers", "All as expected, no crash, no slow-down"],
     ]),
-    ("p", "Details: " + L("stress runs and chats", "2026-12-24_app_stress.md") + ", " + L("app on screen", "2026-12-24_front_kill.md") + ", "
+    ("p", "Details: " + L("stress runs and chats", "2026-12-24_app_stress.md") + ", " + L("the second night", "2026-12-25_app_stress.md") + ", " + L("app on screen", "2026-12-24_front_kill.md") + ", "
           + L("battery saver", "2026-12-25_battery_saver.md") + "."),
 
     ("h2", "architecture", "Architecture"),
@@ -563,6 +564,7 @@ DOC = [
     ("p", "Moto G54 5G (Dimensity 7020: two Cortex-A78 and six Cortex-A55 cores), 12 GB of memory, Android 15. TikauRT and llama.cpp (version cc08aba) ran the same "
           "model, with 2 threads on the two fast cores. For TikauRT the file was packed beforehand, which changes only the order of the bytes. "
           "llama.cpp's 1,031 MB with Qwen comes from a run with 4 threads, which changes private memory very little. "
+          "The faster prompt code of 25 December came after the memory comparison and " + L("adds 1 to 5 MB", "2026-12-25_app_stress.md") + ". "
           "Speeds move by 5 to 10% with the phone's temperature. Every run, with its raw data, is in "
           "[bench/results](../bench/results/). Speeds are in tokens per second (tok/s); a token is a word or part of one."),
     ("h2", "results", "All results"),

@@ -6,12 +6,12 @@ Made from scratch by **[Vedant Jadhav](https://vedantjadhav-ai.vercel.app)**.
 
 TikauRT runs AI language models on an ordinary Android phone, without internet. We wrote the engine ourselves in C++, without outside libraries. Its name comes from the Hindi word *tikau*, durable, and that is the aim: a chat that keeps going when the phone is hot, busy or short of memory.
 
-On our test phone, a mid-range Moto G54, it **writes as fast as llama.cpp**, the best-known engine of this kind, while using **11 to 28 times less private memory**. In 50 stress runs the app was killed 60 times, and **no answer was lost**.
+On our test phone, a mid-range Moto G54, it **writes as fast as llama.cpp**, the best-known engine of this kind, while using **11 to 28 times less private memory**. In 100 stress runs over two nights the app was killed 120 times, and **no answer was lost**.
 
 |   |   |   |
 |---|---|---|
 | **32 MB** | private memory, against 913 MB with llama.cpp | Llama 3.2 1B, 20-minute test |
-| **50 of 50** | answers finished with the right text | after 60 kills of the app |
+| **100 of 100** | answers finished with the right text | after 120 kills of the app |
 | **0.04 s** | to bring back a long chat, instead of 29.5 s | 1,176 tokens, Llama 3.2 1B |
 | **2.4×** | llama.cpp's speed at reading prompts | Gemma 3 1B and Qwen 2.5 0.5B only |
 
@@ -24,7 +24,7 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 | Claim | What we measured | Conditions |
 |---|---|---|
 | **Writes as fast as llama.cpp, with 11 to 28 times less private memory** | Typical round 11.6 tok/s for both; 32 against 913 MB. With Qwen 2.5 1.5B: 95 against 1,031 MB | llama.cpp with default settings, 2 threads. [20-minute test](../bench/results/2026-12-24_compare_sustained.md), [memory](../bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md) |
-| **Never lost an answer in our stress test** | 50 runs, 60 kills (30 by Android for lack of memory, 30 forced by us). Every answer finished with exactly the same text | Llama 3.2 1B and Gemma 3 1B, 450-token answers. [Stress test](../bench/results/2026-12-24_app_stress.md) |
+| **Never lost an answer in our stress test** | 100 runs, 120 kills (60 by Android for lack of memory, 60 forced by us). Every answer finished with exactly the same text | Llama 3.2 1B and Gemma 3 1B, 450-token answers. [First night](../bench/results/2026-12-24_app_stress.md), [second night](../bench/results/2026-12-25_app_stress.md) |
 | **Brings a long chat back in under 50 ms** | 41 to 44 ms from the saved file; reading the text again took 29.5 s | The file was probably still in the phone's memory; from flash it may take longer. [Saved chats](../bench/results/2026-12-23_session_file.md) |
 | **Reads prompts at least as fast as llama.cpp, and about 2.4 times as fast on some models** | Gemma 3 1B: 2.40 to 2.47 times. Qwen 2.5 0.5B: 2.35 to 2.68 times. Llama 3.2 1B and Qwen 2.5 1.5B: 1.02 to 1.13 times | 512-token prompts, 2 threads. The large lead only with model files using a format (Q5_0) that the llama.cpp version we tested does not speed up. [Prompt speed](../bench/results/2026-12-25_prompt_speed.md) |
 | **Twice as fast in the background as without our core control** | Writing 7.35 to 15.5 tok/s, prompts 26.7 to 51.0 | TikauRT with and without its CPU governor, Qwen 2.5 0.5B. Other engines not tested. [CPU governor](../bench/results/2026-12-16_cpu_governor.md) |
@@ -109,14 +109,15 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 
 | Test | Runs | Result |
 |---|---|---|
-| App in the background, memory filled until Android kills it | 20 | 20 answers finished, same text |
-| App on screen, memory filled by a tool that Android cannot close | 10 | App killed each time; 10 answers finished, same text |
-| App killed directly at a random moment, every other run twice | 20 | 20 answers finished, same text |
+| App in the background, memory filled until Android kills it | 40 | 40 answers finished, same text |
+| App on screen, memory filled by a tool that Android cannot close | 20 | App killed each time; 20 answers finished, same text |
+| App killed directly at a random moment, every other run twice | 40 | 40 answers finished, same text |
 | App on screen, memory filled by an ordinary background app | 7 | App stayed alive in all 7; Android closed the other app |
+| Three 10-minute chats with the faster prompt code | 85 answers | All as expected, no crash, no slow-down |
 | Battery saver switched on and off during answers, on screen and in the background | 14 answers | 14 answers finished, same text; the speed was the same with and without it |
 | Three 30-minute chats, one per model | 244 answers | All as expected, no crash, no slow-down |
 
-Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [app on screen](../bench/results/2026-12-24_front_kill.md), [battery saver](../bench/results/2026-12-25_battery_saver.md).
+Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [the second night](../bench/results/2026-12-25_app_stress.md), [app on screen](../bench/results/2026-12-24_front_kill.md), [battery saver](../bench/results/2026-12-25_battery_saver.md).
 
 ## Architecture
 
@@ -224,7 +225,7 @@ The engine's code is our own, except for a few small pieces named in [THIRD_PART
 
 ## How we measured
 
-Moto G54 5G (Dimensity 7020: two Cortex-A78 and six Cortex-A55 cores), 12 GB of memory, Android 15. TikauRT and llama.cpp (version cc08aba) ran the same model, with 2 threads on the two fast cores. For TikauRT the file was packed beforehand, which changes only the order of the bytes. llama.cpp's 1,031 MB with Qwen comes from a run with 4 threads, which changes private memory very little. Speeds move by 5 to 10% with the phone's temperature. Every run, with its raw data, is in [bench/results](../bench/results/). Speeds are in tokens per second (tok/s); a token is a word or part of one.
+Moto G54 5G (Dimensity 7020: two Cortex-A78 and six Cortex-A55 cores), 12 GB of memory, Android 15. TikauRT and llama.cpp (version cc08aba) ran the same model, with 2 threads on the two fast cores. For TikauRT the file was packed beforehand, which changes only the order of the bytes. llama.cpp's 1,031 MB with Qwen comes from a run with 4 threads, which changes private memory very little. The faster prompt code of 25 December came after the memory comparison and [adds 1 to 5 MB](../bench/results/2026-12-25_app_stress.md). Speeds move by 5 to 10% with the phone's temperature. Every run, with its raw data, is in [bench/results](../bench/results/). Speeds are in tokens per second (tok/s); a token is a word or part of one.
 
 ## All results
 
@@ -235,6 +236,7 @@ Every test has its own page, also the ones that went against us.
 - 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
 - 2026-12-25: [Questions about a document: fewer made-up answers](../bench/results/2026-12-25_document_answers.md)
 - 2026-12-25: [Android's battery saver](../bench/results/2026-12-25_battery_saver.md)
+- 2026-12-25: [The stress test again, with the new prompt code](../bench/results/2026-12-25_app_stress.md)
 - 2026-12-24: [TikauRT, llama.cpp and MNN in turns](../bench/results/2026-12-24_side_by_side.md)
 - 2026-12-24: [JSON answers, model download, questions about a document](../bench/results/2026-12-24_json_download_documents.md)
 - 2026-12-24: [Why Android killed the app on screen: the test did it](../bench/results/2026-12-24_front_kill.md)
