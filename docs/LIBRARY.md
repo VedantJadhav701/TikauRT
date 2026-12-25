@@ -169,7 +169,8 @@ On a Moto G54 (Android 15) through the sample app, as a shrunk release build. No
   ([results](../bench/results/2026-12-25_download_internet.md)).
 - A separate app built with only the AAR file, Kotlin 2.1 and the code on this page. Built, not run.
 - [examples/first-app](../examples/first-app): GitHub builds it from the package after every change. Also built with Gradle 9.9.4, Android Gradle Plugin
-  9.5.3 and Kotlin 2.5.0.
+  9.5.3 and Kotlin 2.5.0. Run on the Moto G54: the end of the download (the last 5 MB), checking, converting, a question, a force-stop in the middle
+  of the answer; it went on by itself after opening the app.
 
 ## Licence
 
