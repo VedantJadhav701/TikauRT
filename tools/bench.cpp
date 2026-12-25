@@ -52,7 +52,7 @@ Stat stat(const std::vector<double>& v) {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::fprintf(stderr, "usage: tikau_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--kv-f16] [-d depth] [--ref] [--csv]\n");
+    std::fprintf(stderr, "usage: tikau_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--helpers 4] [--kv-f16] [-d depth] [--ref] [--csv]\n");
     return 2;
   }
   int n_prompt = 512, n_gen = 128, reps = 3, depth = 0;
@@ -67,6 +67,7 @@ int main(int argc, char** argv) {
     else if (a == "-t" && i + 1 < argc) opt.n_threads = std::atoi(argv[++i]);
     else if (a == "--cpus" && i + 1 < argc) { opt.cpus = parse_cpus(argv[++i]); opt.pin_caller = true; }
     else if (a == "--adapt") opt.adapt_cpus = true;
+    else if (a == "--helpers" && i + 1 < argc) opt.prompt_helpers = std::atoi(argv[++i]);
     else if (a == "--kv-f16") opt.kv_f16 = true;
     else if (a == "--ref") opt.fast = false;
     else if (a == "--csv") csv = true;

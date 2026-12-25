@@ -62,6 +62,23 @@ std::vector<int> plan_cpus(std::vector<CpuCore> allowed, int max_threads) {
   return out;
 }
 
+std::vector<int> plan_helpers(std::vector<CpuCore> allowed, const std::vector<int>& main, int max_helpers) {
+  constexpr int kLeaveFree = 2;
+  std::vector<int> out;
+  if (allowed.empty()) return out;
+  std::sort(allowed.begin(), allowed.end(), [](const CpuCore& a, const CpuCore& b) {
+    return a.capacity != b.capacity ? a.capacity > b.capacity : a.id > b.id;
+  });
+  const int top = allowed[0].capacity;
+  int left = static_cast<int>(allowed.size()) - static_cast<int>(main.size()) - kLeaveFree;
+  for (const CpuCore& c : allowed) {
+    if (static_cast<long>(c.capacity) * 5 >= static_cast<long>(top) * 4) continue;  // fast tier: plan_cpus decides
+    if (left-- <= 0 || static_cast<int>(out.size()) >= max_helpers) break;
+    out.push_back(c.id);
+  }
+  return out;
+}
+
 std::vector<CpuCore> allowed_cores() {
   std::vector<CpuCore> out;
 #if defined(__linux__) || defined(__ANDROID__)
@@ -157,6 +174,11 @@ void CpuGovernor::apply(ThreadPool& pool, const std::vector<int>& use) {
   if (use == applied_) return;
   pool.set_active(static_cast<int>(use.size()));
   pool.repin(use);
+  std::vector<int> speeds;
+  for (int id : use)
+    for (const CpuCore& c : allowed_)
+      if (c.id == id) speeds.push_back(c.capacity);
+  pool.set_speeds(speeds);
   applied_ = use;
 }
 
@@ -169,7 +191,9 @@ bool CpuGovernor::check(ThreadPool& pool, int64_t n_tok) {
   if (!same) {
     const std::vector<CpuCore> allowed = allowed_cores();
     if (allowed.empty()) return false;
+    allowed_ = allowed;
     cpus_ = plan_cpus(allowed, std::min(max_threads_, pool.size()));
+    helpers_ = plan_helpers(allowed, cpus_, std::min(max_helpers_, pool.size() - static_cast<int>(cpus_.size())));
     tuner_.reset(static_cast<int>(cpus_.size()));
     applied_.clear();
     pool.set_timing(true);
@@ -179,6 +203,7 @@ bool CpuGovernor::check(ThreadPool& pool, int64_t n_tok) {
     std::string on;
     for (size_t i = 0; i < cpus_.size(); ++i) on += (i ? "," : "") + std::to_string(cpus_[i]);
     desc_ = std::to_string(cpus_.size()) + " thread(s) on cpu" + on + " (allowed " + ranges(ids) + ")";
+    if (!helpers_.empty()) desc_ += ", prompts also on cpu" + ranges(helpers_);
     replanned = true;
   }
   if (n_tok > 1) {
@@ -188,6 +213,7 @@ bool CpuGovernor::check(ThreadPool& pool, int64_t n_tok) {
     for (int i : tuner_.cores()) use.push_back(cpus_[static_cast<size_t>(i)]);
     for (int c : cpus_)
       if (std::find(use.begin(), use.end(), c) == use.end()) use.push_back(c);
+    if (n_tok >= kHelpFrom) use.insert(use.end(), helpers_.begin(), helpers_.end());
     apply(pool, use);
   } else {
     std::vector<int> use;

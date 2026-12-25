@@ -318,8 +318,9 @@ bool Session::init(const Model& model, int64_t n_ctx, std::string* err, const Se
   if (opt_.fast) {
     fast_.reset(new Fast);
     if (opt_.adapt_cpus) {
-      fast_->pool.reset(new ThreadPool(opt_.n_threads));
-      fast_->gov.reset(new CpuGovernor(opt_.n_threads));
+      const int helpers = std::max(0, opt_.prompt_helpers);
+      fast_->pool.reset(new ThreadPool(opt_.n_threads + helpers));
+      fast_->gov.reset(new CpuGovernor(opt_.n_threads, helpers));
     } else {
       fast_->pool.reset(new ThreadPool(opt_.n_threads, opt_.cpus, opt_.pin_caller));
     }

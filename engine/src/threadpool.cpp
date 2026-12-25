@@ -45,7 +45,7 @@ bool pin_thread(int tid, int cpu) {
 bool pin_current_thread(int cpu) { return pin_thread(0, cpu); }
 
 ThreadPool::ThreadPool(int n_threads, const std::vector<int>& cpus, bool pin_caller)
-    : n_(n_threads < 1 ? 1 : n_threads > 255 ? 255 : n_threads), tids_(static_cast<size_t>(n_)), cpus_(cpus), busy_(static_cast<size_t>(n_), 0.0) {
+    : n_(n_threads < 1 ? 1 : n_threads > 255 ? 255 : n_threads), tids_(static_cast<size_t>(n_)), cpus_(cpus), speeds_(static_cast<size_t>(n_), 1), busy_(static_cast<size_t>(n_), 0.0) {
   active_.store(n_);
   for (auto& t : tids_) t.store(0);
   if (pin_caller && !cpus_.empty()) pin_current_thread(cpus_[0]);
@@ -62,7 +62,8 @@ void ThreadPool::set_active(int n) {
     active_.store(n, std::memory_order_release);
     active_gen_ = state_.load(std::memory_order_acquire) >> 8;
   }
-  cv_.notify_all();  // reactivated workers wake up; deactivated ones notice at their next wait
+  cv_idle_.notify_all();  // reactivated workers wake up
+  cv_.notify_all();       // deactivated ones that were waiting for a job move over
 }
 
 bool ThreadPool::repin(const std::vector<int>& cpus) {
@@ -80,6 +81,7 @@ ThreadPool::~ThreadPool() {
     state_.store(((state_.load() >> 8) + 1) << 8);  // a new generation that includes nobody
   }
   cv_.notify_all();
+  cv_idle_.notify_all();
   for (auto& t : threads_) t.join();
 }
 
@@ -128,7 +130,7 @@ void ThreadPool::worker(int id) {
     if (id >= active_.load(std::memory_order_acquire)) {
       // Inactive: sleep (no spinning on a core the active threads may need) until reactivated or stopped.
       std::unique_lock<std::mutex> lock(mu_);
-      cv_.wait(lock, [&] { return stop_.load() || id < active_.load(std::memory_order_acquire); });
+      cv_idle_.wait(lock, [&] { return stop_.load() || id < active_.load(std::memory_order_acquire); });
       if (stop_.load()) return;
       seen = active_gen_;  // jobs published after set_active are ours (one may already be out)
       continue;

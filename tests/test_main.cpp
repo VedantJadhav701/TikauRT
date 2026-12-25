@@ -844,6 +844,36 @@ static void test_cpu_plan() {
   CHECK((plan_cpus(tri, 3) == std::vector<int>{7, 6, 5}));
   CHECK(plan_cpus({}, 2).empty());
   CHECK(plan_cpus(g54, 0).empty());
+
+  // Helpers for prompts: slower cores only, two cores stay free.
+  CHECK((plan_helpers(g54, {7, 6}, 4) == std::vector<int>{5, 4, 3, 2}));
+  CHECK((plan_helpers(g54, {7, 6}, 8) == std::vector<int>{5, 4, 3, 2}));
+  CHECK((plan_helpers(g54, {7, 6}, 1) == std::vector<int>{5}));
+  CHECK(plan_helpers(g54, {7, 6}, 0).empty());
+  CHECK((plan_helpers(fg, {6}, 4) == std::vector<int>{5, 4, 3, 2}));
+  CHECK(plan_helpers(little, {3, 2}, 4).empty());
+  CHECK(plan_helpers({}, {}, 4).empty());
+
+  // Dealer: every item once, whatever the speeds; slow threads take less at a time.
+  for (int nth : {1, 2, 6}) {
+    ThreadPool pool(nth);
+    if (nth == 6) pool.set_speeds({1024, 1024, 299, 299, 299, 299});
+    for (int64_t n : {1, 5, 64, 2048}) {
+      std::vector<std::atomic<int>> seen(static_cast<size_t>(n));
+      for (auto& s : seen) s.store(0);
+      Dealer deal(pool, n, 100);
+      std::atomic<bool> fits{true};
+      pool.run([&](int id, int) {
+        for (int64_t b, e; deal.take(id, &b, &e);) {
+          if (e <= b || e - b > (id < 2 ? 100 : 29)) fits.store(false);
+          for (int64_t i = b; i < e; ++i) seen[static_cast<size_t>(i)].fetch_add(1);
+        }
+      });
+      bool once = true;
+      for (auto& s : seen) once = once && s.load() == 1;
+      CHECK(once && fits.load());
+    }
+  }
 #if defined(__linux__) || defined(__ANDROID__)
   // Live: the governor plans on this machine and does not re-plan while nothing changes.
   CHECK(!allowed_cores().empty());
