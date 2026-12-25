@@ -182,3 +182,37 @@ class SendButton(private val u: Ui, private val dye: Int) : View(u.a) {
         return ch(24) or ch(16) or ch(8) or ch(0)
     }
 }
+
+/** A download as a thread that grows from left to right, with the knot at its end. */
+class ThreadBar(context: Context, private val thread: Int, private val rest: Int, private val knot: Int, private val dp: Float) : View(context) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private var shown = -1f
+    private var target = 0f
+    private var last = 0L
+
+    /** 0 to 1. */
+    fun progress(f: Float) {
+        target = f
+        if (shown < 0 || f < shown - 0.02f || !ValueAnimator.areAnimatorsEnabled()) shown = f
+        last = 0
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        if (last != 0L) shown += (target - shown) * (1 - exp(-(now - last) / 350f))
+        last = now
+        val r = 4.5f * dp
+        val y = height / 2f
+        val x = r + (width - 2 * r) * shown
+        p.strokeWidth = dp
+        p.color = rest
+        c.drawLine(r, y, width - r, y, p)
+        p.strokeWidth = 2.5f * dp
+        p.color = thread
+        c.drawLine(r, y, x, y, p)
+        p.color = knot
+        c.drawCircle(x, y, r, p)
+        if (abs(target - shown) > 0.0005f) postInvalidateOnAnimation() else last = 0
+    }
+}

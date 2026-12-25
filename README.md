@@ -78,12 +78,16 @@ if (chat.unfinished) chat.resume().collect { piece -> textView.append(piece) }
 <details>
 <summary><b>Models that work</b></summary>
 
-| Model | Size of the file | Licence of the model |
-|---|---|---|
-| Qwen 2.5, 0.5B | 0.4 GB | Apache 2.0 |
-| Qwen 2.5, 1.5B | about 1 GB | Apache 2.0 |
-| Llama 3.2, 1B | about 0.8 GB | Llama 3.2 Community License |
-| Gemma 3, 1B | about 0.8 GB | Gemma Terms of Use |
+| Model | Size of the file | Writes, on a Moto G54 | Licence of the model |
+|---|---|---|---|
+| Gemma 3, 270M | 0.3 GB | 33 tokens per second | Gemma Terms of Use |
+| SmolLM2, 360M | 0.4 GB | 25 | Apache 2.0 |
+| Qwen 2.5 and Qwen 2.5 Coder, 0.5B | 0.4 GB | 24 | Apache 2.0 |
+| Gemma 3, 1B | 0.8 GB | 12 | Gemma Terms of Use |
+| Llama 3.2, 1B | 0.8 GB | 13 | Llama 3.2 Community License |
+| Qwen 2.5 and Qwen 2.5 Coder, 1.5B | 1.0 GB | 10 | Apache 2.0 |
+| SmolLM2, 1.7B | 1.1 GB | 9 | Apache 2.0 |
+| Llama 3.2, 3B | 2.0 GB | 5 | Llama 3.2 Community License |
 
 As GGUF files in `Q4_K_M`, `Q4_0` or `Q8_0`. Models of this size make mistakes; do not use their answers unchecked.
 

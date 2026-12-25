@@ -55,6 +55,10 @@ class Assistant private constructor(private val app: Context) {
     val live: StateFlow<String?> = _live
     val problem: StateFlow<String?> = _problem
 
+    /** Counts models that were deleted, for whoever shows which there are. */
+    private val _deleted = MutableStateFlow(0)
+    val deleted: StateFlow<Int> = _deleted
+
     var model: Model? = Model.of(prefs.getString("model", null))
         private set
 
@@ -86,6 +90,7 @@ class Assistant private constructor(private val app: Context) {
                     return@launch
                 }
                 _phase.value = Phase.Loading
+                DownloadWorker.forgetReady(app, m)
                 val t = Tikau.load(app, file.file).also { tikau = it }
                 val c = t.chat(m.key).also { chat = it }
                 _turns.value = c.turns.value
@@ -142,7 +147,10 @@ class Assistant private constructor(private val app: Context) {
                 prefs.edit().remove("model").apply()
                 _phase.value = Phase.Choose
             }
+            DownloadWorker.forgetReady(app, m)
+            DownloadWorker.stop(app, m)  // it may have been started since the user was asked
             withContext(Dispatchers.IO) { m.file(app).delete() }
+            _deleted.value++
         }
     }
 

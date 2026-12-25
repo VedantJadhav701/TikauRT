@@ -51,15 +51,37 @@ if (chat.unfinished) chat.resume().collect { piece -> textView.append(piece) }  
 
 ## Get the model
 
-Put the address of a GGUF file and its checksum into the app; the library downloads, checks and converts it on the phone.
+From version 0.2.0 on, a name is enough for the models TikauRT was tested with; the library downloads, checks and converts them on the phone.
 
 ```kotlin
-val model = ModelDownload(context, "https://huggingface.co/…/resolve/main/model-Q4_K_M.gguf", sha256 = "…")
+val model = Models["qwen2.5:0.5b"].download(context)
 if (!model.ready) model.start().collect { progressBar.progress = it.percent }
 val tikau = Tikau.load(context, model.file)
 ```
 
-- Interrupted by a lost connection, or because the app was closed or killed, it goes on where it stopped when `start()` is called again.
+| Name | Download | Licence | |
+|---|---|---|---|
+| `qwen2.5:0.5b` | 398 MB | Apache 2.0 | quick, good to begin with |
+| `qwen2.5:1.5b` | 986 MB | Apache 2.0 | better answers |
+| `qwen2.5-coder:0.5b` | 398 MB | Apache 2.0 | program code |
+| `qwen2.5-coder:1.5b` | 986 MB | Apache 2.0 | program code |
+| `smollm2:360m` | 386 MB | Apache 2.0 | English only |
+| `smollm2:1.7b` | 1.1 GB | Apache 2.0 | English only |
+| `llama3.2:1b` | 808 MB | Llama 3.2 Community License | |
+| `llama3.2:3b` | 2.0 GB | Llama 3.2 Community License | slow on mid-range phones |
+| `gemma3:270m` | 292 MB | Gemma Terms of Use | tiny and fast |
+| `gemma3:1b` | 806 MB | Gemma Terms of Use | |
+
+Llama and Gemma have rules of their own, for you and for the people who use your app: read the licence (`ModelInfo.licenceUrl`) before you offer them.
+`Models.all` lists all of them, for a screen to choose from as in the [chat app](../android/chat); `Models.onPhone(context)` those that are downloaded.
+
+Any other model of these families works by its address and checksum:
+
+```kotlin
+val model = ModelDownload(context, "https://huggingface.co/…/resolve/main/model-Q4_K_M.gguf", sha256 = "…")
+```
+
+- Interrupted by a lost connection, or because the app was closed or killed, it goes on where it stopped when `start()` is called again. `model.unfinished` says how many bytes are there.
 - Add `<uses-permission android:name="android.permission.INTERNET" />` to your manifest. The library does not ask for it itself.
 - The size on the phone is the file's; while converting, twice that. `model.delete()` removes it.
 - It runs as long as your app does; the next section lets it go on in the background. On mobile data, ask the user first: these files have

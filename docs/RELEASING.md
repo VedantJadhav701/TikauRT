@@ -29,7 +29,7 @@ repository). After two years: `gpg --quick-set-expire <number> 2y`, and send it 
 ## Every version
 
 1. Set `version` in `android/tikau/build.gradle.kts` and the date in [CHANGELOG.md](../CHANGELOG.md); merge it into `main`.
-2. Run the [checks](BUILDING.md#checks), on the phone too.
+2. Run the [checks](BUILDING.md#checks), on the phone too, and `node scripts/check_models.js`: are the models still at their addresses?
 3. Build the package from that commit and test an app with exactly this file before it is uploaded. It asks for the key's password and uploads nothing:
    ```bash
    scripts/release_bundle.sh

@@ -2,15 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package dev.tikaurt.chat
 
-import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -20,7 +16,6 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -49,6 +44,7 @@ import kotlinx.coroutines.launch
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var assistant: Assistant
+    private lateinit var kit: Kit
     private lateinit var u: Ui
     private lateinit var modelName: TextView
     private lateinit var state: TextView
@@ -102,17 +98,10 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------------------------------------ the frame
 
     private fun build() {
-        u = Ui(this, resources.getFont(dev.tikaurt.chat.R.font.anek))
-        dye = getColor(dev.tikaurt.chat.R.color.dye)
-        val root = FrameLayout(this)
-        root.setBackgroundColor(u.ground)
-        Ui.insets(root)
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
-            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.decorView.post { window.insetsController?.setSystemBarsAppearance(if (resources.getBoolean(R.bool.light_bars)) light else 0, light) }
-        }
-        window.decorView.setBackgroundColor(u.ground)
+        kit = Kit(this)
+        u = kit.u
+        dye = kit.dye
+        val root = kit.root()
 
         val page = u.box(LinearLayout.VERTICAL)
         val top = u.box(LinearLayout.HORIZONTAL)
@@ -123,8 +112,9 @@ class MainActivity : Activity() {
         name.addView(modelName, Ui.size(Ui.WRAP, Ui.WRAP, 0f))
         name.addView(ImageView(this).apply { setImageResource(R.drawable.ic_down); imageTintList = ColorStateList.valueOf(u.ink2) }, Ui.size(u.dp(22f), u.dp(22f), 0f))
         val pick = u.box(LinearLayout.VERTICAL)
-        pick.addView(name)
-        pick.addView(state)
+        // Each as wide as its own text: the wider one makes the width.
+        pick.addView(name, Ui.size(Ui.WRAP, Ui.WRAP, 0f))
+        pick.addView(state, Ui.size(Ui.WRAP, Ui.WRAP, 0f))
         pick.setPadding(u.dp(8f), u.dp(4f), u.dp(8f), u.dp(4f))
         pick.background = u.touch(null, 12f, u.accent)
         pick.setOnClickListener { chooseModel() }
@@ -245,8 +235,7 @@ class MainActivity : Activity() {
         content.addView(word, Ui.size(Ui.MATCH, (w * 0.4f).toInt(), 0f).apply { leftMargin = -u.dp(20f); rightMargin = -u.dp(20f) })
     }
 
-    private fun button(s: String, fill: Int, ink: Int, act: () -> Unit) =
-        u.button(s, true) { act() }.apply { background = u.touch(u.round(fill, 26f), 26f, ink); setTextColor(ink); textSize = 17f; minHeight = u.dp(54f) }.pressable()
+    private fun button(s: String, fill: Int, ink: Int, act: () -> Unit) = kit.button(s, fill, ink, act)
 
     private fun showModels() {
         content.addView(View(this), Ui.size(1, 0, 1f))
@@ -256,10 +245,10 @@ class MainActivity : Activity() {
         content.addView(u.text("Tikau is Hindi for durable. The chat runs on this phone, without internet. If Android closes the app in the middle of an answer, the answer goes on where it stopped.", 17f, u.ink2, Ui.REGULAR), u.wide(0f, 22f))
         content.addView(u.text("It needs a model, once:", 17f, u.ink, Ui.MEDIUM), u.wide(0f, 8f))
         val options = u.box(LinearLayout.VERTICAL)
-        val go = button("", dye, WHITE) { if (assistant.has(chosen)) assistant.open(chosen) else get(chosen) }
+        val go = button("", dye, Kit.WHITE) { if (assistant.has(chosen)) assistant.open(chosen) else get(chosen) }
         fun draw() {
             options.removeAllViews()
-            for (m in Model.All) {
+            for (m in FIRST) {
                 val on = m == chosen
                 val row = u.box(LinearLayout.HORIZONTAL)
                 row.background = u.touch(u.round(if (on) u.wash else 0, 18f), 18f, u.accent)
@@ -278,20 +267,13 @@ class MainActivity : Activity() {
         }
         draw()
         content.addView(options, u.wide(0f, 12f).apply { leftMargin = -u.dp(6f); rightMargin = -u.dp(6f) })
-        content.addView(go, u.wide(0f, 12f))
-        content.addView(u.text("Free models by the Qwen team, from huggingface.co", 14f, u.ink2, Ui.REGULAR).apply { gravity = Gravity.CENTER }, u.wide(0f, 8f))
+        content.addView(go, u.wide(0f, 4f))
+        content.addView(u.button("See all models", false) { library() }.apply { background = u.touch(null, 24f, u.accent); textSize = 17f }, u.wide(0f, 4f))
+        content.addView(u.text("Free models, from huggingface.co", 14f, u.ink2, Ui.REGULAR).apply { gravity = Gravity.CENTER }, u.wide(0f, 8f))
         content.addView(View(this), Ui.size(1, 0, 1f))
     }
 
-    private fun get(m: Model) {
-        // Without the permission the download works too, only the notification is missing.
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        val net = getSystemService(ConnectivityManager::class.java)
-        val mobile = net.getNetworkCapabilities(net.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-        if (!mobile && !net.isActiveNetworkMetered) return assistant.get(m, mobileData = false)
-        question("No Wi-Fi", "The model has ${m.size}. Downloading it over mobile data may cost money.",
-            "Wait for Wi-Fi", { assistant.get(m, mobileData = false) }, "Use mobile data") { assistant.get(m, mobileData = true) }
-    }
+    private fun get(m: Model) = kit.beforeDownload(m) { mobile -> assistant.get(m, mobile) }
 
     private fun showDownload(waits: Boolean) {
         content.addView(View(this), Ui.size(1, 0, 1f))
@@ -301,7 +283,7 @@ class MainActivity : Activity() {
         barStep = u.text("", 19f, u.ink, Ui.MEDIUM).also { content.addView(it, u.wide(0f, 8f)) }
         val m = assistant.model
         content.addView(u.text(if (waits) "It goes on by itself when there is Wi-Fi." else "Only this once. You can leave the app; if the connection breaks, it goes on where it was.", 17f, u.ink2, Ui.REGULAR), u.wide(0f, 22f))
-        if (waits && m != null) content.addView(button("Use mobile data", dye, WHITE) { assistant.get(m, mobileData = true) }, u.wide(0f, 10f))
+        if (waits && m != null) content.addView(button("Use mobile data", dye, Kit.WHITE) { assistant.get(m, mobileData = true) }, u.wide(0f, 10f))
         content.addView(button("Stop", u.wash, u.accent) { assistant.stopGetting() }, u.wide(0f, 0f))
         content.addView(View(this), Ui.size(1, 0, 1f))
     }
@@ -328,7 +310,7 @@ class MainActivity : Activity() {
         content.addView(u.text("Nothing you write leaves it.", 17f, u.ink2, Ui.REGULAR), u.wide(0f, 24f))
         content.addView(View(this), Ui.size(1, 0, 1f))
         // Questions that are not sent yet: a tap sends them.
-        for ((i, s) in EXAMPLES.withIndex()) {
+        for ((i, s) in (assistant.model?.family ?: Family.Qwen).examples.withIndex()) {
             val r = u.dp(22f).toFloat()
             val b = u.text(s, 17f, u.accent, Ui.MEDIUM).apply {
                 val shape = u.round(0, 22f).apply { cornerRadii = floatArrayOf(r, r, r, r, r / 4, r / 4, r, r); setStroke(u.dp(1.5f), u.accent) }
@@ -339,6 +321,14 @@ class MainActivity : Activity() {
             content.addView(b, Ui.size(Ui.WRAP, Ui.WRAP, 0f).apply { gravity = Gravity.END; topMargin = u.dp(10f) })
             entrances.enter(b, "example$i", u.dp(80f).toFloat(), 0f, 120L * i + 200)
         }
+    }
+
+    private fun library() = startActivity(Intent(this, LibraryActivity::class.java))
+
+    /** Back from the library, where a model may have come or gone. */
+    override fun onRestart() {
+        super.onRestart()
+        if (assistant.phase.value == Assistant.Phase.Choose) show()
     }
 
     private fun ask(q: String) {
@@ -357,7 +347,7 @@ class MainActivity : Activity() {
 
     private fun showTurn(i: Int, t: Turn, last: Boolean) {
         val r = u.dp(22f).toFloat()
-        val q = u.text(t.question, 17f, WHITE, Ui.MEDIUM).apply {
+        val q = u.text(t.question, 17f, Kit.WHITE, Ui.MEDIUM).apply {
             background = u.round(dye, 22f).apply { cornerRadii = floatArrayOf(r, r, r, r, r / 4, r / 4, r, r) }
             setPadding(u.dp(18f), u.dp(12f), u.dp(18f), u.dp(12f))
             maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
@@ -432,7 +422,7 @@ class MainActivity : Activity() {
     }
 
     private fun clearChat() {
-        question("Clear the chat?", "All questions and answers are deleted from this phone.", "Clear the chat", { assistant.clear() }, "Keep it")
+        kit.question("Clear the chat?", "All questions and answers are deleted from this phone.", "Clear the chat", { assistant.clear() }, "Keep it")
     }
 
     private fun copy(s: String) {
@@ -442,64 +432,37 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------------------------------------ sheets
 
-    /** From the bottom of the screen; scrolls when it is higher than that. */
-    private fun sheet(content: View) = u.sheet(ScrollView(this).apply { addView(content); isVerticalScrollBarEnabled = false })
-
-    private fun question(title: String, about: String, yes: String, onYes: () -> Unit, no: String, onNo: () -> Unit = {}) {
-        val page = u.box(LinearLayout.VERTICAL)
-        val sheet = sheet(page)
-        page.addView(u.text(title, 24f, u.ink, Ui.BOLD))
-        page.addView(u.text(about, 17f, u.ink2, Ui.REGULAR), u.wide(4f, 20f))
-        page.addView(button(yes, dye, WHITE) { sheet.dismiss(); onYes() }, u.wide(0f, 10f))
-        page.addView(button(no, u.wash, u.accent) { sheet.dismiss(); onNo() }, u.wide(0f, 0f))
-        sheet.show()
-    }
-
+    /** The models on this phone, to change between them; the others are in the library. */
     private fun chooseModel() {
-        val phase = assistant.phase.value
-        if (phase == Assistant.Phase.Choose || phase is Assistant.Phase.Getting) return  // on the screen already
+        val here = Model.All.filter { assistant.has(it) }
+        if (here.isEmpty()) return library()
         val list = u.box(LinearLayout.VERTICAL)
-        val sheet = sheet(list)
-        list.addView(u.heading("Models"))
-        for (m in Model.All) {
-            val has = assistant.has(m)
-            val now = m == assistant.model
-            val control: View = if (!has) u.button("Get", false) { sheet.dismiss(); get(m) }
-                else u.icon(R.drawable.ic_trash, "Delete ${m.name}", u.ink2) { sheet.dismiss(); delete(m) }
-            val row = u.row(m.name + if (now) ", in use" else "", "${m.size}. ${m.about}", control)
-            if (has && !now) {
-                row.background = u.touch(null, 12f, u.accent)
-                row.setOnClickListener { sheet.dismiss(); assistant.open(m) }
-            }
+        val sheet = kit.sheet(list)
+        list.addView(u.text("Chat with", 24f, u.ink, Ui.BOLD), u.wide(0f, 6f))
+        for (m in here) {
+            val now = m == assistant.model && assistant.phase.value == Assistant.Phase.Ready
+            val mark = if (now) ImageView(this).apply { setImageResource(R.drawable.ic_check); imageTintList = ColorStateList.valueOf(u.accent); contentDescription = "In use" } else null
+            val row = u.row(m.name, m.about, mark)
+            row.background = u.touch(null, 12f, u.accent)
+            row.setOnClickListener { sheet.dismiss(); if (!now) assistant.open(m) }
             list.addView(row)
         }
-        list.addView(u.text("Each model has a chat of its own.", 13f, u.ink2, Ui.REGULAR), u.wide(4f, 0f))
+        list.addView(u.text("Each model has a chat of its own.", 14f, u.ink2, Ui.REGULAR), u.wide(4f, 16f))
+        list.addView(button("Model library", u.wash, u.accent) { sheet.dismiss(); library() }, u.wide(0f, 0f))
         sheet.show()
-    }
-
-    private fun delete(m: Model) {
-        question("Delete ${m.name}?", "Frees ${m.size}. The chat stays, and is there again when you download the model again.", "Delete the model", { assistant.delete(m) }, "Keep it")
     }
 
     private fun about() {
         val page = u.box(LinearLayout.VERTICAL)
-        val sheet = sheet(page)
+        val sheet = kit.sheet(page)
         page.addView(u.text("TikauRT", 24f, u.ink, Ui.BOLD))
         page.addView(u.text("Version ${BuildConfig.VERSION_NAME}, an early version. Made from scratch by Vedant Jadhav.", 15f, u.ink2, Ui.REGULAR), u.wide(2f, 14f))
         page.addView(u.text("Your chat stays on this phone. The internet is used only to download a model.", 16f, u.ink, Ui.REGULAR), u.wide(0f, 10f))
-        fun line(s: String, act: () -> Unit) {
-            page.addView(u.rule())
-            page.addView(u.text(s, 16f, u.accent, Ui.MEDIUM).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                minHeight = u.dp(52f)
-                background = u.touch(null, 8f, u.accent)
-                setOnClickListener { act() }
-            }, u.wide(0f, 0f))
-        }
+        fun line(s: String, act: () -> Unit) = kit.line(page, s, act)
         if (assistant.live.value != null) line("Close the app in the middle of this answer") { sheet.dismiss(); assistant.killThisApp() }
-        line("For app developers: the library and its code") { web("https://github.com/VedantJadhav701/TikauRT") }
-        line("Tell us what does not work") { web("https://github.com/VedantJadhav701/TikauRT/issues") }
-        line("Vedant Jadhav's website") { web("https://vedantjadhav-ai.vercel.app") }
+        line("For app developers: the library and its code") { kit.web("https://github.com/VedantJadhav701/TikauRT") }
+        line("Tell us what does not work") { kit.web("https://github.com/VedantJadhav701/TikauRT/issues") }
+        line("Vedant Jadhav's website") { kit.web("https://vedantjadhav-ai.vercel.app") }
         line("Licences") { sheet.dismiss(); licences() }
         sheet.show()
     }
@@ -514,21 +477,12 @@ class MainActivity : Activity() {
         page.addView(u.text("Licences", 24f, u.ink, Ui.BOLD), u.wide(0f, 12f))
         page.addView(u.text("This app also uses Kotlin and AndroidX (Apache License 2.0) and the font Anek by Ek Type (SIL Open Font License 1.1).\n\n\n" +
             "${s.replace("`", "")}\n\n\nAnek\n\n$font", 14f, u.ink, Ui.REGULAR))
-        sheet(page).show()
-    }
-
-    private fun web(address: String) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
-        } catch (e: android.content.ActivityNotFoundException) {
-            Toast.makeText(this, address, Toast.LENGTH_LONG).show()
-        }
+        kit.sheet(page).show()
     }
 
     private companion object {
         const val NEWEST = 10
-        const val WHITE = 0xFFFFFFFF.toInt()
+        val FIRST = Model.All.take(2)
         var greeted = false  // the rope is cut and tied once in the life of the process
-        val EXAMPLES = listOf("Explain in simple words how a solar panel works", "Write a polite message asking for a day off", "Give me five ideas for a quick dinner")
     }
 }

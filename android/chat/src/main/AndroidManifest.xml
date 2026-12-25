@@ -24,6 +24,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".LibraryActivity" android:exported="false" android:label="Model library" android:parentActivityName=".MainActivity" android:launchMode="singleTop" />
         <service android:name=".AnswerService" android:exported="false" android:foregroundServiceType="shortService" />
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />
     </application>
