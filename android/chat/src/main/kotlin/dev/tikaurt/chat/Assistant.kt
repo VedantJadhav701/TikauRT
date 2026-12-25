@@ -90,6 +90,7 @@ class Assistant private constructor(private val app: Context) {
                     return@launch
                 }
                 _phase.value = Phase.Loading
+                DownloadWorker.forgetReady(app, m)
                 val t = Tikau.load(app, file.file).also { tikau = it }
                 val c = t.chat(m.key).also { chat = it }
                 _turns.value = c.turns.value
@@ -146,6 +147,7 @@ class Assistant private constructor(private val app: Context) {
                 prefs.edit().remove("model").apply()
                 _phase.value = Phase.Choose
             }
+            DownloadWorker.forgetReady(app, m)
             DownloadWorker.stop(app, m)  // it may have been started since the user was asked
             withContext(Dispatchers.IO) { m.file(app).delete() }
             _deleted.value++

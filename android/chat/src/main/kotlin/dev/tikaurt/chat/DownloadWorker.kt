@@ -57,7 +57,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
             }
             // The user is waiting for the first model; one that came beside a chat is announced.
-            if (Assistant.of(applicationContext).model != model) tell(id + 100, "${model.name} is ready to chat")
+            if (Assistant.of(applicationContext).model != model) tell(READY + Model.All.indexOf(model), "${model.name} is ready to chat")
             Result.success()
         } catch (e: TikauException) {
             // Tried again after 30 s, 1 min, 2 min, 4 min.
@@ -79,11 +79,16 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         private const val ID = 10  // and the next ones: each model has its own notification
+        private const val READY = 110
         // Not "unmetered": Android says that of some mobile networks too.
         private val WIFI = Constraints.Builder().setRequiredNetworkRequest(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
             NetworkType.UNMETERED,
         ).build()
+
+        /** Takes "is ready to chat" away: the user is there already, or the model is gone. */
+        fun forgetReady(context: Context, model: Model) =
+            context.getSystemService(NotificationManager::class.java).cancel(READY + Model.All.indexOf(model))
 
         /** Starts it, or changes on which networks it may run. */
         suspend fun start(context: Context, model: Model, mobileData: Boolean) {
