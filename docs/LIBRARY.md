@@ -90,6 +90,27 @@ The manifest needs, besides `INTERNET`:
 - From Android 15 on, such a service may run 6 hours a day; a slower download goes on the next time.
 - Google Play asks apps with a `dataSync` service to explain what it is for.
 
+## Finish an answer in the background
+
+When the user leaves your app, Android takes the fast cores from it, and may freeze it. A short foreground service prevents that while an
+answer is written. The sample has one to copy, [AnswerService.kt](../android/sample/src/main/kotlin/dev/tikaurt/sample/AnswerService.kt),
+about 80 lines:
+
+```kotlin
+AnswerService.around(context, chat.send(question)).collect { piece -> textView.append(piece) }
+```
+
+```xml
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<!-- in <application> -->
+<service android:name=".AnswerService" android:exported="false" android:foregroundServiceType="shortService" />
+```
+
+- Android allows such a service about 3 minutes, and only an app that is on the screen can start it. Collect the answer in a scope that
+  outlives the screen; one that ends when the user leaves stops the answer.
+- When the time is up, the service ends itself. The answer then goes on slowly, or when the app is opened again: it is saved while it is written.
+- With the screen off the phone may still go to sleep in the middle of an answer. It goes on when the phone wakes up.
+
 ## Answers as JSON
 
 ```kotlin
