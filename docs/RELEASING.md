@@ -34,12 +34,12 @@ repository). After two years: `gpg --quick-set-expire <number> 2y`, and send it 
    ```bash
    scripts/release_bundle.sh
    ```
-4. On <https://central.sonatype.com>, *Publish Component*: the name `tikaurt 0.1.0` and the file `build/central/tikaurt-0.1.0-bundle.tar.gz`.
+4. On <https://central.sonatype.com>, *Publish Component*: the name `tikaurt <version>` and the file `build/central/tikaurt-<version>-bundle.tar.gz`.
 5. The site checks it. If it says *Validated*, it is **not public yet**: look at the list of files, then either *Publish* or *Drop*.
    *Validated* is about names, signatures and checksums; whether the library works, only our own checks say.
 6. After it has appeared on Maven Central, set the new version in
    [the example app](../examples/first-app), the README, FIRST_APP.md and LIBRARY.md; GitHub then builds the example with it. Tag the commit that the
-   script named: `git tag v0.1.0 <commit> && git push origin v0.1.0`.
+   script named: `git tag v<version> <commit> && git push origin v<version>`.
 
 # Publishing the app
 
