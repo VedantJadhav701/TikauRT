@@ -31,6 +31,8 @@ for F in "$DIR/tikaurt-$VERSION-sources.jar" "$DIR/tikaurt-$VERSION-javadoc.jar"
 done
 unzip -p "$DIR/tikaurt-$VERSION.aar" classes.jar > classes.jar; unzip -tqq classes.jar META-INF/tikaurt/NOTICE >/dev/null 2>&1 || { echo "no NOTICE in the library"; exit 1; }
 rm -f classes.jar
+unzip -p "$DIR/tikaurt-$VERSION.aar" jni/arm64-v8a/libtikau_jni.so > lib.so; node ../../scripts/check_page_size.js lib.so || exit 1
+rm -f lib.so
 tar -czf "tikaurt-$VERSION-bundle.tar.gz" "${DIR#./}"
 echo "commit $(git rev-parse --short HEAD), key ${KEY: -16}"
 tar -tzf "tikaurt-$VERSION-bundle.tar.gz" | grep -vE "/$|\.(sha256|sha512)$"

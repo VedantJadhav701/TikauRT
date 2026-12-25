@@ -11,3 +11,5 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../.. tikau)
 
 add_library(tikau_jni SHARED tikau_jni.cpp)
 target_link_libraries(tikau_jni PRIVATE tikau log)
+# For phones with 16 KB memory pages; Google Play asks for it. NDK r28 and later do it by themselves.
+target_link_options(tikau_jni PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
