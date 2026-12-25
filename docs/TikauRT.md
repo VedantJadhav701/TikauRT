@@ -26,7 +26,8 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 | **Writes as fast as llama.cpp, with 11 to 28 times less private memory** | Typical round 11.6 tok/s for both; 32 against 913 MB. With Qwen 2.5 1.5B: 95 against 1,031 MB | llama.cpp with default settings, 2 threads. [20-minute test](../bench/results/2026-12-24_compare_sustained.md), [memory](../bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md) |
 | **Never lost an answer in our stress test** | 100 runs, 120 kills (60 by Android for lack of memory, 60 forced by us). Every answer finished with exactly the same text | Llama 3.2 1B and Gemma 3 1B, 450-token answers. [First night](../bench/results/2026-12-24_app_stress.md), [second night](../bench/results/2026-12-25_app_stress.md) |
 | **Brings a long chat back in under 50 ms** | 41 to 44 ms from the saved file; reading the text again took 29.5 s | The file was probably still in the phone's memory; from flash it may take longer. [Saved chats](../bench/results/2026-12-23_session_file.md) |
-| **Reads prompts at least as fast as llama.cpp, and about 2.4 times as fast on some models** | Gemma 3 1B: 2.40 to 2.47 times. Qwen 2.5 0.5B: 2.35 to 2.68 times. Llama 3.2 1B and Qwen 2.5 1.5B: 1.02 to 1.13 times | 512-token prompts, 2 threads. The large lead only with model files using a format (Q5_0) that the llama.cpp version we tested does not speed up. [Prompt speed](../bench/results/2026-12-25_prompt_speed.md) |
+| **Reads prompts at least as fast as llama.cpp, and about 2.4 times as fast on some models** | Gemma 3 1B: 2.40 to 2.47 times. Qwen 2.5 0.5B: 2.35 to 2.68 times. Llama 3.2 1B and Qwen 2.5 1.5B: 1.02 to 1.13 times | 512-token prompts, both on the 2 fast cores. The large lead only with model files using a format (Q5_0) that the llama.cpp version we tested does not speed up. [Prompt speed](../bench/results/2026-12-25_prompt_speed.md) |
+| **Reads prompts as fast as MNN, when each engine may use the small cores too** | 52.6 against 49.7 tok/s for MNN's best setting and 44.5 for llama.cpp's | Qwen 2.5 1.5B in 4 bits, 512-token prompt, 4 rounds; one model, one phone. On the 2 fast cores alone MNN is 1.4 times as fast. [Prompts on more cores](../bench/results/2026-12-25_prompt_cores.md) |
 | **Twice as fast in the background as without our core control** | Writing 7.35 to 15.5 tok/s, prompts 26.7 to 51.0 | TikauRT with and without its CPU governor, Qwen 2.5 0.5B. Other engines not tested. [CPU governor](../bench/results/2026-12-16_cpu_governor.md) |
 | **Loses less accuracy to speed shortcuts than llama.cpp** | 0.16% against 1.31%, and 0.76% against 1.68% (perplexity above the exact calculation) | Qwen 2.5 1.5B in two formats, 5,100 tokens of one test text. [Quality](../bench/results/2026-12-15_quality_perplexity.md) |
 | **Writing speed holds for 20 minutes on battery** | 12.79 tok/s at the start, 12.78 at the end. Prompt speed fell 7% when the phone lowered its clock | Llama 3.2 1B, app on screen, one run. [Battery test](../bench/results/2026-12-23_app_battery_llama1b.md) |
@@ -35,7 +36,8 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 
 ## Where others are ahead
 
-- **MNN, Alibaba's engine, reads prompts 1.4 times as fast as TikauRT.** Four rounds in turns with Qwen 2.5 1.5B: 57.2 against 40.5 tok/s with MNN's model file mapped, and then it needs about as little private memory (94 against 86 MB). It also wrote 15 to 20% faster; the evening before, writing was level in that mode. The two use different 4-bit formats. [Side by side](../bench/results/2026-12-25_prompt_speed.md).
+- **MNN, Alibaba's engine, does more per core.** On the two fast cores it reads prompts 1.4 times as fast as TikauRT (57.2 against 40.5 tok/s, Qwen 2.5 1.5B); TikauRT is level only because it uses four small cores as well. MNN also writes faster: 15 to 20% in one session, 7% in another, level in a third. With its model file mapped it needs about as little private memory (94 against 86 MB). The two use different 4-bit formats. [Side by side](../bench/results/2026-12-25_prompt_speed.md), [more cores](../bench/results/2026-12-25_prompt_cores.md).
+- **llama.cpp writes 5% faster when it gets six cores.** On the two fast cores alone the two are level. [More cores](../bench/results/2026-12-25_prompt_cores.md).
 - **Others do far more.** They run many more models, and on graphics chips. TikauRT runs three model families, on the CPU only.
 - **Saving a chat is not unique.** llama.cpp also has functions to save its state. We have not tested how other engines or their apps recover from a kill, so we do not say that they lose chats.
 
@@ -60,7 +62,7 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 
 ![Speed compared with llama.cpp, by model: reading the prompt and writing](img/tikaurt_ratio.svg)
 
-*Speed as a share of llama.cpp's, 512-token prompts (25 December) and 128 written tokens (15 December). TikauRT is clearly ahead on two models at reading prompts, slightly on the others, and about level at writing.*
+*Speed as a share of llama.cpp's, 512-token prompts (25 December) and 128 written tokens (15 December). TikauRT is clearly ahead on two models at reading prompts, slightly on the others, and about level at writing. Both engines on the two fast cores only.*
 
 | Model | Format | Reading the prompt | Writing |
 |---|---|---|---|
@@ -87,7 +89,7 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 
 ![Speed with the app in the background, with and without the CPU governor](img/tikaurt_background.svg)
 
-*When the user leaves the app, Android takes one of the two fast cores away without telling the app. TikauRT notices and moves its work. Qwen 2.5 0.5B.*
+*When the user leaves the app, Android takes one of the two fast cores away without telling the app. TikauRT notices and moves its work. Qwen 2.5 0.5B, app with a foreground service (a running notification). Without one Android takes both fast cores, and answers get much slower: Llama 3.2 1B then wrote 3.4 tok/s.*
 
 |   | Without the CPU governor | With it |
 |---|---|---|
@@ -188,6 +190,7 @@ The engine's code is our own, except for a few small pieces named in [THIRD_PART
 |---|---|---|---|
 | **CPU governor.** One cheap check before each step notices that Android took a core away, and moves the work to the best cores left | Writing in the background 7.35 to 15.5 tok/s | Ours | [Test](../bench/results/2026-12-16_cpu_governor.md) |
 | **Dealing out work in pieces.** A core that another app keeps busy takes fewer; one that holds the others back is dropped | Prompts 35% faster with a busy core | Known idea for the pieces; dropping a core is ours | [Test](../bench/results/2026-12-16_cpu_governor.md) |
+| **Small cores help with prompts.** The work is dealt out by speed, so nobody waits for a small core at the end. Writing stays on the fast cores, and small cores are added only while two others stay free | Prompts 26 to 46% faster, with the same bits as result | Known idea to share by speed; when to use which cores is ours | [Test](../bench/results/2026-12-25_prompt_cores.md) |
 | **Interleaved kernels.** The numbers of 8 tokens lie side by side, so one instruction stream serves all 8 | Prompts 4.5 to 15% faster per step, with the same bits as result | Known idea, our code | [Test](../bench/results/2026-12-25_prompt_speed.md) |
 | **Attention in blocks.** Four tokens and all heads that share a piece of the cache use it while it is close to the core | Prompts from 22.2 to 25.8 tok/s | Known idea, our code | [Test](../bench/results/2026-12-15_phase2_qwen1.5b_q4_0.md) |
 | **Prompt lookup.** Guesses that a phrase repeats and checks several tokens at once. The text stays the same | 30 to 62% faster writing in three tasks that repeat their input; nothing elsewhere | Known idea | [Test](../bench/results/2026-12-23_lookup.md) |
@@ -205,6 +208,7 @@ The engine's code is our own, except for a few small pieces named in [THIRD_PART
 
 - **Coarser rounding in the prompt kernels:** accuracy loss would have grown from 0.16 to 0.52%, too much for a guessed 10% of speed. [Numbers](../bench/results/2026-12-25_prompt_speed.md)
 - **Wide matrices in parts that fit the first cache:** no gain with 64 tokens, slower with 512. [Numbers](../bench/results/2026-12-25_prompt_speed.md)
+- **Unpacking the weights once for 8 tokens at a time (Q4_K):** 4 to 7% faster on a fast core alone, 2 to 4% slower in the whole model with the small cores helping. [Numbers](../bench/results/2026-12-25_prompt_cores.md)
 - **Slowing down by Android's heat signal:** on this phone the signal does not see the slowdown. [Numbers](../bench/results/2026-12-16_thermal_signals.md)
 - **Using how sure the model is of its words to find made-up answers:** worked for Llama, hardly for Gemma, and added nothing to counting words. [Numbers](../bench/results/2026-12-25_document_answers.md)
 - **Asking the model afterwards whether the text has the answer:** no better than counting words, and it needs a second pass. [Numbers](../bench/results/2026-12-25_document_answers.md)
@@ -213,7 +217,7 @@ The engine's code is our own, except for a few small pieces named in [THIRD_PART
 
 - **Checked against Hugging Face**, the usual reference: same text for SmolLM2 and Qwen 2.5 0.5B. For Llama 3.2 and Gemma 3 the check used their first layers, because the full reference did not fit in our PC's memory.
 - **Phone and PC give identical text**, token by token, for Llama 3.2 1B and Gemma 3 1B in the latest test.
-- **88,175 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.
+- **88,194 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.
 
 ## What is missing
 
@@ -232,6 +236,7 @@ Moto G54 5G (Dimensity 7020: two Cortex-A78 and six Cortex-A55 cores), 12 GB of 
 Every test has its own page, also the ones that went against us.
 
 - 2026-12-25: [Reading prompts faster](../bench/results/2026-12-25_prompt_speed.md)
+- 2026-12-25: [Reading prompts on the small cores too](../bench/results/2026-12-25_prompt_cores.md)
 - 2026-12-25: [Quality of long chats after many cuts](../bench/results/2026-12-25_long_chats.md)
 - 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
 - 2026-12-25: [Questions about a document: fewer made-up answers](../bench/results/2026-12-25_document_answers.md)
