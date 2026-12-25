@@ -92,8 +92,8 @@ The manifest needs, besides `INTERNET`:
 
 ## Finish an answer in the background
 
-When the user leaves your app, Android takes the fast cores from it, and may freeze it. A short foreground service prevents that while an
-answer is written. The sample has one to copy, [AnswerService.kt](../android/sample/src/main/kotlin/dev/tikaurt/sample/AnswerService.kt),
+When the user leaves your app and opens another one, Android soon freezes yours, in the middle of an answer. A short foreground service prevents
+that, and keeps one fast core: writing was about 20% faster than without it ([results](../bench/results/2026-12-25_background_answer.md)). The sample has one to copy, [AnswerService.kt](../android/sample/src/main/kotlin/dev/tikaurt/sample/AnswerService.kt),
 about 80 lines:
 
 ```kotlin
@@ -108,7 +108,7 @@ AnswerService.around(context, chat.send(question)).collect { piece -> textView.a
 
 - Android allows such a service about 3 minutes, and only an app that is on the screen can start it. Collect the answer in a scope that
   outlives the screen; one that ends when the user leaves stops the answer.
-- When the time is up, the service ends itself. The answer then goes on slowly, or when the app is opened again: it is saved while it is written.
+- When the time is up, the service ends itself. The answer then goes on until Android freezes the app, and otherwise when the app is opened again: it is saved while it is written.
 - With the screen off the phone may still go to sleep in the middle of an answer. It goes on when the phone wakes up.
 
 ## Answers as JSON
@@ -174,8 +174,8 @@ For a question about a document the model always takes the most likely words, un
 - **Where chats are**: in the app's private storage that is not backed up. They are not encrypted beyond what Android does.
 - **Calls** can come from any thread. `Tikau.load` takes about a second and does not block the caller.
 - **Cores**: the engine picks them itself. Writing uses the fast cores; reading a question also uses up to four small ones, as long as
-  two cores stay free for your app and the system. When your app leaves the screen, Android takes both fast cores away unless a foreground
-  service runs; answers then come at about a third of the speed (Moto G54).
+  two cores stay free for your app and the system. When your app leaves the screen, Android takes both fast cores away, or only one of them if a
+  foreground service runs ([how](#finish-an-answer-in-the-background)).
 - **Errors** are a `TikauException` with a message that says what is wrong, for example a question longer than the context.
 
 ## Tested
@@ -184,6 +184,7 @@ On a Moto G54 (Android 15) through the sample app, as a shrunk release build. No
 
 - `scripts/phone/library_test.sh`: the same chat with and without 4 to 7 force-stops in the middle, also with JSON answers and a document; stopping an answer;
   asking something else after a force-stop; two chats in turns; in the background the app goes from 486 to 57 MB and the chat goes on afterwards.
+- `scripts/phone/background_answer_test.sh`: an answer that is finished in the background, with and without the service.
 - `scripts/phone/background_download_test.sh`: the background download, with the app left, its process killed, and force-stopped.
 - `scripts/phone/download_test.sh`: lost connections, a busy server, a damaged file, 8 force-stops. From a server on the computer.
 - Over the internet: a 398 MB model from Hugging Face over mobile data, with the app killed on the way

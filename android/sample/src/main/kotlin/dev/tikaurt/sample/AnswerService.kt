@@ -16,9 +16,9 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 
 /**
- * Lets an answer be finished while the user does something else: Android takes the fast cores from an app that has left the screen, unless
- * a service like this one runs. It is of the short kind: about 3 minutes and no permission of its own. If that is not enough, nothing is
- * lost: the answer goes on slowly, or when the app is opened again.
+ * Lets an answer be finished while the user does something else: Android takes the fast cores from an app that has left the screen, and
+ * freezes it soon after another one is opened, unless a service like this one runs. It is of the short kind: about 3 minutes and no
+ * permission of its own. If that is not enough, nothing is lost: the answer goes on when the app is opened again.
  */
 class AnswerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
