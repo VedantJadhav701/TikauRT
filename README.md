@@ -134,7 +134,8 @@ Do you have an Android phone, best one with little memory? [Tell us how it runs]
 
 ## Licence
 
-[Apache License 2.0](LICENSE). What follows the work of others is named in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models are not part of this
+[Apache License 2.0](LICENSE): use it, change it, sell what you build with it. Keep the copyright lines and the [NOTICE](NOTICE) with the credit, and
+say which files you changed. The name TikauRT is not part of the licence: give your own version another name. What follows the work of others is named in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Models are not part of this
 repository and have licences of their own.
 
 Made from scratch by **[Vedant Jadhav](https://vedantjadhav-ai.vercel.app)**.
