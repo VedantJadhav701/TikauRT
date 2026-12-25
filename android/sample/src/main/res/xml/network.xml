@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- https everywhere; plain http only to the phone itself, for tools/download_test.sh. -->
+<!-- https everywhere; plain http only to the phone itself, for scripts/phone/download_test.sh. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">

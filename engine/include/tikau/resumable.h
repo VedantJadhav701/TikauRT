@@ -4,7 +4,7 @@
 //
 // Runs a LookupGenerator and keeps the session and the token ids so far in a SessionFile: during a long prompt, after
 // it, and every save_every written tokens. start() with the prompt of an interrupted run goes on from its last save;
-// the text is the one an uninterrupted run gives (tools/kill_test.sh checks this with SIGKILL on the phone).
+// the text is the one an uninterrupted run gives (scripts/phone/kill_test.sh checks this with SIGKILL on the phone).
 //
 // The next question of a chat starts the same way: its prompt (chat.h) begins with what the session already holds, so only
 // the new part is evaluated.

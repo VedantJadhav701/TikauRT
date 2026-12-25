@@ -15,7 +15,7 @@ Same four questions as below, command line, 2 A78 threads, FP16 cache: the text 
 | Llama-3.2-1B | 0.38 / 0.35 / 0.44 s | 1.41 / 2.06 / 2.66 s |
 | Gemma-3-1B | 0.50 / 0.47 / 0.57 s | 1.48 / 2.41 / 3.26 s |
 
-**Kills in the app** (`tools/chat_test.sh`): four questions as one chat, with random wording (temperature 0.7 and penalty 1.1 for Llama, 0.6
+**Kills in the app** (`scripts/phone/chat_test.sh`): four questions as one chat, with random wording (temperature 0.7 and penalty 1.1 for Llama, 0.6
 and none for Gemma, fixed seeds), once undisturbed and once with SIGKILL while reading and while writing. Llama: 6 kills, same four
 answers. Gemma: 6 kills, same four answers. Repeated after the engine code moved into the library, both at 0.6 without penalty: Llama 6 kills,
 Qwen2.5-0.5B 8 kills, same answers.

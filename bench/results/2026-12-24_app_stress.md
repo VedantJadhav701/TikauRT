@@ -1,6 +1,6 @@
 # 50 stress runs and three 30-minute chats in the app (2026-12-23/24)
 
-Is a chat ever lost? `tools/stress_app.sh`, the test app on a Moto G54, plugged in, run overnight.
+Is a chat ever lost? `scripts/phone/stress_app.sh`, the test app on a Moto G54, plugged in, run overnight.
 
 ## Stress: 60 kills, no answer lost
 

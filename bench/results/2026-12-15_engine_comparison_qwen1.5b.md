@@ -1,7 +1,7 @@
 # Phase 0 engine comparison: llama.cpp vs MNN vs LiteRT-LM (Qwen2.5-1.5B-Instruct, CPU)
 
 Device: Moto G54 5G (Dimensity 7020: 2x Cortex-A78 2.2 GHz + 6x A55, dotprod, no i8mm), 12 GB RAM, Android 15.
-All runs from `adb shell` via `tools/memory_test.sh run` (memory sampled every 0.5 s). Prompt test = 512 tokens,
+All runs from `adb shell` via `scripts/bench/memory_test.sh run` (memory sampled every 0.5 s). Prompt test = 512 tokens,
 writing test = 128 tokens. Single phone, single session; speeds vary about ±5% run to run.
 
 | Engine (version) | Model format | File size |

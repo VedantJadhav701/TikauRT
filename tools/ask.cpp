@@ -1,5 +1,5 @@
 // tikau_ask: measure how a model answers questions about passages of a text, and how well it can tell that the text has no
-// answer (tools/question_test.sh). The wording is that of dev.tikaurt.TikauChat.
+// answer (scripts/phone/question_test.sh). The wording is that of dev.tikaurt.TikauChat.
 //   tikau_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48] [--wording "..."] [--doubtful "..."] [--answers: without the checks]
 // --doubtful is the wording for sets that end in "?": those questions have too few words in the passages (Document.doubtful).
 // questions: records of "set <tab> yes|no <tab> question <tab> pattern" and, on the lines after it up to one with only "%%", the

@@ -15,7 +15,7 @@ read again at prompt speed. `SessionFile` (`engine/include/mie/session_file.h`) 
 - Another model, cache format or engine version: not used, and replaced at the first save.
 - Parking: in the background, save and free the cache; read it back at the next generate.
 
-## Kill test on the phone (Moto G54, Llama-3.2-1B Q4_K_M, `tools/kill_test.sh`)
+## Kill test on the phone (Moto G54, Llama-3.2-1B Q4_K_M, `scripts/phone/kill_test.sh`)
 
 A 349-token prompt and 70 written tokens, killed with SIGKILL at several moments and restarted until done.
 

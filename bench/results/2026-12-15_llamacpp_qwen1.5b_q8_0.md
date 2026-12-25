@@ -1,7 +1,7 @@
 # llama.cpp baseline: Qwen2.5-1.5B-Instruct Q8_0 (8-bit), for comparison with LiteRT-LM's 8-bit model
 
 Device: Moto G54 5G, Android 15. llama.cpp cc08aba (KleidiAI on). Model: bartowski Q8_0 GGUF
-(1,646,573,312 bytes, SHA-256 7185d306...). `llama-bench -p 512 -n 128 -r 3`, via `tools/memory_test.sh run`.
+(1,646,573,312 bytes, SHA-256 7185d306...). `llama-bench -p 512 -n 128 -r 3`, via `scripts/bench/memory_test.sh run`.
 
 | Threads | pp512 (tok/s) | tg128 (tok/s) |
 |---|---|---|

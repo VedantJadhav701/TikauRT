@@ -24,7 +24,7 @@ Not the same texts, so this is only roughly the cost of the check. Unit tests: l
 random texts read back as JSON, and on a small model the same answer written plainly, with lookup, restarted every few tokens, and
 restored from the session file.
 
-## Model download (`tools/download_test.sh`)
+## Model download (`scripts/phone/download_test.sh`)
 
 SmolLM2-135M Q8_0 (145 MB) from a server on the PC over USB, through the sample app: all pass.
 

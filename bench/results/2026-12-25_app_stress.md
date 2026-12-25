@@ -1,7 +1,7 @@
 # The stress test again, with the new prompt code (2026-12-25)
 
 The same test as [the night before](2026-12-24_app_stress.md), because the way prompts are read has changed since then
-([prompt speed](2026-12-25_prompt_speed.md)). `tools/stress_app.sh start 50 10`, Moto G54, plugged in, 35-37 C. The app was built from the
+([prompt speed](2026-12-25_prompt_speed.md)). `scripts/phone/stress_app.sh start 50 10`, Moto G54, plugged in, 35-37 C. The app was built from the
 state of 01:22, before the change to document questions, which this test does not touch.
 
 ## 50 runs, no answer lost

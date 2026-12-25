@@ -59,5 +59,5 @@ Before: 7, 8, 15 of these 17.
 
 ## In an app
 
-`tools/library_test.sh Qwen2.5-0.5B-Instruct-Q4_K_M.mie.gguf more`: passed; the same JSON and document answers after 9 force-stops.
-Repeat the measurement with `tools/question_test.sh`.
+`scripts/phone/library_test.sh Qwen2.5-0.5B-Instruct-Q4_K_M.mie.gguf more`: passed; the same JSON and document answers after 9 force-stops.
+Repeat the measurement with `scripts/phone/question_test.sh`.

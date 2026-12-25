@@ -43,7 +43,7 @@ class DocumentTest {
         assertTrue(!Document.doubtful("And when?", "", listOf("Something.")))  // no word to go by
     }
 
-    /** Not a test: the input of tools/question_test.sh, when TIKAU_QUESTIONS names the file to write. */
+    /** Not a test: the input of scripts/phone/question_test.sh, when TIKAU_QUESTIONS names the file to write. */
     @Test
     fun writesTheQuestionsWithTheirPassages() {
         val out = File(System.getenv("TIKAU_QUESTIONS") ?: return)

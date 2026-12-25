@@ -1,6 +1,6 @@
 # Memory test: llama.cpp, Qwen2.5-1.5B Q4_0 (937 MB file), 4 threads
 
-Device: Moto G54 5G, 12 GB RAM (about 6 GB available), Android 15. Tool: `tools/memory_test.sh`
+Device: Moto G54 5G, 12 GB RAM (about 6 GB available), Android 15. Tool: `scripts/bench/memory_test.sh`
 (samples /proc/<pid>/status every 0.5 s). Raw data: `*_memory_<setup>.csv` in this folder.
 
 | Setup | Peak RSS | Private (anon) | File-backed | Prompt pp512 | Writing tg128 |

@@ -1,6 +1,6 @@
 # Heavy sustained test: MNN 3.6.2, Qwen2.5-1.5B 4-bit, 4 threads, 512-token prompt, 20 min
 
-Same load and harness as the llama.cpp heavy test (`tools/sustained_test.sh`, `ENGINE=mnn`): llm_bench pp512 + tg128
+Same load and harness as the llama.cpp heavy test (`scripts/bench/sustained_test.sh`, `ENGINE=mnn`): llm_bench pp512 + tg128
 back to back, 19 runs over 1162 s. Raw data: `2026-12-15_sustained_mnn_t4_p512_20min.csv`.
 Conditions: USB plugged in (charging), screen on. Waited the full 60 min for the battery to reach 34 C; it started at 35 C
 (CPU 53 C, skin 41 C), slightly cooler than the llama.cpp run's start.
