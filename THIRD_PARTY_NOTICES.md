@@ -24,7 +24,7 @@ TikauRT comes without models. Each has its own licence; read it before you ship 
 
 | Model | Licence |
 |---|---|
-| Qwen 2.5, 0.5B and 1.5B | Apache 2.0 (the 3B size has another one) |
+| Qwen 2.5 and Qwen 2.5 Coder, 0.5B and 1.5B | Apache 2.0 (the 3B size has another one) |
 | SmolLM2 | Apache 2.0 |
 | Llama 3.2 | Llama 3.2 Community License, with rules on naming and use |
 | Gemma 3 | Gemma Terms of Use, with a list of forbidden uses |
