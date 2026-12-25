@@ -73,6 +73,9 @@ public class ModelDownload(context: Context, private val url: String, sha256: St
     /** The model is on the phone, checked and converted. */
     public val ready: Boolean get() = file.exists()
 
+    /** Bytes of an unfinished download that are on the phone. [start] goes on from there, [delete] removes them. */
+    public val unfinished: Long get() = if (ready) 0 else maxOf(part.length(), whole.length())
+
     /**
      * Gets the model, or what is missing of it. The flow ends when it is [ready]. Cancelling the collection stops it; what is there
      * stays for the next time. A lost connection is tried again for about a minute, then the flow fails with a [TikauException].
