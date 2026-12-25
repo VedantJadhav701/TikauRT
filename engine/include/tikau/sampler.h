@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Choosing the next token. Greedy by default; with a temperature, a random choice among the likely ones, so that answers
 // vary and small models get stuck in repetitions less easily.

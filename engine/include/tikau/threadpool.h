@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Fixed-size thread pool for data-parallel kernels. The calling thread takes part as thread 0, so a pool of
 // size 1 runs everything inline with no synchronisation.

@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Core tensor description. Element type ids match GGML/GGUF so GGUF files
 // can be used without conversion.

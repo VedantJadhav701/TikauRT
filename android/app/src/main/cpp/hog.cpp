@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // For HogService (low-memory test): takes memory and never gives it back.
 #include <jni.h>
 #include <sys/mman.h>

@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Chat memory: turn a conversation into the prompt of its next answer, so that the cache of the turns before is used again.
 //

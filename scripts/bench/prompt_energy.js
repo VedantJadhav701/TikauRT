@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // Evaluates scripts/bench/prompt_energy.sh:  node scripts/bench/prompt_energy.js <energy.csv> <energy.txt> [tokens per block = 8192]
 const fs = require('fs'), [csv, txt, tokens = 8192] = process.argv.slice(2);
 const rows = fs.readFileSync(csv, 'utf8').trim().split('\n').map(l => l.split(',').map(Number)).filter(r => r.length === 5 && r.every(Number.isFinite));

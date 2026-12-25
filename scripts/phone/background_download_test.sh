@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # The sample's DownloadWorker: a model download that goes on while the user does something else. From a slow server on this computer (over
 # the USB cable, nothing goes to the internet): the app is left, its process dies, it is force-stopped. Removes the sample at the
 # end. Needs node.

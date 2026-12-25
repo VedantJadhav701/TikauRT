@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # The library's model download (ModelDownload), through the sample app and a server on this computer (over the USB cable, nothing
 # goes to the internet): lost connections, a busy server, one that cannot resume, a damaged file, a missing one, and the app being
 # force-stopped while it downloads, checks and converts. Removes the sample at the end. Needs node.

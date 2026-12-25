@@ -1,3 +1,5 @@
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Shared paths for the build scripts (Git Bash on Windows).
 # Override any of these by exporting them before running a script.
 : "${ANDROID_SDK:=${LOCALAPPDATA:-$HOME}/Android/Sdk}"

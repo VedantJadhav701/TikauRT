@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // A file server for scripts/phone/download_test.sh that misbehaves on request. Prints one line per request: path, first byte asked for, bytes sent.
 //   node download_server.js <file> <port>      GET /ok/x.gguf      resumable, about 40 MB/s
 //                                              GET /slow/x.gguf    resumable, about 8 MB/s

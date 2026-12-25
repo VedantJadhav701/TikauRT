@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 """Generate engine/src/unicode_tables.inc: code point ranges for the Unicode categories
 the BPE pre-tokenizers need (letters \\p{L}, numbers \\p{N}). Run from the repo root:
     python3 scripts/gen/gen_unicode_tables.py > engine/src/unicode_tables.inc

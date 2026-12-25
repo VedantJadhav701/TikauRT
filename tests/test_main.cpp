@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // Self-contained unit tests (no external framework, so they also run on the phone via adb).
 #include <algorithm>
 #include <atomic>

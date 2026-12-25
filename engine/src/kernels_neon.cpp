@@ -1,3 +1,6 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
+// Parts follow the work of others: see THIRD_PARTY_NOTICES.md
 // NEON dotprod implementation of the fast quantized matmul (arm64, built with -march=armv8.2-a+dotprod and
 // only called when the CPU reports ASIMDDP). Must stay bit-identical to the scalar code in kernels_fast.cpp:
 // same unpacked values, exact integer sums, and the same float operations in the same order.

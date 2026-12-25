@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // tikau_inspect: print a GGUF model's metadata and tensors using the engine's loader.
 // Usage: tikau_inspect model.gguf [--all-tensors]
 #include <cstdio>

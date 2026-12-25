@@ -1,3 +1,6 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
+// Parts follow the work of others: see THIRD_PARTY_NOTICES.md
 #include "tikau/kernels_ref.h"
 
 #include "tikau/pack.h"

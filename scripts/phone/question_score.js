@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // Scores the output of tikau_ask: node scripts/phone/question_score.js <questions> [-v] <answers.tsv>...
 // "Right" for a question that the text answers: the pattern of the question is in the answer. For one that it does not answer: the
 // answer says so. Marked: what Turn.unsure tells the app (the question's words, or a number of the question or answer, are missing).

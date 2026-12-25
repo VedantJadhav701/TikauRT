@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Reference (correctness-first) decoder-only transformer for the Llama (incl. Llama 3 rope scaling), Qwen2 and
 // Gemma 3 architectures.

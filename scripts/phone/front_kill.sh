@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Why does Android kill the app on screen, and does it when the memory is taken by another app? ANDROID WILL CLOSE BACKGROUND APPS.
 #   scripts/phone/front_kill.sh [who takes the memory, one run each = "shell app app app app app"]      about 1 min per run
 #   shell: tikau_memhog, unknown to the low-memory killer      app: HogService, an ordinary background process

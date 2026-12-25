@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Packed weight layouts (Q4_0x4, Q4_1x4, Q8_0x4, Q6_Kx4). Four consecutive rows are stored as one group, block by block:
 //

@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Answers in a given JSON form: while the model writes, only tokens are allowed that can still lead to a text that fits the
 // schema. Small models follow a description of a format only most of the time; this makes it always (unless the answer is cut

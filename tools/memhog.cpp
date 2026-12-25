@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // tikau_memhog: put a phone under real memory pressure, for the low-memory-killer test. ANDROID WILL CLOSE BACKGROUND APPS.
 //   tikau_memhog <watched pid> [max MB = 9000] [floor MB = 400] [hold s = 10] [step MB = 128]
 // Fills memory with random data (zram cannot shrink it) in steps, one line per step, until the watched process dies,

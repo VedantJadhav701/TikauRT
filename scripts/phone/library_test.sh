@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # The Android library (android/tikau) as an app developer uses it, tested through the sample app (android/sample, shrunk release
 # build): a chat with and without the app being force-stopped in the middle, stopping an answer, and asking something else
 # instead of continuing; two chats in turns, and the memory given back in the background. With `more`: answers in a JSON form and about a document, with and without force-stops. Opens the sample on the phone; stops if another app comes to the front. Uses a model already in the

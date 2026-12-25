@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // tikau_run: drive the engine from the command line.
 //   options (anywhere): --ref (reference FP32 path, as used by the golden checks; default is the fast path)
 //                       -t N (threads, default 1)   --cpus 6,7 (pin threads to these CPUs)

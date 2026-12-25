@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Cross-compile for Android arm64 with the NDK.
 # Usage: scripts/build_android.sh
 set -euo pipefail

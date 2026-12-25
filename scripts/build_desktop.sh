@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Build and test on the desktop (Linux, or WSL when run from Git Bash on Windows).
 # Usage: scripts/build_desktop.sh [--no-test]
 set -euo pipefail

@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // ResumableGenerator: generation that goes on after the app was killed, greedy or sampled (generator().sampling; a run must
 // go on with the settings and the seed it was started with).

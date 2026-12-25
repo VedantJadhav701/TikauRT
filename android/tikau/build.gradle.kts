@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // The engine as an Android library (AAR): build/outputs/aar/tikau-release.aar
 // As a package for other projects on this computer: ./gradlew :tikau:publishToMavenLocal
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget

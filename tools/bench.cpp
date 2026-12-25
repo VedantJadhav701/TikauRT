@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // tikau_bench: prompt and generation speed, measured the way llama-bench does it so the numbers compare.
 //   tikau_bench <model.gguf> [-p 512] [-n 128] [-r 3] [-t 1] [--cpus 6,7] [--adapt] [--kv-f16] [-d depth] [--ref] [--csv]
 // pp: one batch of p random tokens into an empty context. tg: n single-token steps from an empty context.
