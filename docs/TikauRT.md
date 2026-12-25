@@ -237,6 +237,7 @@ Every test has its own page, also the ones that went against us.
 - 2026-12-25: [Questions about a document: fewer made-up answers](../bench/results/2026-12-25_document_answers.md)
 - 2026-12-25: [Android's battery saver](../bench/results/2026-12-25_battery_saver.md)
 - 2026-12-25: [The stress test again, with the new prompt code](../bench/results/2026-12-25_app_stress.md)
+- 2026-12-25: [Where the app's extra memory came from: old messages on screen](../bench/results/2026-12-25_app_memory.md)
 - 2026-12-24: [TikauRT, llama.cpp and MNN in turns](../bench/results/2026-12-24_side_by_side.md)
 - 2026-12-24: [JSON answers, model download, questions about a document](../bench/results/2026-12-24_json_download_documents.md)
 - 2026-12-24: [Why Android killed the app on screen: the test did it](../bench/results/2026-12-24_front_kill.md)
