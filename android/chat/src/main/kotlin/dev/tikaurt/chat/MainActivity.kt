@@ -13,6 +13,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
@@ -63,6 +64,7 @@ class MainActivity : Activity() {
     private var dye = 0
     private var chosen = Model.All.first()
     private var answer: ThreadAnswer? = null      // the one being written
+    private var tiedSince = -10_000L           // when the knot of this answer began to be tied
     private var bar: Weave? = null             // of the download
     private var barText: TextView? = null
     private var barStep: TextView? = null
@@ -401,7 +403,8 @@ class MainActivity : Activity() {
         if (s.isEmpty()) return
         val knot = assistant.knot(assistant.turns.value.lastIndex)
         a.show(Markdown.show(s, u), if (knot >= 0) Markdown.show(s.take(knot), u).length else -1, fade = s.length > knot)
-        if (assistant.takeFresh()) a.tie()
+        if (assistant.takeFresh()) tiedSince = SystemClock.uptimeMillis()
+        a.tie(tiedSince)
         if (follow) toEnd()
     }
 
