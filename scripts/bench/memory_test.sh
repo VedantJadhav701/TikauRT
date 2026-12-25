@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Memory test: run a benchmark command on the phone and sample its memory twice a second.
 # Splits resident memory into file-backed (model mmap; Android can drop and reload it)
 # and anonymous (heap, KV cache; what the low-memory killer counts), plus swap and system MemAvailable.
@@ -77,5 +79,5 @@ case "$cmd" in
                    printf "system MemAvailable: %.0f MB at start, %.0f MB lowest\noom_score_adj %s\n", first/1024, m/1024, adj }' "$dest"
     ;;
   *)
-    sed -n '2,16p' "$0"; exit 1 ;;
+    sed -n '4,/^[^#]/{/^#/p}' "$0"; exit 1 ;;
 esac
