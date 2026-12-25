@@ -11,6 +11,18 @@ plugins {
     `maven-publish`
 }
 
+// The licence, the credit and the licences of others travel with the library: into the package and into the apps that use it.
+abstract class Notices : DefaultTask() {
+    @get:InputFiles abstract val from: ConfigurableFileCollection
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun copy() = from.forEach { it.copyTo(out.get().file("META-INF/tikaurt/${it.name}").asFile, overwrite = true) }
+}
+val noticeFiles = listOf("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md").map { rootProject.file("../$it") }
+val notices by tasks.registering(Notices::class) { from.from(noticeFiles) }
+androidComponents { onVariants { it.sources.resources?.addGeneratedSourceDirectory(notices, Notices::out) } }
+
 android {
     namespace = "dev.tikaurt"
     compileSdk = 36
@@ -57,7 +69,7 @@ dependencies {
 // Maven Central wants this file; it does not look into it. The documentation is in the sources and in docs/LIBRARY.md.
 val javadocJar by tasks.registering(Jar::class) {
     archiveClassifier = "javadoc"
-    from(rootProject.file("../docs/LIBRARY.md"))
+    from(rootProject.file("../docs/LIBRARY.md"), noticeFiles)
 }
 
 publishing {

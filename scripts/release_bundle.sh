@@ -25,6 +25,11 @@ done
 for F in .aar .pom .module -sources.jar -javadoc.jar; do
   [ -f "$DIR/tikaurt-$VERSION$F.asc" ] || { echo "missing: tikaurt-$VERSION$F"; exit 1; }
 done
+for F in "$DIR/tikaurt-$VERSION-sources.jar" "$DIR/tikaurt-$VERSION-javadoc.jar"; do
+  unzip -l "$F" | grep -q "NOTICE" || { echo "no NOTICE in $F"; exit 1; }
+done
+unzip -p "$DIR/tikaurt-$VERSION.aar" classes.jar > classes.jar; unzip -l classes.jar | grep -q META-INF/tikaurt/NOTICE || { echo "no NOTICE in the library"; exit 1; }
+rm -f classes.jar
 tar -czf "tikaurt-$VERSION-bundle.tar.gz" "${DIR#./}"
 echo "commit $(git rev-parse --short HEAD), key ${KEY: -16}"
 tar -tzf "tikaurt-$VERSION-bundle.tar.gz" | grep -vE "/$|\.(sha256|sha512)$"
