@@ -238,7 +238,7 @@ Every test has its own page, also the ones that went against us.
 - 2026-12-25: [Reading prompts faster](../bench/results/2026-12-25_prompt_speed.md)
 - 2026-12-25: [What the small cores cost in battery](../bench/results/2026-12-25_prompt_energy.md)
 - 2026-12-25: [Reading prompts on the small cores too](../bench/results/2026-12-25_prompt_cores.md)
-- 2026-12-25: [The models behind the names](../bench/results/2026-12-25_new_models.md)
+- 2026-12-25: [The models behind the names (2026-12-25 and 26)](../bench/results/2026-12-25_new_models.md)
 - 2026-12-25: [Quality of long chats after many cuts](../bench/results/2026-12-25_long_chats.md)
 - 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
 - 2026-12-25: [Questions about a document: fewer made-up answers](../bench/results/2026-12-25_document_answers.md)
