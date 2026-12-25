@@ -47,3 +47,8 @@ jobs:
           cd android
           bash ./gradlew --no-daemon -q :tikau:testReleaseUnitTest :tikau:assembleRelease :sample:assembleRelease :app:assembleDebug
           ls -l tikau/build/outputs/aar/tikau-release.aar
+      - name: Build the app of docs/FIRST_APP.md, as an outside developer would
+        run: |
+          (cd android && bash ./gradlew --no-daemon -q :tikau:publishToMavenLocal)
+          cd examples/first-app
+          bash ./gradlew --no-daemon -q :app:assembleDebug
