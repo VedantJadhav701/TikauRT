@@ -68,7 +68,7 @@ publishing {
         pom {
             name = "TikauRT"
             description = "Runs small language models offline in an Android app, and does not lose the chat when Android kills it."
-            url = "https://github.com/VedantJadhav701/Mobile-inference-engine"
+            url = "https://github.com/VedantJadhav701/TikauRT"
             licenses {
                 license {
                     name = "Apache License, Version 2.0"
@@ -82,8 +82,8 @@ publishing {
                 }
             }
             scm {
-                connection = "scm:git:https://github.com/VedantJadhav701/Mobile-inference-engine.git"
-                url = "https://github.com/VedantJadhav701/Mobile-inference-engine"
+                connection = "scm:git:https://github.com/VedantJadhav701/TikauRT.git"
+                url = "https://github.com/VedantJadhav701/TikauRT"
             }
         }
     }

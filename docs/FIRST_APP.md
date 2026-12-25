@@ -14,8 +14,8 @@ It is not on Maven Central yet, so build it once on your computer. In Android St
 (tick *Show Package Details*), install **NDK 27.2.12479018** and **CMake 3.22.1**. Then:
 
 ```bash
-git clone https://github.com/VedantJadhav701/Mobile-inference-engine.git
-cd Mobile-inference-engine/android
+git clone https://github.com/VedantJadhav701/TikauRT.git
+cd TikauRT/android
 ./gradlew :tikau:publishToMavenLocal
 ```
 
