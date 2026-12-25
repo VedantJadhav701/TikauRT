@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#120E30</color>
+    <color name="surface">#1D1846</color>
+    <color name="ink">#F2F0FF</color>
+    <color name="ink2">#A9A3D6</color>
+    <color name="line">#352E6B</color>
+    <color name="accent">#A9A0FF</color>
+    <color name="on_accent">#17103F</color>
+    <color name="wash">#2A2362</color>
+    <color name="knot">#FFB020</color>
+    <color name="warn">#FFB020</color>
+    <color name="dye">#5A49FF</color>
+</resources>

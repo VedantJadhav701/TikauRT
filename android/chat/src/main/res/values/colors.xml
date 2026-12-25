@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stronger than in ../look: cloth fresh from the indigo vat. Marigold only where something was cut and tied again. -->
+<resources>
+    <color name="ground">#EFEEFB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#17123D</color>
+    <color name="ink2">#5D5887</color>
+    <color name="line">#D3D0EE</color>
+    <color name="accent">#3D2FD6</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="wash">#DEDBFA</color>
+    <color name="knot">#F59A00</color>
+    <color name="warn">#8F4A00</color>
+    <color name="icon_ground">#2A1FB0</color>
+    <color name="dye">#3D2FD6</color>
+    <color name="on_knot">#2B1700</color>
+</resources>

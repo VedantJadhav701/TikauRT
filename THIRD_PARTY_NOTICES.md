@@ -8,6 +8,7 @@ work of others.
 | FP16 library: conversion between 16-bit and 32-bit floats | `engine/src/kernels_ref.cpp` | MIT |
 | ggml: the GGUF file format, its number formats and how their scales are unpacked | `engine/src/gguf.cpp`, `kernels_ref.cpp`, `kernels_fast.cpp`, `kernels_neon.cpp`, `pack.cpp` | MIT |
 | Unicode Character Database: ranges of letters and numbers | `engine/src/unicode_tables.inc`, made by `scripts/gen/gen_unicode_tables.py` | Unicode License V3 |
+| Anek, a font by Ek Type, cut down to the letters needed | only the chat app: `android/chat/src/main/res/font`, licence text in `res/raw/anek_licence.txt` | SIL Open Font License 1.1 |
 | Gradle wrapper | `android/gradle/wrapper`, `android/gradlew`, `gradlew.bat` | Apache 2.0 |
 
 Not in this repository, but part of an app that uses the library:
@@ -15,7 +16,7 @@ Not in this repository, but part of an app that uses the library:
 | What | Used by | Licence |
 |---|---|---|
 | Kotlin standard library and kotlinx.coroutines | the library | Apache 2.0 |
-| AndroidX WorkManager | only the sample | Apache 2.0 |
+| AndroidX WorkManager | only the sample and the chat app | Apache 2.0 |
 
 ## Models
 
