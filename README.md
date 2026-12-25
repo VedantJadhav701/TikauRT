@@ -7,6 +7,7 @@
 Runs small language models inside an Android app: offline, with little memory, and still there after Android closes the app.
 
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-3949ab)](LICENSE)
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.vedantjadhav701/tikaurt?label=Maven%20Central&color=3949ab)](https://central.sonatype.com/artifact/io.github.vedantjadhav701/tikaurt)
 [![CI](https://github.com/VedantJadhav701/TikauRT/actions/workflows/ci.yml/badge.svg)](https://github.com/VedantJadhav701/TikauRT/actions/workflows/ci.yml)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-3949ab)
 ![arm64](https://img.shields.io/badge/CPU-arm64-3949ab)
@@ -38,6 +39,11 @@ These numbers hold for the models and settings on the linked pages. [All claims 
 ## Use it
 
 ```kotlin
+// app/build.gradle.kts
+implementation("io.github.vedantjadhav701:tikaurt:0.1.0")
+```
+
+```kotlin
 val tikau = Tikau.load(context, modelFile)
 val chat = tikau.chat()
 
@@ -47,8 +53,8 @@ chat.send("What is the capital of France?").collect { piece -> textView.append(p
 if (chat.unfinished) chat.resume().collect { piece -> textView.append(piece) }
 ```
 
-**[Your first app](docs/FIRST_APP.md)** goes from an empty Android Studio project to a working chat. The library is not on Maven Central yet; the guide
-shows how to build it once on your computer.
+**[Your first app](docs/FIRST_APP.md)** goes from an empty Android Studio project to a working chat. The library is on
+[Maven Central](https://central.sonatype.com/artifact/io.github.vedantjadhav701/tikaurt), so there is nothing to build first.
 
 <details>
 <summary><b>What else the library can do</b></summary>

@@ -568,7 +568,7 @@ DOC = [
     ("list", [
         "**One phone.** Everything was measured on a Moto G54 with 12 GB of memory. A 4 GB phone, the kind TikauRT is meant for, has not been tested.",
         "**The memory governor is unproven in real use.** On this phone Android always acted before it had to.",
-        "**The library is not published yet,** and nobody outside has built an app with it.",
+        "**The library is new.** Version 0.1.0 came out on Maven Central on 25 December 2026, and we do not know of an app by others that uses it yet.",
         "**Small models make mistakes.** Models of this size give wrong answers, also about a document they were given.",
         "**Background kills still happen.** An app cannot forbid Android to close it. TikauRT makes sure the answer goes on afterwards.",
     ]),

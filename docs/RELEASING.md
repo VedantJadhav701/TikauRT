@@ -30,12 +30,13 @@ repository). After two years: `gpg --quick-set-expire <number> 2y`, and send it 
 
 1. Set `version` in `android/tikau/build.gradle.kts` and the date in [CHANGELOG.md](../CHANGELOG.md); merge it into `main`.
 2. Run the [checks](BUILDING.md#checks), on the phone too.
-3. Build the package from that commit. It asks for the key's password and uploads nothing:
+3. Build the package from that commit and test an app with exactly this file before it is uploaded. It asks for the key's password and uploads nothing:
    ```bash
    scripts/release_bundle.sh
    ```
 4. On <https://central.sonatype.com>, *Publish Component*: the name `tikaurt 0.1.0` and the file `build/central/tikaurt-0.1.0-bundle.tar.gz`.
 5. The site checks it. If it says *Validated*, it is **not public yet**: look at the list of files, then either *Publish* or *Drop*.
    *Validated* is about names, signatures and checksums; whether the library works, only our own checks say.
-6. After it has appeared on Maven Central, build [the example app](../examples/first-app) with it, without `mavenLocal()`. Tag the commit:
-   `git tag v0.1.0 && git push origin v0.1.0`. After the first version, also remove "not on Maven Central yet" from the README, FIRST_APP.md and the example.
+6. After it has appeared on Maven Central, set the new version in
+   [the example app](../examples/first-app), the README, FIRST_APP.md and LIBRARY.md; GitHub then builds the example with it. Tag the commit that the
+   script named: `git tag v0.1.0 <commit> && git push origin v0.1.0`.
