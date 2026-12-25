@@ -2,6 +2,7 @@
 
 | I want to | Read |
 |---|---|
+| try it on my phone, without code | [the TikauRT app](https://github.com/VedantJadhav701/TikauRT/releases/tag/app-v0.1.0) |
 | build my first app | [FIRST_APP.md](FIRST_APP.md) |
 | look something up in the library | [LIBRARY.md](LIBRARY.md) |
 | see what is claimed, and the proof | [TikauRT.md](TikauRT.md) (as a page with charts: TikauRT.html) |
