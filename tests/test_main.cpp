@@ -2177,6 +2177,7 @@ int main(int argc, char** argv) {
       {"chat", [&] { test_chat(dir); }},
       {"memory_rule", [&] { test_memory_rule(dir); test_release_pages(dir); }},
   };
+  std::printf("kernels: %s\n", fast::isa_name(fast::detect_isa()));
   int n_run = 0;
   for (auto& t : tests) {
     bool wanted = argc <= 2;
