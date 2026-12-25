@@ -19,7 +19,8 @@ Open an issue and say what you did, what you expected and what happened, with th
    ```bash
    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && (cd build && ./tikau_tests .)
    ```
-3. Open a pull request with one topic. CI builds everything and runs the tests.
+   An x86 computer runs the plain kernels only. The NEON kernels, the ones for phones, need an arm64 machine or `scripts/phone/test_on_phone.sh`.
+3. Open a pull request with one topic. CI builds everything and runs the tests, also with the NEON kernels on an arm64 machine.
 
 What we look at:
 

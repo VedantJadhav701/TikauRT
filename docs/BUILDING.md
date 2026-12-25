@@ -13,6 +13,9 @@ scripts/phone/test_on_phone.sh      # build, push and run unit tests on the conn
 scripts/bench/phone_info.sh         # record CPU cores, ISA features, RAM, GPU for the connected phone
 ```
 
+`tikau_tests` prints in its first line which kernels it tests: `scalar` on x86, `neon-dotprod` on arm64 processors that have it. On arm64 Linux it
+builds with GCC 13 (tested in CI on Ubuntu 24.04).
+
 Inspect a model, or run it:
 
 ```bash
