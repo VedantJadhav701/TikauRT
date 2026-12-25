@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // tikau test app: plain Java and platform widgets only (no AndroidX). The engine comes from the library in ../tikau,
 // used through its low-level class because the tests need more than an app does.
 plugins {

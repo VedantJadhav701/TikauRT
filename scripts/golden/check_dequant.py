@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 """Check tikau's dequantization against gguf-py (llama.cpp's reference Python decoder).
 
 For one tensor of each quantization type found in the GGUF file, dequantize it with

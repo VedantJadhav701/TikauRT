@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // SessionFile: a session's KV cache on flash, so a chat survives the app being killed.
 //

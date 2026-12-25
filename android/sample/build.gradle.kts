@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // The smallest useful app on top of the library: what an app developer writes. See ../../docs/LIBRARY.md
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 

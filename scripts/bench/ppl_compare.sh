@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Compare two per-token perplexity dumps from `tikau_run perplexity ... <per_token.txt>` (lines: chunk pos nll top1),
 # token by token: perplexity of each, mean NLL difference with its standard error, and top-1 agreement.
 # Usage: scripts/bench/ppl_compare.sh <base files...> -- <test files...>   (several files per side are concatenated)

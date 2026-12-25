@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Clock monitor: how fast the cores we run on are really clocked.
 //

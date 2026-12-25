@@ -1,3 +1,5 @@
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Runs on the phone: TikauRT, llama.cpp and MNN in turns, Qwen2.5-1.5B in 4 bits, 2 threads on the two fast cores, prompt of 512 tokens and
 # 64 written tokens. Every round starts with another engine. Needs the tools and models of the bench/results pages in the usual places.
 #   adb push scripts/bench/side_by_side_phone.sh /data/local/tmp/tikau/ && adb shell sh /data/local/tmp/tikau/side_by_side_phone.sh [rounds]

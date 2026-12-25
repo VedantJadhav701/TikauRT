@@ -1,3 +1,5 @@
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Runs on the phone: TikauRT, llama.cpp and MNN in turns with 2, 4 and 6 cores (the two fast ones first), Qwen2.5-1.5B in 4 bits, prompt of
 # 512 tokens and 32 written tokens. "tikaurt-6" is what TikauRT does by itself: 4 small cores help with the prompt, writing stays on the 2
 # fast ones; "tikaurt-2" is without them. Needs the tools and models of the bench/results pages in the usual places.

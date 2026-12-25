@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // ZeroBuffer: a large float buffer that reads as zeros and costs memory only where it has been written.
 //

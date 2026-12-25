@@ -1,3 +1,6 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
+// Parts follow the work of others: see THIRD_PARTY_NOTICES.md
 // Portable implementation of the fast quantized matmul, and dispatch to the NEON one. The scalar code here is
 // the definition: kernels_neon.cpp must produce bit-identical results (see kernels_fast.h).
 #include "tikau/kernels_fast.h"

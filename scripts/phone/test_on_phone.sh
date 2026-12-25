@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Build for Android, push the unit tests to the connected phone and run them.
 # Usage: scripts/phone/test_on_phone.sh
 set -euo pipefail

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # How fast an answer is written after the user has left the app, with the sample's AnswerService and without it, in turns (with, without,
 # without, with). Then the same with another app opened in between (the phone's settings, only looked at): Android may freeze an app that
 # was left longer ago. Checks that the text is the same, that the service runs in the background and that it is gone after the answer.

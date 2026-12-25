@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # TikauRT against llama.cpp under sustained load, side by side: the same GGUF model, 2 threads on the two big cores, FP16
 # KV cache, rounds of <prompt> + 128 written tokens back to back. Order A B B A, so that neither engine always runs on
 # the warmer phone, and before each run the phone cools to the same battery temperature (or 20 min at most).
@@ -78,5 +80,5 @@ pull)
       for (i = 2; i <= cnt[r]; ++i) { if (t[r, i] < 300) { a += g[r, i]; b += p[r, i]; ++x } if (t[r, i] > end[r] - 300) { c += g[r, i]; d += p[r, i]; ++y } }
       printf "run %d %-5s %3d rounds  write %.2f -> %.2f  prompt %.2f -> %.2f tok/s  peak private %d MB\n", r, name[r], cnt[r], x ? a / x : 0, y ? c / y : 0, x ? b / x : 0, y ? d / y : 0, mem[r] } }' "$out"
   ;;
-*) sed -n '2,10p' "$0"; exit 1 ;;
+*) sed -n '4,/^[^#]/{/^#/p}' "$0"; exit 1 ;;
 esac

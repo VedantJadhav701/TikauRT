@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 """Writes the TikauRT overview: docs/TikauRT.md, docs/TikauRT.html and docs/img/*.svg, all from the text and numbers below.
 
     python3 scripts/make_overview.py        (standard library only)

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # How well the models answer questions about a text, and what they do when the text has no answer: the passages come from
 # Document.find, the wording is TikauChat's. Prints a line per model; -v prints every answer that is not right.
 #   scripts/phone/question_test.sh [tune|check] [-v]
@@ -7,7 +9,7 @@
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
 SET=check; V=
-for a in "$@"; do case "$a" in tune|check) SET=$a;; -v) V=-v;; *) sed -n '2,7p' "$0"; exit 1;; esac; done
+for a in "$@"; do case "$a" in tune|check) SET=$a;; -v) V=-v;; *) sed -n '4,/^[^#]/{/^#/p}' "$0"; exit 1;; esac; done
 win() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 

@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Fast quantized matmul: weights stay in their GGUF block format (read straight from the memory-mapped file,
 // never copied), activations are quantized to 8 bits in blocks of 32, and the inner products are integer.

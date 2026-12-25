@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Is a chat ever lost? The test app under real trouble, then long chats. ANDROID WILL CLOSE BACKGROUND APPS.
 #   scripts/phone/stress_app.sh start [runs = 50] [chat minutes = 30] [hard limit, h = 6.5]    waits for compare_sustained.sh if that is running
 #   scripts/phone/stress_app.sh status | pull | stop
@@ -147,5 +149,5 @@ pull)
   awk -F, 'NR > 1 { n[$2]++; d[$2] += $6 > 0; k[$2] += $6; o[$2] += $12 == "ok" } END { for (x in n) printf "%-10s %2d runs, app died in %2d (%d times), text right in %2d\n", x, n[x], d[x], k[x], o[x] }' \
     "$REPO_ROOT/bench/results/$(date +%Y-%m-%d)_app_stress.csv"
   ;;
-*) sed -n '2,16p' "$0"; exit 1 ;;
+*) sed -n '4,/^[^#]/{/^#/p}' "$0"; exit 1 ;;
 esac

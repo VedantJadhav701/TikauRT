@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // tikau_kbench: time one fast matmul kernel on a real weight tensor, single thread.
 // Usage: tikau_kbench model.gguf tensor_name... [-t n_tok] [-r reps] [--cpu N] [--k32] [--plain]
 // Prints the best time over the reps and the integer multiply-accumulate rate. Activations are random.

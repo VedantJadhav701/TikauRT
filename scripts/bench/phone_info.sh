@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Phase 0: record the facts about the connected phone that the engine depends on.
 # Usage: scripts/bench/phone_info.sh  (writes bench/devices/<model>.txt and prints it)
 set -euo pipefail

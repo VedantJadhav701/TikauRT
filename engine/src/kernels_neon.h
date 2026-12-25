@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Internal: NEON dotprod implementations (kernels_neon.cpp, built with +dotprod on arm64 only).
 #include "tikau/kernels_fast.h"

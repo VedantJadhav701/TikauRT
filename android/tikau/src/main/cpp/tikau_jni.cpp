@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // JNI bridge between the Android library (dev.tikaurt.NativeEngine) and the tikau engine.
 // One Handle per loaded model. The Java side calls a handle from one thread at a time; stop() is the only call that
 // may come from another thread.

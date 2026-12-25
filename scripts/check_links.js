@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // Do the links between the pages of this repository lead somewhere? File and heading.   node scripts/check_links.js
 const fs = require('fs'), path = require('path'), { execSync } = require('child_process');
 process.chdir(path.join(__dirname, '..'));

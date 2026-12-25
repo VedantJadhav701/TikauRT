@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Sustained-load (thermal) test: generate tokens back to back for N minutes and
 # log speed, temperatures, throttling and CPU clock for every run.
 #
@@ -123,7 +125,7 @@ case "$cmd" in
       }' "$dest"
     ;;
   *)
-    sed -n '2,15p' "$0"
+    sed -n '4,/^[^#]/{/^#/p}' "$0"
     exit 2
     ;;
 esac

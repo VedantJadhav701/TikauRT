@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # What Android's battery saver does to the engine: speed in the test app with it off and on, in turns, and answers during which it
 # is switched on. The phone is told that it is unplugged (battery saver does not work while charging); that and the battery saver are
 # put back at the end, also when the script is stopped or the cable is pulled.
@@ -75,5 +77,5 @@ PHONE
 status) "$ADB" shell "cd $D && cat saver.log saver.csv 2>/dev/null; [ -f saver.pid ] && echo running || echo not running" ;;
 stop) "$ADB" shell "cd $D && [ -s saver.pid ] && kill \$(cat saver.pid)" ;;
 pull) "$ADB" pull "$D/saver.csv" "$(win "$REPO_ROOT/bench/results/$(date +%Y-%m-%d)_battery_saver.csv")" >/dev/null; "$ADB" shell "cat $D/saver.log" ;;
-*) sed -n '2,8p' "$0"; exit 1 ;;
+*) sed -n '4,/^[^#]/{/^#/p}' "$0"; exit 1 ;;
 esac

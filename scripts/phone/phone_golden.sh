@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Phase 1 gate on the phone: run the unit tests and greedy generation (reference and fast paths) on
 # the device, and require the generated token ids to be identical to the desktop build's.
 #   scripts/phone/phone_golden.sh <model.gguf in models/> [n_new=32]

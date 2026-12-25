@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Does a chat in the test app survive kills? The same questions twice, as one chat: once undisturbed, once with the app killed
 # (SIGKILL) while it reads or writes and started again. The answers must be the same. Opens the app on the phone; stops if
 # another app comes to the front. The chat that was in the app is put back at the end. Needs the app and the model in place.

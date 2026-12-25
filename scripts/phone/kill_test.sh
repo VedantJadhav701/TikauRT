@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Does a generation survive being killed? On the phone: run once undisturbed, then the same with --state, killed with
 # SIGKILL (what Android's low-memory killer sends) at several moments and started again until it finishes. The text must
 # be identical. Shell only: does not open the app. Needs the Android build and the model in $PHONE_DIR.

@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Tokenizers loaded from GGUF metadata, matching llama.cpp / Hugging Face `tokenizers` output:
 //  - byte-level BPE ("gpt2": SmolLM2, Qwen2/2.5, Llama 3) with the supported pre-tokenizers;

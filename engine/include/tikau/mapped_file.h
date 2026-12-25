@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Read-only memory-mapped file. Weights stay file-backed (page cache), so the
 // OS can drop and re-read them under memory pressure instead of killing the app.

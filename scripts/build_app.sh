@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Build (and optionally install) the Android test app in android/.
 #   scripts/build_app.sh            # -> android/app/build/outputs/apk/debug/app-debug.apk
 #   scripts/build_app.sh install    # also installs it on the connected phone

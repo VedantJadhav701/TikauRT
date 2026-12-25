@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // GGUF (v2/v3) reader. Tensor data points straight into the memory-mapped
 // file: zero copies, and the weights stay file-backed.

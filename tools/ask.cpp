@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // tikau_ask: measure how a model answers questions about passages of a text, and how well it can tell that the text has no
 // answer (scripts/phone/question_test.sh). The wording is that of dev.tikaurt.TikauChat.
 //   tikau_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48] [--wording "..."] [--doubtful "..."] [--answers: without the checks]

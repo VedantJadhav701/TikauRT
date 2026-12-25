@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 // tikau_bandwidth: STREAM-style memory bandwidth test (read, copy, triad) on chosen CPU cores.
 // Token generation streams every weight once per token, so the read bandwidth is the ceiling for
 // decode speed: tok/s <= read_GBps / model_bytes.

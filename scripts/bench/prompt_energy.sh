@@ -1,3 +1,5 @@
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 # Runs on the phone, off the cable: how much charge does reading prompts cost with and without the small cores helping?
 # The same number of tokens in every block (warm-up + 7 prompts of 1,024), blocks in the order 4 0 0 4 0 4 4 0 helpers, two minutes of rest before and after.
 #   adb push scripts/bench/prompt_energy.sh /data/local/tmp/tikau/

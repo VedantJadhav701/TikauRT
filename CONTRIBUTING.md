@@ -32,6 +32,8 @@ What we look at:
 - **No copied code** from other projects without its licence and an entry in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **A test** for what you add, in `tests/test_main.cpp` or `android/tikau/src/test`.
 
+New code files start with two lines, your copyright and the licence, as in the other files. CI looks for them.
+
 By contributing you agree that your work is under the [Apache License 2.0](LICENSE).
 
 ## Be kind

@@ -1,3 +1,5 @@
+// Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Reference (scalar, portable) kernels. These are the ground truth that every
 // optimised NEON / GPU kernel is tested against. Clarity over speed.

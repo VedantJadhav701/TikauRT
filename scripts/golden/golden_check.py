@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
+# SPDX-License-Identifier: Apache-2.0
 """Golden check: compare the tikau reference engine against Hugging Face transformers (PyTorch, FP32).
 
 Checks, for one model:
