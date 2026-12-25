@@ -560,7 +560,8 @@ DOC = [
         "**Checked against Hugging Face**, the usual reference: same text for SmolLM2 and Qwen 2.5 0.5B. For Llama 3.2 and Gemma 3 the check used "
         "their first layers, because the full reference did not fit in our PC's memory.",
         "**Phone and PC give identical text**, token by token, for Llama 3.2 1B and Gemma 3 1B in the latest test.",
-        "**88,194 automatic checks** passed on the PC with the latest engine change. A smaller set runs on GitHub's servers after every change.",
+        "**88,194 automatic checks** passed on the PC with the latest engine change. GitHub runs them after every change too, also on an ARM "
+        "machine with the same kernels as on the phone (88,671 checks).",
     ]),
 
     ("h2", "limits", "What is missing"),
