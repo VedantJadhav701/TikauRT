@@ -1,10 +1,12 @@
 // The engine as an Android library (AAR): build/outputs/aar/tikau-release.aar
+// As a package for other projects on this computer: ./gradlew :tikau:publishToMavenLocal
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
+    `maven-publish`
 }
 
 android {
@@ -31,6 +33,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    publishing { singleVariant("release") { withSourcesJar() } }
 }
 
 kotlin {
@@ -47,4 +50,41 @@ kotlin {
 dependencies {
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+}
+
+// Maven Central wants this file; it does not look into it. The documentation is in the sources and in docs/LIBRARY.md.
+val javadocJar by tasks.registering(Jar::class) {
+    archiveClassifier = "javadoc"
+    from(rootProject.file("../docs/LIBRARY.md"))
+}
+
+publishing {
+    publications.register<MavenPublication>("release") {
+        groupId = "io.github.vedantjadhav701"
+        artifactId = "tikaurt"
+        version = "0.1.0"
+        afterEvaluate { from(components["release"]) }
+        artifact(javadocJar)
+        pom {
+            name = "TikauRT"
+            description = "Runs small language models offline in an Android app, and does not lose the chat when Android kills it."
+            url = "https://github.com/VedantJadhav701/Mobile-inference-engine"
+            licenses {
+                license {
+                    name = "Apache License, Version 2.0"
+                    url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
+                }
+            }
+            developers {
+                developer {
+                    name = "Vedant Jadhav"
+                    url = "https://vedantjadhav-ai.vercel.app"
+                }
+            }
+            scm {
+                connection = "scm:git:https://github.com/VedantJadhav701/Mobile-inference-engine.git"
+                url = "https://github.com/VedantJadhav701/Mobile-inference-engine"
+            }
+        }
+    }
 }
