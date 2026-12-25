@@ -15,9 +15,9 @@ Runs small language models inside an Android app: offline, with little memory, a
 
 [**Your first app**](docs/FIRST_APP.md) · [Library](docs/LIBRARY.md) · [Measurements](docs/TikauRT.md) · [Contribute](CONTRIBUTING.md)
 
-<img src="docs/img/app_chat.png" width="250" alt="An answer in the test app. A knot in the line beside it marks where the app was killed and the answer went on">
+<img src="docs/img/survive.gif" width="340" alt="The test app writes an answer, is killed in the middle, is opened again, and the answer goes on. A knot in the line marks the place">
 
-<sub>The orange knot marks where the app was killed. The answer went on from there.</sub>
+<sub>Llama 3.2 1B on a Moto G54, real speed, waiting times cut out. The orange knot marks where the answer went on.</sub>
 
 </div>
 
