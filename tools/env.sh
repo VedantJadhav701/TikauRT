@@ -6,7 +6,7 @@ ANDROID_SDK="${ANDROID_SDK//\\//}"
 : "${SDK_CMAKE_BIN:=$ANDROID_SDK/cmake/3.22.1/bin}"
 : "${ADB:=$ANDROID_SDK/platform-tools/adb.exe}"
 : "${WSL_DISTRO:=Ubuntu-24.04}"
-: "${PHONE_DIR:=/data/local/tmp/mie}"
+: "${PHONE_DIR:=/data/local/tmp/tikau}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ANDROID_SDK ANDROID_NDK SDK_CMAKE_BIN ADB WSL_DISTRO PHONE_DIR REPO_ROOT

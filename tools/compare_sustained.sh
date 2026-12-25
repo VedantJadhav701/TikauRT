@@ -28,7 +28,7 @@ cleanup() { [ -n "$G" ] && kill -9 $G 2>/dev/null; settings put global stay_on_w
 trap 'cleanup; exit 1' INT TERM HUP
 svc power stayon true
 # A still picture on screen: a live wallpaper on the home screen can take half a core.
-am start -n dev.mie.testapp/.MainActivity >/dev/null 2>&1
+am start -n dev.tikaurt.testapp/.MainActivity >/dev/null 2>&1
 bat() { echo $(($(dumpsys battery | grep -m1 temperature | grep -oE "[0-9]+") / 10)); }
 echo "run,engine,t_sec,tg_tps,pp_tps,battery_c,cpu7_khz_avg,round_s,peak_anon_mb" > $OUT
 R=0; T00=$(date +%s)
@@ -40,7 +40,7 @@ for E in ours llama llama ours; do
   while :; do
     T=$(($(date +%s) - T0)); [ $T -ge $SECS ] && break
     B=$(bat); if [ "$B" -ge $HOT ]; then echo "too hot ($B C), stopped" >> cmp.log; cleanup; exit 1; fi
-    if [ $E = ours ]; then ./mie_bench $M.mie.gguf -p $PP -n 128 -r 1 -t 2 --cpus 6,7 --kv-f16 --csv > cmp.raw 2>/dev/null &
+    if [ $E = ours ]; then ./tikau_bench $M.tikau.gguf -p $PP -n 128 -r 1 -t 2 --cpus 6,7 --kv-f16 --csv > cmp.raw 2>/dev/null &
     else taskset c0 ../llama/llama-bench -m $PWD/$M.gguf -p $PP -n 128 -r 1 -t 2 -o csv > cmp.raw 2>/dev/null & fi
     G=$!; F=0; N=0; A=0
     while kill -0 $G 2>/dev/null; do
@@ -60,8 +60,8 @@ echo "done after $(($(date +%s) - T00)) s" >> cmp.log
 cleanup
 PHONE
   "$ADB" push "$(win "$TMP")" "$D/cmp_phone.sh" >/dev/null
-  "$ADB" push "$(win "$REPO_ROOT/build/android-arm64/mie_bench")" "$D/" >/dev/null
-  "$ADB" shell "cd $D && chmod 755 mie_bench && ls $MODEL.gguf $MODEL.mie.gguf ../llama/llama-bench >/dev/null && rm -f cmp.log cmp.csv"
+  "$ADB" push "$(win "$REPO_ROOT/build/android-arm64/tikau_bench")" "$D/" >/dev/null
+  "$ADB" shell "cd $D && chmod 755 tikau_bench && ls $MODEL.gguf $MODEL.tikau.gguf ../llama/llama-bench >/dev/null && rm -f cmp.log cmp.csv"
   # setsid: its own session, so that adbd restarting (plug, unplug) does not end it.
   timeout 15 "$ADB" shell "cd $D && setsid nohup sh cmp_phone.sh $MODEL ${2:-20} ${3:-128} ${4:-1200} </dev/null >/dev/null 2>&1 &" || true
   echo "started; check with: tools/compare_sustained.sh status"

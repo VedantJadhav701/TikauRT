@@ -1,6 +1,6 @@
-// mie_ask: measure how a model answers questions about passages of a text, and how well it can tell that the text has no
-// answer (tools/question_test.sh). The wording is that of dev.mie.MieChat.
-//   mie_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48] [--wording "..."] [--doubtful "..."] [--answers: without the checks]
+// tikau_ask: measure how a model answers questions about passages of a text, and how well it can tell that the text has no
+// answer (tools/question_test.sh). The wording is that of dev.tikaurt.TikauChat.
+//   tikau_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48] [--wording "..."] [--doubtful "..."] [--answers: without the checks]
 // --doubtful is the wording for sets that end in "?": those questions have too few words in the passages (Document.doubtful).
 // questions: records of "set <tab> yes|no <tab> question <tab> pattern" and, on the lines after it up to one with only "%%", the
 // passages. Prints per record, tab-separated: set, yes|no, question, pattern, answer, the mean and the lowest log probability of its
@@ -14,10 +14,10 @@
 #include <string>
 #include <vector>
 
-#include "mie/chat.h"
-#include "mie/gguf.h"
-#include "mie/model.h"
-#include "mie/tokenizer.h"
+#include "tikau/chat.h"
+#include "tikau/gguf.h"
+#include "tikau/model.h"
+#include "tikau/tokenizer.h"
 
 namespace {
 
@@ -57,8 +57,8 @@ double log_prob(const std::vector<float>& logits, int32_t id) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  mie::SessionOptions opt;
-  opt.old_local = mie::SessionOptions::OldLocal::Keep;  // goes back to the passages for every check
+  tikau::SessionOptions opt;
+  opt.old_local = tikau::SessionOptions::OldLocal::Keep;  // goes back to the passages for every check
   int n_new = 48;
   bool with_checks = true;
   std::string wording = "Use only the text above to answer in one or two sentences: ";
@@ -77,21 +77,21 @@ int main(int argc, char** argv) {
     } else pos.push_back(argv[i]);
   }
   if (pos.size() != 2) {
-    std::fprintf(stderr, "usage: mie_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48]\n");
+    std::fprintf(stderr, "usage: tikau_ask <model> <questions> [-t N] [--cpus 6,7] [-n 48]\n");
     return 2;
   }
   std::string err;
-  mie::GGUFFile gguf;
-  mie::Model model;
-  mie::Tokenizer tok;
-  mie::ChatFormat fmt;
-  mie::Session s;
-  if (!gguf.load(pos[0], &err) || !model.load(gguf, &err) || !tok.load(gguf, &err) || !mie::detect_chat_format(tok, &fmt) ||
+  tikau::GGUFFile gguf;
+  tikau::Model model;
+  tikau::Tokenizer tok;
+  tikau::ChatFormat fmt;
+  tikau::Session s;
+  if (!gguf.load(pos[0], &err) || !model.load(gguf, &err) || !tok.load(gguf, &err) || !tikau::detect_chat_format(tok, &fmt) ||
       !s.init(model, 2048, &err, opt)) {
     std::fprintf(stderr, "%s\n", err.c_str());
     return 1;
   }
-  const mie::ChatCodec codec = mie::chat_codec(tok);
+  const tikau::ChatCodec codec = tikau::chat_codec(tok);
   std::vector<int32_t> yes, no;
   for (const char* w : {"yes", "Yes", "YES", " yes", " Yes"}) yes.push_back(codec.encode(w).front());
   for (const char* w : {"no", "No", "NO", " no", " No"}) no.push_back(codec.encode(w).front());

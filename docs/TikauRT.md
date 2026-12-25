@@ -139,7 +139,7 @@ Details: [stress runs and chats](../bench/results/2026-12-24_app_stress.md), [th
 | Clock monitor | Reads the cores' real speed, because Android reported no heat while the phone slowed down | `clock_monitor.cpp` |
 | Memory governor | Frees memory in steps when the phone runs short | `memory_governor.cpp` |
 | Session file | The saved chat, with checksums against half-written saves | `session_file.cpp` |
-| Android library | What an app uses: chats, model download that goes on after interruptions, questions about a document. 0.5 MB | `android/mie` |
+| Android library | What an app uses: chats, model download that goes on after interruptions, questions about a document. 0.5 MB | `android/tikau` |
 
 ### How one token is made
 

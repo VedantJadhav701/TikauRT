@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compare two per-token perplexity dumps from `mie_run perplexity ... <per_token.txt>` (lines: chunk pos nll top1),
+# Compare two per-token perplexity dumps from `tikau_run perplexity ... <per_token.txt>` (lines: chunk pos nll top1),
 # token by token: perplexity of each, mean NLL difference with its standard error, and top-1 agreement.
 # Usage: tools/ppl_compare.sh <base files...> -- <test files...>   (several files per side are concatenated)
 set -euo pipefail

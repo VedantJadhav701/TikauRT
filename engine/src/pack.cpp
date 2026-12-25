@@ -1,11 +1,11 @@
-#include "mie/pack.h"
+#include "tikau/pack.h"
 
 #include <cstring>
 #include <vector>
 
-#include "mie/kernels_ref.h"
+#include "tikau/kernels_ref.h"
 
-namespace mie {
+namespace tikau {
 
 namespace {
 
@@ -306,4 +306,4 @@ bool dequantize_tensor_row(const Tensor& W, int64_t o, float* dst) {
   return unpack_row(W, o, row.data()) && ref::dequantize_row(base_type(W.type), row.data(), dst, W.ne[0]);
 }
 
-}  // namespace mie
+}  // namespace tikau

@@ -17,8 +17,8 @@ start)
   cat > "$TMP" <<'PHONE'
 # <pairs>
 cd "$(dirname "$0")" || exit 1
-A=dev.mie.testapp; F=/sdcard/Android/data/$A/files; L=$F/app_log.txt
-LLAMA=Llama-3.2-1B-Instruct-Q4_K_M.mie.gguf; GEMMA=google_gemma-3-1b-it-Q4_K_M.mie.gguf
+A=dev.tikaurt.testapp; F=/sdcard/Android/data/$A/files; L=$F/app_log.txt
+LLAMA=Llama-3.2-1B-Instruct-Q4_K_M.tikau.gguf; GEMMA=google_gemma-3-1b-it-Q4_K_M.tikau.gguf
 echo $$ > saver.pid; WAKE=
 say() { echo "$(date +%H:%M:%S) $*" >> saver.log; }
 back() { trap '' INT TERM HUP; [ -n "$WAKE" ] && kill $WAKE 2>/dev/null; cmd power set-mode 0; dumpsys battery reset; settings put global low_power 0; rm -f saver.pid; say "battery saver $(settings get global low_power), $(dumpsys battery | grep -c 'powered: true') power source"; }

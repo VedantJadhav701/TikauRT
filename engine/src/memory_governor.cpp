@@ -1,8 +1,8 @@
-#include "mie/memory_governor.h"
+#include "tikau/memory_governor.h"
 
 #include <algorithm>
 
-namespace mie {
+namespace tikau {
 
 const char* memory_level_name(MemoryLevel l) {
   return l == MemoryLevel::Normal ? "normal" : l == MemoryLevel::Tight ? "tight" : "critical";
@@ -48,4 +48,4 @@ bool MemoryGovernor::update(double t, const MemoryStatus& m) {
   return level_ != old_level || limit_ != old_limit;
 }
 
-}  // namespace mie
+}  // namespace tikau

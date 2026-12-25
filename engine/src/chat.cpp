@@ -1,10 +1,10 @@
-#include "mie/chat.h"
+#include "tikau/chat.h"
 
 #include <algorithm>
 
-#include "mie/tokenizer.h"
+#include "tikau/tokenizer.h"
 
-namespace mie {
+namespace tikau {
 
 namespace {
 
@@ -138,4 +138,4 @@ ChatPrompt make_chat_prompt(const ChatCodec& codec, const ChatFormat& f, const s
   return p;
 }
 
-}  // namespace mie
+}  // namespace tikau

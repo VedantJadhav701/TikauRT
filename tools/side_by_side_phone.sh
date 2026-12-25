@@ -1,12 +1,12 @@
 # Runs on the phone: TikauRT, llama.cpp and MNN in turns, Qwen2.5-1.5B in 4 bits, 2 threads on the two fast cores, prompt of 512 tokens and
 # 64 written tokens. Every round starts with another engine. Needs the tools and models of the bench/results pages in the usual places.
-#   adb push tools/side_by_side_phone.sh /data/local/tmp/mie/ && adb shell sh /data/local/tmp/mie/side_by_side_phone.sh [rounds]
+#   adb push tools/side_by_side_phone.sh /data/local/tmp/tikau/ && adb shell sh /data/local/tmp/tikau/side_by_side_phone.sh [rounds]
 # One line per run: round, engine, battery temperature x10, peak private memory in MB, prompt tok/s, writing tok/s
-D=/data/local/tmp; O=$D/mie/sbs.out
+D=/data/local/tmp; O=$D/tikau/sbs.out
 run() {
   T=$(dumpsys battery | grep temperature | tr -dc 0-9)
   case $1 in
-    tikaurt) cd $D/mie; ./mie_bench Qwen2.5-1.5B-Instruct-Q4_0.mie.gguf -p 512 -n 64 -r 1 -t 2 --cpus 6,7 --kv-f16 > $O 2>&1 & ;;
+    tikaurt) cd $D/tikau; ./tikau_bench Qwen2.5-1.5B-Instruct-Q4_0.tikau.gguf -p 512 -n 64 -r 1 -t 2 --cpus 6,7 --kv-f16 > $O 2>&1 & ;;
     llama) cd $D/llama; LD_LIBRARY_PATH=lib:. taskset c0 ./llama-bench -m Qwen2.5-1.5B-Instruct-Q4_0.gguf -p 512 -n 64 -r 1 -t 2 > $O 2>&1 & ;;
     mnn|mnn-mmap) cd $D/mnn; M=0; [ $1 = mnn ] || M=1; LD_LIBRARY_PATH=. taskset c0 ./llm_bench -m Qwen2.5-1.5B-Instruct-MNN/config.json -p 512 -n 64 -t 2 -rep 1 -mmp $M -load false > $O 2>&1 & ;;
   esac

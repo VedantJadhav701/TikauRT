@@ -5,10 +5,10 @@
 #include <cstring>
 #include <vector>
 
-#include "mie/gguf.h"
-#include "mie/pack.h"
+#include "tikau/gguf.h"
+#include "tikau/pack.h"
 
-namespace mie {
+namespace tikau {
 
 namespace {
 
@@ -34,10 +34,12 @@ struct Writer {
 
 }  // namespace
 
+bool is_packed_file(const GGUFFile& g) { return g.find_kv("tikau.packed") || g.find_kv("mie.packed"); }
+
 bool pack_file(const std::string& from, const std::string& to, std::string* err, const std::function<bool(uint64_t, uint64_t)>& progress, PackStats* stats) {
   GGUFFile in;
   if (!in.load(from, err)) return false;
-  if (in.find_kv("mie.packed")) {
+  if (is_packed_file(in)) {
     *err = from + " is already packed";
     return false;
   }
@@ -75,13 +77,13 @@ bool pack_file(const std::string& from, const std::string& to, std::string* err,
   Writer w{f};
   const uint64_t align = in.alignment();
 
-  // Header and metadata (copied verbatim), plus mie.packed = 1.
+  // Header and metadata (copied verbatim), plus tikau.packed = 1.
   w.bytes("GGUF", 4);
   w.val<uint32_t>(in.version());
   w.val<uint64_t>(ts.size());
   w.val<uint64_t>(in.kvs().size() + 1);
   w.bytes(in.raw() + in.kv_begin(), in.kv_end() - in.kv_begin());
-  w.str("mie.packed");
+  w.str("tikau.packed");
   w.val<uint32_t>(4);  // GGUF UINT32
   w.val<uint32_t>(1);
 
@@ -158,4 +160,4 @@ bool pack_file(const std::string& from, const std::string& to, std::string* err,
   return true;
 }
 
-}  // namespace mie
+}  // namespace tikau

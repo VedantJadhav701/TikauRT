@@ -1,5 +1,5 @@
-// mie_kbench: time one fast matmul kernel on a real weight tensor, single thread.
-// Usage: mie_kbench model.gguf tensor_name... [-t n_tok] [-r reps] [--cpu N] [--k32] [--plain]
+// tikau_kbench: time one fast matmul kernel on a real weight tensor, single thread.
+// Usage: tikau_kbench model.gguf tensor_name... [-t n_tok] [-r reps] [--cpu N] [--k32] [--plain]
 // Prints the best time over the reps and the integer multiply-accumulate rate. Activations are random.
 // --k32 skips the per-256 activation quantization (Q6_Kx4 then runs its per-32 kernel).
 // --plain skips the interleaved copy of the activations (the packed types then run their plain kernels).
@@ -15,11 +15,11 @@
 #include <sched.h>
 #endif
 
-#include "mie/gguf.h"
-#include "mie/kernels_fast.h"
-#include "mie/tensor.h"
+#include "tikau/gguf.h"
+#include "tikau/kernels_fast.h"
+#include "tikau/tensor.h"
 
-using namespace mie;
+using namespace tikau;
 
 #if defined(__aarch64__)
 // Peak rate of the by-element sdot (8 independent accumulator chains), in GMAC/s.

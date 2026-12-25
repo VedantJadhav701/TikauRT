@@ -14,5 +14,5 @@ cd "$REPO_ROOT"
 cmake -S . -B build/desktop -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build build/desktop -j "$(nproc)"
 if [[ "${1:-}" != "--no-test" ]]; then
-  ./build/desktop/mie_tests "$(mktemp -d)"
+  ./build/desktop/tikau_tests "$(mktemp -d)"
 fi

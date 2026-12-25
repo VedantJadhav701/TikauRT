@@ -1,14 +1,14 @@
-// mie_inspect: print a GGUF model's metadata and tensors using the engine's loader.
-// Usage: mie_inspect model.gguf [--all-tensors]
+// tikau_inspect: print a GGUF model's metadata and tensors using the engine's loader.
+// Usage: tikau_inspect model.gguf [--all-tensors]
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <string>
 
-#include "mie/gguf.h"
-#include "mie/tensor.h"
+#include "tikau/gguf.h"
+#include "tikau/tensor.h"
 
-using namespace mie;
+using namespace tikau;
 
 static void print_kv(const GGUFKV& kv) {
   std::printf("  %-44s ", kv.key.c_str());

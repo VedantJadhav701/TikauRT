@@ -180,7 +180,7 @@ def model_file():
     s.box(692, 38, 176, 74, "Fast kernels", ["read the copy"])
     s.line(12, 142, 868, 142)
     s.text(12, 172, "TikauRT", "b")
-    s.box(12, 186, 180, 74, "Packed model file", ["rearranged once,", "beforehand, by mie_pack"], "rel")
+    s.box(12, 186, 180, 74, "Packed model file", ["rearranged once,", "beforehand, by tikau_pack"], "rel")
     s.arrow("M192 223H222")
     s.box(224, 186, 190, 74, "File pages in memory", ["896 MB", "Android may drop them"], "rel")
     s.arrow("M414 223H690")
@@ -478,7 +478,7 @@ DOC = [
         ["Clock monitor", "Reads the cores' real speed, because Android reported no heat while the phone slowed down", "`clock_monitor.cpp`"],
         ["Memory governor", "Frees memory in steps when the phone runs short", "`memory_governor.cpp`"],
         ["Session file", "The saved chat, with checksums against half-written saves", "`session_file.cpp`"],
-        ["Android library", "What an app uses: chats, model download that goes on after interruptions, questions about a document. 0.5 MB", "`android/mie`"],
+        ["Android library", "What an app uses: chats, model download that goes on after interruptions, questions about a document. 0.5 MB", "`android/tikau`"],
     ]),
     ("h3", "How one token is made"),
     ("fig", token_path, "The loop behind every answer.", None, None),

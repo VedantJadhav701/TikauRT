@@ -1,11 +1,11 @@
-#include "mie/json_schema.h"
+#include "tikau/json_schema.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
 
-namespace mie {
+namespace tikau {
 
 namespace {
 
@@ -839,4 +839,4 @@ bool JsonConstraint::allowed(int32_t id) const {
   return !t.empty() && state_.accepts(t);
 }
 
-}  // namespace mie
+}  // namespace tikau

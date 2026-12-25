@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(mie LANGUAGES CXX)
+project(tikau LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,8 +9,8 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-option(MIE_BUILD_TESTS "Build unit tests" ON)
-option(MIE_BUILD_TOOLS "Build the command-line tools (mie_run, mie_bench, ...)" ON)
+option(TIKAU_BUILD_TESTS "Build unit tests" ON)
+option(TIKAU_BUILD_TOOLS "Build the command-line tools (tikau_run, tikau_bench, ...)" ON)
 
 # Never use -ffast-math: the fp16 conversion and softmax rely on IEEE behaviour.
 # -ffp-contract=off: no fused multiply-add, so the scalar and NEON fast kernels (and desktop and phone)
@@ -26,7 +26,7 @@ endif()
 
 find_package(Threads REQUIRED)
 
-add_library(mie STATIC
+add_library(tikau STATIC
   engine/src/tensor.cpp
   engine/src/arena.cpp
   engine/src/mapped_file.cpp
@@ -50,43 +50,43 @@ add_library(mie STATIC
   engine/src/tokenizer.cpp
   engine/src/model.cpp
 )
-target_include_directories(mie PUBLIC engine/include)
-target_link_libraries(mie PUBLIC Threads::Threads)
+target_include_directories(tikau PUBLIC engine/include)
+target_link_libraries(tikau PUBLIC Threads::Threads)
 
 # arm64: NEON dotprod kernels in their own file, compiled for ARMv8.2+dotprod and only called when the CPU
 # reports ASIMDDP at run time; everything else stays baseline ARMv8.0.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR ANDROID_ABI STREQUAL "arm64-v8a")
-  target_sources(mie PRIVATE engine/src/kernels_neon.cpp)
+  target_sources(tikau PRIVATE engine/src/kernels_neon.cpp)
   set_source_files_properties(engine/src/kernels_neon.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+dotprod+fp16")
-  target_compile_definitions(mie PRIVATE MIE_HAVE_NEON_DOTPROD=1)
+  target_compile_definitions(tikau PRIVATE TIKAU_HAVE_NEON_DOTPROD=1)
 endif()
 
-if(MIE_BUILD_TOOLS)
-add_executable(mie_inspect tools/inspect.cpp)
-target_link_libraries(mie_inspect PRIVATE mie)
+if(TIKAU_BUILD_TOOLS)
+add_executable(tikau_inspect tools/inspect.cpp)
+target_link_libraries(tikau_inspect PRIVATE tikau)
 
-add_executable(mie_run tools/run.cpp)
-target_link_libraries(mie_run PRIVATE mie)
+add_executable(tikau_run tools/run.cpp)
+target_link_libraries(tikau_run PRIVATE tikau)
 
-add_executable(mie_ask tools/ask.cpp)
-target_link_libraries(mie_ask PRIVATE mie)
+add_executable(tikau_ask tools/ask.cpp)
+target_link_libraries(tikau_ask PRIVATE tikau)
 
-add_executable(mie_pack tools/pack.cpp)
-target_link_libraries(mie_pack PRIVATE mie)
+add_executable(tikau_pack tools/pack.cpp)
+target_link_libraries(tikau_pack PRIVATE tikau)
 
-add_executable(mie_bench tools/bench.cpp)
-target_link_libraries(mie_bench PRIVATE mie)
+add_executable(tikau_bench tools/bench.cpp)
+target_link_libraries(tikau_bench PRIVATE tikau)
 
-add_executable(mie_kbench tools/kbench.cpp)
-target_link_libraries(mie_kbench PRIVATE mie)
+add_executable(tikau_kbench tools/kbench.cpp)
+target_link_libraries(tikau_kbench PRIVATE tikau)
 
-add_executable(mie_bandwidth tools/bandwidth.cpp)
-target_link_libraries(mie_bandwidth PRIVATE Threads::Threads)
+add_executable(tikau_bandwidth tools/bandwidth.cpp)
+target_link_libraries(tikau_bandwidth PRIVATE Threads::Threads)
 
-add_executable(mie_memhog tools/memhog.cpp)
+add_executable(tikau_memhog tools/memhog.cpp)
 endif()
 
-if(MIE_BUILD_TESTS)
-  add_executable(mie_tests tests/test_main.cpp)
-  target_link_libraries(mie_tests PRIVATE mie)
+if(TIKAU_BUILD_TESTS)
+  add_executable(tikau_tests tests/test_main.cpp)
+  target_link_libraries(tikau_tests PRIVATE tikau)
 endif()
