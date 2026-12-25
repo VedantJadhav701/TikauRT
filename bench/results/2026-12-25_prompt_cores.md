@@ -74,7 +74,8 @@ on the PC, and the thread tests pass on the phone.
 - **In the background**, without a foreground service, Android leaves the app only the six small cores (0-5). The governor then uses two of them
   and adds no helpers. A question of 485 tokens, Home pressed after one second, app with helpers and without in turns: prompt 15.6 and 15.5 tok/s
   with, 11.1 and 13.6 without (the difference comes at least partly from the first second on screen); writing 3.3-3.4 with both. So helpers do no
-  harm there. With a foreground service, where one fast core stays, it was not measured again.
+  harm there. (The test app uses two threads at most; an app with the library writes 7.5-8.2 tok/s there, see
+  [this test](2026-12-25_background_answer.md).) With a foreground service, where one fast core stays, it was not measured again.
 
 ## Tried and left out
 

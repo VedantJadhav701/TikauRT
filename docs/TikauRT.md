@@ -89,7 +89,7 @@ Each claim holds for the conditions beside it. Quote both together. All of it wa
 
 ![Speed with the app in the background, with and without the CPU governor](img/tikaurt_background.svg)
 
-*When the user leaves the app, Android takes one of the two fast cores away without telling the app. TikauRT notices and moves its work. Qwen 2.5 0.5B, app with a foreground service (a running notification). Without one Android takes both fast cores, and answers get much slower: Llama 3.2 1B then wrote 3.4 tok/s.*
+*When the user leaves the app, Android takes one of the two fast cores away without telling the app. TikauRT notices and moves its work. Qwen 2.5 0.5B, app with a foreground service (a running notification). Without one Android takes both fast cores, and freezes the app soon after another one is opened; the answer then goes on when the app is opened again. [Test](../bench/results/2026-12-25_background_answer.md).*
 
 |   | Without the CPU governor | With it |
 |---|---|---|
@@ -242,6 +242,7 @@ Every test has its own page, also the ones that went against us.
 - 2026-12-25: [Model download over the internet](../bench/results/2026-12-25_download_internet.md)
 - 2026-12-25: [Questions about a document: fewer made-up answers](../bench/results/2026-12-25_document_answers.md)
 - 2026-12-25: [Android's battery saver](../bench/results/2026-12-25_battery_saver.md)
+- 2026-12-25: [An answer written in the background, with and without a service](../bench/results/2026-12-25_background_answer.md)
 - 2026-12-25: [The stress test again, with the new prompt code](../bench/results/2026-12-25_app_stress.md)
 - 2026-12-25: [Where the app's extra memory came from: old messages on screen](../bench/results/2026-12-25_app_memory.md)
 - 2026-12-24: [TikauRT, llama.cpp and MNN in turns](../bench/results/2026-12-24_side_by_side.md)
