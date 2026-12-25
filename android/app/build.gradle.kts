@@ -44,4 +44,5 @@ android {
 
 dependencies {
     implementation(project(":tikau"))
+    implementation(project(":look"))
 }

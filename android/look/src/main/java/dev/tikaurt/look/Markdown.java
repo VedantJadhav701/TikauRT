@@ -1,6 +1,6 @@
 // Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
 // SPDX-License-Identifier: Apache-2.0
-package dev.tikaurt.testapp;
+package dev.tikaurt.look;
 
 import android.graphics.Typeface;
 import android.text.SpannableStringBuilder;
@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  * The Markdown small models write: headings, lists, tables, bold, italic, code. Anything else stays as it is. Works on
  * unfinished text too, so an answer can be shown while it is written.
  */
-final class Markdown {
+public final class Markdown {
     private static final Pattern HEADING = Pattern.compile("^#{1,6}\\s+(.*)$");
     private static final Pattern BULLET = Pattern.compile("^(\\s*)[-*+]\\s+(.*)$");
     private static final Pattern NUMBER = Pattern.compile("^(\\s*)(\\d{1,3}[.)])\\s+(.*)$");
@@ -27,7 +27,7 @@ final class Markdown {
 
     private Markdown() {}
 
-    static CharSequence show(String src, Ui u) {
+    public static CharSequence show(String src, Ui u) {
         SpannableStringBuilder out = new SpannableStringBuilder();
         boolean code = false, first = true, gap = true;
         String[] lines = src.split("\n", -1), head = null;

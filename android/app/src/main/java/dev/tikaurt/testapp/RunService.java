@@ -14,6 +14,8 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 
+import dev.tikaurt.look.R;
+
 /**
  * Keeps the process running while a test runs with the screen off or the app in the background: a foreground
  * service (so Android neither freezes nor caches the process) plus a partial wake lock (so the CPU does not sleep).

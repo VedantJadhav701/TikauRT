@@ -15,4 +15,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "tikau-testapp"
-include(":tikau", ":app", ":sample")
+include(":tikau", ":look", ":chat", ":app", ":sample")

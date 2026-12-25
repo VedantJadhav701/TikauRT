@@ -39,6 +39,9 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 import dev.tikaurt.NativeEngine;
+import dev.tikaurt.look.Markdown;
+import dev.tikaurt.look.R;
+import dev.tikaurt.look.Ui;
 
 import java.io.File;
 import java.io.FileWriter;
