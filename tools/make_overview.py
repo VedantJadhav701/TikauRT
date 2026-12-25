@@ -526,7 +526,7 @@ DOC = [
         ["**Dealing out work in pieces.** A core that another app keeps busy takes fewer; one that holds the others back is dropped", "Prompts 35% faster with a busy core", "Known idea for the pieces; dropping a core is ours",
          L("Test", "2026-12-16_cpu_governor.md")],
         ["**Small cores help with prompts.** The work is dealt out by speed, so nobody waits for a small core at the end. Writing stays on the fast cores, and small cores are added only while two others stay free",
-         "Prompts 26 to 46% faster, with the same bits as result", "Known idea to share by speed; when to use which cores is ours", L("Test", "2026-12-25_prompt_cores.md")],
+         "Prompts 26 to 46% faster, with the same bits as result; 16% less battery for the same text with the screen on (Llama, one run)", "Known idea to share by speed; when to use which cores is ours", L("Test", "2026-12-25_prompt_cores.md") + ", " + L("battery", "2026-12-25_prompt_energy.md")],
         ["**Interleaved kernels.** The numbers of 8 tokens lie side by side, so one instruction stream serves all 8", "Prompts 4.5 to 15% faster per step, with the same bits as result", "Known idea, our code",
          L("Test", "2026-12-25_prompt_speed.md")],
         ["**Attention in blocks.** Four tokens and all heads that share a piece of the cache use it while it is close to the core", "Prompts from 22.2 to 25.8 tok/s", "Known idea, our code",
