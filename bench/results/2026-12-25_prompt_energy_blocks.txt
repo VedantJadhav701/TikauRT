@@ -1,0 +1,23 @@
+1798186880 waiting
+1798186905 start Llama-3.2-1B-Instruct-Q4_K_M.tikau.gguf mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798186925 begin rest
+1798187045 end rest
+1798187055 begin 4 mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798187197 end 4 pp1024,58.073
+1798187207 begin 0 mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798187401 end 0 pp1024,42.560
+1798187411 begin 0 mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798187605 end 0 pp1024,42.484
+1798187615 begin 4 mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798187747 end 4 pp1024,62.520
+1798187757 begin 0 mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798187949 end 0 pp1024,42.867
+1798187959 begin 4 mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798188091 end 4 pp1024,62.909
+1798188101 begin 4 mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798188233 end 4 pp1024,62.308
+1798188244 begin 0 mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher
+1798188436 end 0 pp1024,42.754
+1798188446 begin rest
+1798188566 end rest
+1798188567 done mWakefulness=Awake u0 com.motorola.launcher3/com.android.launcher3.CustomizationPanelLauncher

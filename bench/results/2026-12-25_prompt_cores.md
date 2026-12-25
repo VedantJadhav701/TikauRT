@@ -90,7 +90,11 @@ on the PC, and the thread tests pass on the phone.
 
 - **Compiling the kernels for the A55:** no difference. They already reach 85-90% of what an A55 can do.
 
+## Battery
+
+Measured later the same day, off the cable: [16% less battery for the same text](2026-12-25_prompt_energy.md) with the screen on, because it is
+over sooner. The reading itself costs about the same.
+
 ## Not measured
 
-- **Power.** The phone was plugged in. Six cores draw more than two, for a shorter time; which weighs more is open.
 - **Other phones.** How much helpers bring depends on how fast the small cores are.
