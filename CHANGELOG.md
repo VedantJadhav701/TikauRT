@@ -2,7 +2,7 @@
 
 What app developers notice. Details are in the [results](bench/results).
 
-## Next version
+## 0.2.0 (26 December 2026)
 
 - Models by name: `Models["qwen2.5:0.5b"].download(context)` instead of an address and a checksum. Ten models, each with its licence.
 - `Models.onPhone(context)`: which of them are on the phone. `ModelDownload.unfinished`: how much of a stopped download is there.
