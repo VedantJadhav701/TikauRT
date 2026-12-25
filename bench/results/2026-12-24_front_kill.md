@@ -1,6 +1,6 @@
 # Why Android killed the app on screen: the test did it (2026-12-24)
 
-In the [stress runs](2026-12-24_app_stress.md) Android killed the app on screen in 10 of 10 runs. `tools/front_kill.sh` repeats that with the
+In the [stress runs](2026-12-24_app_stress.md) Android killed the app on screen in 10 of 10 runs. `scripts/phone/front_kill.sh` repeats that with the
 memory taken in two ways, while the app writes a 450-token answer on screen (Moto G54, Llama-3.2-1B, plugged in):
 
 | Who takes the memory (256 MB at a time) | Runs | Our app | Same text |

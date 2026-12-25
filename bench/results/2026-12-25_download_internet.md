@@ -14,4 +14,4 @@ The phone received 432 MB for the 398 MB file; the counter includes everything e
 killed. The process was killed with `am crash` in the background. The 25 s are WorkManager's and Android's, not ours.
 
 Not tested: slow or metered Wi-Fi, a change of network in the middle, other phones. Lost connections, a busy server and a damaged file were
-tested from a server on a computer: `tools/download_test.sh`, `tools/background_download_test.sh`.
+tested from a server on a computer: `scripts/phone/download_test.sh`, `scripts/phone/background_download_test.sh`.

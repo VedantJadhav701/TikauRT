@@ -1,7 +1,7 @@
 # TikauRT and llama.cpp, 20 minutes of load each, twice (2026-12-24)
 
 Moto G54, Llama-3.2-1B Q4_K_M, 2 threads on the two A78s, FP16 cache, rounds of 128 prompt + 128 written tokens back to back,
-plugged in, a still picture on screen. Order: ours, llama.cpp, llama.cpp, ours. `tools/compare_sustained.sh`; every round is
+plugged in, a still picture on screen. Order: ours, llama.cpp, llama.cpp, ours. `scripts/bench/compare_sustained.sh`; every round is
 in [the csv](2026-12-24_compare_sustained.csv).
 
 | Run | Engine | Battery at start / highest | Writing, mean | median | Prompt, mean | median | Peak private memory |

@@ -2,7 +2,7 @@
 
 Moto G54 (Dimensity 7020, 12 GB, Android 15), Qwen2.5-1.5B-Instruct in 4 bits, 2 threads on the two A78 cores, a prompt of 512 tokens and 64
 written tokens. Four rounds, each starting with another engine, 15 s between runs, plugged in, battery 36-37 C, home screen on.
-`tools/side_by_side_phone.sh`; every run is in [the csv file](2026-12-24_side_by_side.csv).
+`scripts/bench/side_by_side_phone.sh`; every run is in [the csv file](2026-12-24_side_by_side.csv).
 
 Medians of four runs (range):
 

@@ -51,7 +51,7 @@ on the PC, and the thread tests pass on the phone.
 
 ## Against llama.cpp and MNN, with the cores each one likes best
 
-`tools/cores_phone.sh`: Qwen2.5-1.5B in 4 bits, prompt of 512, 32 written tokens, four rounds, every second one backwards
+`scripts/bench/cores_phone.sh`: Qwen2.5-1.5B in 4 bits, prompt of 512, 32 written tokens, four rounds, every second one backwards
 ([csv](2026-12-25_prompt_cores.csv)). Medians (range):
 
 | Engine | Cores | Prompt, tok/s | Writing, tok/s |

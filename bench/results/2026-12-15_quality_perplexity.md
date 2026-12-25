@@ -19,7 +19,7 @@ identical for every engine. Lower is better.
 | **mie fast** | **11.5937** | **+0.16%** |
 | llama.cpp | 11.7275 ± 0.4481 | +1.31% |
 
-Token by token (`tools/ppl_compare.sh`, exact vs fast): mean NLL difference +0.0016 ± 0.0008 nats/token,
+Token by token (`scripts/bench/ppl_compare.sh`, exact vs fast): mean NLL difference +0.0016 ± 0.0008 nats/token,
 **top-1 prediction identical on 97.9%** of the 5,100 positions.
 
 So 8-bit activations cost almost nothing here, and the fast path is closer to the exact model than llama.cpp.
@@ -53,4 +53,4 @@ a larger loss; it would cost some prompt speed.
 `ppl_raw/`: per-token NLL and top-1 for each run (`chunk position nll top1`), and the exact path's per-process logs
 (the exact path ran as 10 processes of 2 chunks each). `q4_0_*` / `q4_k_m_*` per model; `*_ref_part*` exact path,
 `*_fast_tok.txt` fast path, `q4_0_fast_output-act256_tok.txt` the output-layer experiment above. Compare with
-`tools/ppl_compare.sh <base files> -- <test files>`.
+`scripts/bench/ppl_compare.sh <base files> -- <test files>`.

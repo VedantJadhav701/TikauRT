@@ -17,9 +17,9 @@ The phone at rest with the screen on: 1.69 W. A thousand tokens are about 0.07% 
 
 ## How
 
-`tools/prompt_energy.sh` runs on the phone by itself. Every block reads the same text amount: 8 prompts of 1,024 tokens. Order: 4 0 0 4 0 4 4 0 helpers, with
+`scripts/bench/prompt_energy.sh` runs on the phone by itself. Every block reads the same text amount: 8 prompts of 1,024 tokens. Order: 4 0 0 4 0 4 4 0 helpers, with
 two minutes of rest before and after. Current and voltage are read from the battery about once per second
-([data](2026-12-25_prompt_energy.csv), [blocks](2026-12-25_prompt_energy_blocks.txt)); `tools/prompt_energy.js` evaluates them.
+([data](2026-12-25_prompt_energy.csv), [blocks](2026-12-25_prompt_energy_blocks.txt)); `scripts/bench/prompt_energy.js` evaluates them.
 
 | Block | Helpers | Time | Power | Energy | Above rest |
 |---|---|---|---|---|---|

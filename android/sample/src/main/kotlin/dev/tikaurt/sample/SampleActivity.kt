@@ -153,7 +153,7 @@ class SampleActivity : Activity() {
         super.onDestroy()
     }
 
-    // For the test scripts (tools/library_test.sh, download_test.sh): am start with --es ask "..." [--es schema '{...}'] [--es doc file] [--es chat name] or
+    // For the test scripts (scripts/phone/library_test.sh, download_test.sh): am start with --es ask "..." [--es schema '{...}'] [--es doc file] [--es chat name] or
     // --es do clear, stop, turns; --ez leave true: do not go on; --es url, --es sha256: get this model, --ez worker true: in the background
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

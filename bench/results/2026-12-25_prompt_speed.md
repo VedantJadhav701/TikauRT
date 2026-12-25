@@ -34,7 +34,7 @@ for byte those of the build before, and the unit tests compare every kernel with
 
 ## Against llama.cpp and MNN
 
-`tools/side_by_side_phone.sh`, as yesterday: Qwen2.5-1.5B in 4 bits, prompt of 512, 64 written tokens, four rounds in changing order
+`scripts/bench/side_by_side_phone.sh`, as yesterday: Qwen2.5-1.5B in 4 bits, prompt of 512, 64 written tokens, four rounds in changing order
 ([csv](2026-12-25_side_by_side.csv)). With the first three changes; the other two do not touch this model. Medians (range):
 
 | Engine | Prompt, tok/s | Writing, tok/s | Peak private memory |

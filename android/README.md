@@ -21,7 +21,7 @@ produces exactly the same text as `tikau_run` (checked on Qwen2.5-0.5B, Llama-3.
 ## Build and install
 
 ```bash
-tools/build_app.sh install        # needs the Android SDK/NDK from tools/env.sh and a JDK 17-21
+scripts/build_app.sh install        # needs the Android SDK/NDK from scripts/env.sh and a JDK 17-21
 adb push model.tikau.gguf /sdcard/Android/data/dev.tikaurt.testapp/files/
 ```
 
@@ -72,7 +72,7 @@ and frees the KV cache, the working buffers and the model's pages until the next
 generating, the engine watches the phone's memory (`memory tight` / `memory critical` in app_log.txt).
 
 **Low-memory tests.** `--ei hog 12000` makes a second process of the app (`HogService`) take that many MB, as a greedy background app would;
-`tools/front_kill.sh` and `tools/stress_app.sh` run the tests. They make Android close background apps.
+`scripts/phone/front_kill.sh` and `scripts/phone/stress_app.sh` run the tests. They make Android close background apps.
 
 ## First results (Moto G54, 2026-12-15)
 

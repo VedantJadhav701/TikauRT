@@ -22,8 +22,8 @@ older pages of those layers go back to the system as the text grows (`SessionOpt
 
 - 1680-token prompt + 120 tokens: token ids identical before and after the change, also with `--lookup`.
 - The same run killed (SIGKILL) after 96 written tokens, with old pages already freed: 1776 positions back in 43 ms, then
-  identical text to the end. `tools/kill_test.sh` passes too, but its text is too short for any page to be freed.
-- `tools/phone_golden.sh`: phone = desktop.
+  identical text to the end. `scripts/phone/kill_test.sh` passes too, but its text is too short for any page to be freed.
+- `scripts/phone/phone_golden.sh`: phone = desktop.
 - `test_old_local`: random evals, rewinds, drops, window changes and restarts from file, comparing keeping everything,
   freeing, and overwriting freed values with NaN so that any use of one shows.
 

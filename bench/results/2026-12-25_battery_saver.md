@@ -1,7 +1,7 @@
 # Android's battery saver (2026-12-25)
 
 Does battery saver slow the engine down, or break an answer that is being written? Moto G54 (Android 15), test app, 2 threads,
-battery 82-85%, 37 C. `tools/battery_saver_test.sh`; Android was told that the phone is unplugged (`dumpsys battery unplug`), because
+battery 82-85%, 37 C. `scripts/phone/battery_saver_test.sh`; Android was told that the phone is unplugged (`dumpsys battery unplug`), because
 battery saver does not work while charging. The cable stayed in, so this says nothing about how much battery is saved.
 
 ## On screen: no difference
