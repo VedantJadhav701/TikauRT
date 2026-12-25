@@ -1,6 +1,6 @@
 // Copyright 2026 Vedant Jadhav (https://vedantjadhav-ai.vercel.app)
 // SPDX-License-Identifier: Apache-2.0
-package dev.tikaurt.testapp;
+package dev.tikaurt.look;
 
 import android.app.Activity;
 import android.app.Dialog;
@@ -35,15 +35,21 @@ import java.util.function.IntConsumer;
  * The app's few building blocks, in platform widgets. Colours are read once: after a switch between light and dark, make
  * a new Ui and build the screen again. Nothing here animates by itself: a running animation takes time from the model.
  */
-final class Ui {
-    static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
-    static final int REGULAR = 400, MEDIUM = 500, BOLD = 600;
+public final class Ui {
+    public static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    public static final int REGULAR = 400, MEDIUM = 500, BOLD = 600;
 
-    final Activity a;
-    final int ground, surface, ink, ink2, line, accent, onAccent, wash, knot, warn;
+    public final Activity a;
+    private final Typeface face;
+    public final int ground, surface, ink, ink2, line, accent, onAccent, wash, knot, warn;
 
-    Ui(Activity a) {
+    public Ui(Activity a) {
+        this(a, Typeface.DEFAULT);
+    }
+
+    public Ui(Activity a, Typeface face) {
         this.a = a;
+        this.face = face;
         ground = a.getColor(R.color.ground);
         surface = a.getColor(R.color.surface);
         ink = a.getColor(R.color.ink);
@@ -56,21 +62,21 @@ final class Ui {
         warn = a.getColor(R.color.warn);
     }
 
-    int dp(float v) {
+    public int dp(float v) {
         return Math.round(v * a.getResources().getDisplayMetrics().density);
     }
 
-    static LinearLayout.LayoutParams size(int w, int h, float weight) {
+    public static LinearLayout.LayoutParams size(int w, int h, float weight) {
         return new LinearLayout.LayoutParams(w, h, weight);
     }
 
-    LinearLayout.LayoutParams wide(float top, float bottom) {
+    public LinearLayout.LayoutParams wide(float top, float bottom) {
         LinearLayout.LayoutParams p = size(MATCH, WRAP, 0);
         p.setMargins(0, dp(top), 0, dp(bottom));
         return p;
     }
 
-    LinearLayout box(int orientation) {
+    public LinearLayout box(int orientation) {
         LinearLayout l = new LinearLayout(a);
         l.setOrientation(orientation);
         if (orientation == LinearLayout.HORIZONTAL) l.setGravity(Gravity.CENTER_VERTICAL);
@@ -79,21 +85,21 @@ final class Ui {
 
     // ------------------------------------------------------------------------------------------------ text
 
-    <T extends TextView> T style(T t, float sp, int color, int weight) {
+    public <T extends TextView> T style(T t, float sp, int color, int weight) {
         t.setTextSize(sp);
         t.setTextColor(color);
-        t.setTypeface(Typeface.create(Typeface.DEFAULT, weight, false));
+        t.setTypeface(Typeface.create(face, weight, false));
         return t;
     }
 
-    TextView text(String s, float sp, int color, int weight) {
+    public TextView text(String s, float sp, int color, int weight) {
         TextView t = style(new TextView(a), sp, color, weight);
         t.setText(s);
         t.setLineSpacing(0, sp < 20 ? 1.15f : 1.05f);
         return t;
     }
 
-    TextView heading(String s) {
+    public TextView heading(String s) {
         TextView t = text(s, 16, accent, BOLD);
         t.setAccessibilityHeading(true);
         return t;
@@ -101,7 +107,7 @@ final class Ui {
 
     // ------------------------------------------------------------------------------------------------ surfaces, controls
 
-    GradientDrawable round(int fill, float radius) {
+    public GradientDrawable round(int fill, float radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
         d.setCornerRadius(dp(radius));
@@ -109,11 +115,11 @@ final class Ui {
     }
 
     /** d (may be null) with a touch ripple of the given corner radius. */
-    Drawable touch(Drawable d, float radius, int tint) {
+    public Drawable touch(Drawable d, float radius, int tint) {
         return new RippleDrawable(ColorStateList.valueOf(tint & 0x00FFFFFF | 0x2E000000), d, round(0xFFFFFFFF, radius));
     }
 
-    Button button(String s, boolean primary, Runnable act) {
+    public Button button(String s, boolean primary, Runnable act) {
         Button b = style(new Button(a), 15, primary ? onAccent : accent, BOLD);
         b.setText(s);
         b.setAllCaps(false);
@@ -126,7 +132,7 @@ final class Ui {
         return b;
     }
 
-    ImageButton icon(int res, String what, int color, Runnable act) {
+    public ImageButton icon(int res, String what, int color, Runnable act) {
         ImageButton b = new ImageButton(a);
         b.setImageResource(res);
         b.setImageTintList(ColorStateList.valueOf(color));
@@ -138,7 +144,7 @@ final class Ui {
         return b;
     }
 
-    View rule() {
+    public View rule() {
         View v = new View(a);
         v.setBackgroundColor(line);
         v.setLayoutParams(size(MATCH, Math.max(1, dp(0.75f)), 0));
@@ -146,7 +152,7 @@ final class Ui {
     }
 
     /** Label with an explanation on the left, a control on the right. */
-    LinearLayout row(String label, String hint, View control) {
+    public LinearLayout row(String label, String hint, View control) {
         LinearLayout r = box(LinearLayout.HORIZONTAL), words = box(LinearLayout.VERTICAL);
         r.setMinimumHeight(dp(64));
         r.setPadding(0, dp(10), 0, dp(10));
@@ -158,7 +164,7 @@ final class Ui {
         return r;
     }
 
-    LinearLayout toggle(String label, String hint, boolean on, Consumer<Boolean> set) {
+    public LinearLayout toggle(String label, String hint, boolean on, Consumer<Boolean> set) {
         Switch s = new Switch(a);
         s.setChecked(on);
         int[][] states = {{android.R.attr.state_checked}, {}};
@@ -172,7 +178,7 @@ final class Ui {
     }
 
     /** A number changed in steps; values set from outside may lie between the steps. */
-    LinearLayout stepper(String label, String hint, int value, int[] steps, String unit, IntConsumer set) {
+    public LinearLayout stepper(String label, String hint, int value, int[] steps, String unit, IntConsumer set) {
         LinearLayout c = box(LinearLayout.HORIZONTAL);
         TextView shown = text("", 16, ink, MEDIUM);
         shown.setGravity(Gravity.CENTER);
@@ -205,7 +211,7 @@ final class Ui {
     // ------------------------------------------------------------------------------------------------ windows
 
     /** Keep v's content clear of the system bars and the keyboard (before Android 11 the system does it). */
-    static void insets(View v) {
+    public static void insets(View v) {
         v.setOnApplyWindowInsetsListener((w, in) -> {
             if (Build.VERSION.SDK_INT < 30) return in;
             android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
@@ -216,7 +222,7 @@ final class Ui {
     }
 
     /** A sheet at the bottom of the screen. */
-    Dialog sheet(View content) {
+    public Dialog sheet(View content) {
         Dialog d = new Dialog(a, R.style.Sheet);
         GradientDrawable g = round(surface, 0);
         float r = dp(24);
@@ -246,13 +252,13 @@ final class Ui {
      * An answer with its thread: a line down the left side. Where the answer was cut off and went on later, the line has a gap
      * with a knot in it.
      */
-    static final class Answer extends TextView {
+    public static final class Answer extends TextView {
         private final Ui u;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int knotAt = -1;
         private boolean live = true;
 
-        Answer(Ui u) {
+        public Answer(Ui u) {
             super(u.a);
             this.u = u;
             u.style(this, 16, u.ink, REGULAR);
@@ -263,13 +269,13 @@ final class Ui {
         }
 
         /** at: character of the shown text where it went on, or -1. */
-        void knot(int at) {
+        public void knot(int at) {
             knotAt = at;
             invalidate();
         }
 
         /** Whether the text on the line is there yet (a pale line until then). */
-        void live(boolean on) {
+        public void live(boolean on) {
             live = on;
             invalidate();
         }
@@ -294,13 +300,13 @@ final class Ui {
     }
 
     /** Writing speed over the time of a test, from zero, so that a loss looks as large as it is. */
-    static final class SpeedChart extends View {
+    public static final class SpeedChart extends View {
         private final Ui u;
         private final List<double[]> rows;  // {tok/s written, tok/s prompt, seconds}
         private final int seconds;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        SpeedChart(Ui u, List<double[]> rows, int seconds) {
+        public SpeedChart(Ui u, List<double[]> rows, int seconds) {
             super(u.a);
             this.u = u;
             this.rows = rows;

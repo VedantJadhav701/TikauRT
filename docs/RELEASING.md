@@ -40,3 +40,26 @@ repository). After two years: `gpg --quick-set-expire <number> 2y`, and send it 
 6. After it has appeared on Maven Central, set the new version in
    [the example app](../examples/first-app), the README, FIRST_APP.md and LIBRARY.md; GitHub then builds the example with it. Tag the commit that the
    script named: `git tag v0.1.0 <commit> && git push origin v0.1.0`.
+
+# Publishing the app
+
+The chat app in [android/chat](../android/chat) is for people who want to try TikauRT without writing code. It has a key of its own, not the one above.
+
+## Once: the app's key
+
+In Git Bash. It asks for a new password, twice, and keep that one in a password manager too:
+
+```bash
+"/c/Program Files/Android/Android Studio/jbr/bin/keytool" -genkeypair -keystore ~/tikaurt-app.jks -storetype PKCS12 -alias tikaurt \
+  -keyalg RSA -keysize 4096 -validity 10950 -dname "CN=Vedant Jadhav"
+```
+
+**Keep a copy of `tikaurt-app.jks` outside this computer.** Android installs an update only if it is signed with the same key. If it is lost, everybody has
+to delete the app, with their chats, and install it anew. Never put it into the repository.
+
+## Every version
+
+1. Raise `versionCode` and `versionName` in `android/chat/build.gradle.kts`; merge it into `main`.
+2. `scripts/release_app.sh` builds and signs `build/release/TikauRT-<version>.apk` and uploads nothing.
+3. Install exactly this file on a phone, as an update of the version before, and use it: download a model, ask, close the app in the middle of an answer.
+4. Attach it to a release on GitHub, with the SHA-256 that the script printed.
