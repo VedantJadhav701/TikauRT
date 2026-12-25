@@ -49,7 +49,8 @@ FP16 cache, 64 written tokens, highest `RssAnon`, one run each.
 | Qwen2.5-0.5B, 512 | 50 | 54 | 100.5 -> 121.8 |
 
 So the engine needs 1 to 5 MB more, for prompts read 11 to 26% faster. The rest is not explained by this change; the app itself
-also changed that day (chat memory, new screens), and we have not measured the parts.
+also changed that day (chat memory, new screens). Found later the same day: it was the old messages on the chat screen
+([app memory](2026-12-25_app_memory.md)).
 
 ## What this does not show
 
