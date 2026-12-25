@@ -18,5 +18,5 @@ const calls = [...fs.readFileSync(file, "utf8").matchAll(/^        (qwen|smol|ll
     console.log(ok ? "ok  " : "BAD ", name, ok ? "" : `status ${r.status}, ${size} bytes, ${etag}`);
   }));
   console.log(`${calls.length} models`);
-  process.exit(bad ? 1 : 0);
+  process.exitCode = bad ? 1 : 0;
 })();
