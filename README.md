@@ -14,11 +14,11 @@ Runs small language models inside an Android app: offline, with little memory, a
 ![Library: 0.5 MB](https://img.shields.io/badge/library-0.5%20MB-f9a825)
 ![Status: early](https://img.shields.io/badge/status-early-f9a825)
 
-[**Your first app**](docs/FIRST_APP.md) · [Library](docs/LIBRARY.md) · [Measurements](docs/TikauRT.md) · [Contribute](CONTRIBUTING.md)
+[**Try the app**](#try-it-on-your-phone) · [**Your first app**](docs/FIRST_APP.md) · [Library](docs/LIBRARY.md) · [Measurements](docs/TikauRT.md) · [Contribute](CONTRIBUTING.md)
 
-<img src="docs/img/survive.gif" width="340" alt="The test app writes an answer, is killed in the middle, is opened again, and the answer goes on. A knot in the line marks the place">
+<img src="docs/img/app.gif" width="320" alt="The TikauRT app: the word टिकाऊ on a rope that is cut and tied again. Then the app writes an answer, is killed in the middle, is opened again, and the answer goes on. A knot in the thread marks the place">
 
-<sub>Llama 3.2 1B on a Moto G54, real speed, waiting times cut out. The orange knot marks where the answer went on.</sub>
+<sub>Qwen 2.5 0.5B on a Moto G54, real speed, waiting times cut out. The knot in the thread marks where the app was killed and the answer went on.</sub>
 
 </div>
 
@@ -36,7 +36,15 @@ it is being written, and goes on with the same words when the app is opened agai
 
 These numbers hold for the models and settings on the linked pages. [All claims with their conditions](docs/TikauRT.md#what-we-can-claim).
 
-## Use it
+## Try it on your phone
+
+**[Download the TikauRT app](https://github.com/VedantJadhav701/TikauRT/releases/tag/app-v0.1.0)** (1.7 MB, Android 10 or newer, 64-bit ARM). It is an AI chat that works without internet, once it has its model
+(398 MB, or 1.0 GB for better answers).
+
+It does not come from the Play Store, so Android asks whether your browser may install apps, and Google Play Protect may warn. The app is built from
+[this code](android/chat).
+
+## Use it in your app
 
 ```kotlin
 // app/build.gradle.kts
