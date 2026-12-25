@@ -1,0 +1,29 @@
+name: It runs / does not run on my phone
+description: The most useful report right now, also when everything went well
+labels: [phone]
+body:
+  - type: input
+    id: phone
+    attributes: { label: Phone, placeholder: "Moto G54, 12 GB" }
+    validations: { required: true }
+  - type: input
+    id: android
+    attributes: { label: Android version }
+    validations: { required: true }
+  - type: input
+    id: model
+    attributes: { label: Model file, placeholder: "Qwen2.5-0.5B-Instruct-Q4_K_M" }
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened?
+      options: [It runs, It runs with problems, It does not run]
+    validations: { required: true }
+  - type: dropdown
+    id: survives
+    attributes:
+      label: After killing the app in the middle of an answer
+      options: [The answer went on, The chat was there but the answer did not go on, The chat was gone, Not tried]
+  - type: textarea
+    id: more
+    attributes: { label: Anything else, description: "Speed, heat, error messages. Remove private things from logs." }

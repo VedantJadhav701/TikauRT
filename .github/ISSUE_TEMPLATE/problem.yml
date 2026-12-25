@@ -1,0 +1,18 @@
+name: Something is wrong
+description: A crash, a wrong result, or a step in the guide that does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: did
+    attributes: { label: What did you do?, description: "The step of the guide, or the code." }
+    validations: { required: true }
+  - type: textarea
+    id: happened
+    attributes: { label: What happened, and what did you expect? }
+    validations: { required: true }
+  - type: input
+    id: where
+    attributes: { label: "Phone, Android version, model file" }
+  - type: textarea
+    id: log
+    attributes: { label: Log, description: "adb logcat -d -t 500. Remove what is private.", render: text }
