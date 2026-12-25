@@ -89,8 +89,8 @@ class Kit(private val a: Activity) {
         question("No Wi-Fi", "$what over mobile data may cost money.", "Wait for Wi-Fi", { go(false) }, "Use mobile data") { go(true) }
     }
 
-    /** All about one model, and what can be done with it. */
-    fun details(m: Model, has: Boolean, part: Long, inUse: Boolean, onGet: () -> Unit, onChat: () -> Unit, onDelete: () -> Unit) {
+    /** All about one model, and what can be done with it. [onStop] is there while it is downloading. */
+    fun details(m: Model, has: Boolean, part: Long, inUse: Boolean, onStop: (() -> Unit)?, onGet: () -> Unit, onChat: () -> Unit, onDelete: () -> Unit) {
         val page = u.box(LinearLayout.VERTICAL)
         val sheet = sheet(page)
         page.addView(u.text(m.name, 24f, u.ink, Ui.BOLD))
@@ -116,7 +116,8 @@ class Kit(private val a: Activity) {
         val memory = ActivityManager.MemoryInfo().also { a.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
         if (m.info.bytes > memory * 3 / 10) notes += "It is big for the memory of this phone and may be very slow here."
         if (notes.isNotEmpty()) page.addView(u.text(notes.joinToString("\n\n"), 15f, u.ink2, Ui.REGULAR), u.wide(8f, 0f))
-        page.addView(button(if (inUse) "Go to the chat" else if (has) "Chat with it" else if (part > 0) "Go on downloading" else "Download ${m.size}", dye, WHITE) {
+        if (onStop != null) page.addView(button("Stop the download", u.wash, u.accent) { sheet.dismiss(); onStop() }, u.wide(18f, 0f))
+        else page.addView(button(if (inUse) "Go to the chat" else if (has) "Chat with it" else if (part > 0) "Go on downloading" else "Download ${m.size}", dye, WHITE) {
             sheet.dismiss()
             if (has) onChat() else onGet()
         }, u.wide(18f, 0f))
@@ -124,7 +125,7 @@ class Kit(private val a: Activity) {
             sheet.dismiss()
             question("Delete ${m.name}?", "Frees ${m.size}. The chat stays, and is there again when you download the model again.", "Delete the model", onDelete, "Keep it")
         }, u.wide(10f, 0f))
-        if (part > 0) page.addView(button("Delete the unfinished ${Model.size(part)}", u.wash, u.accent) { sheet.dismiss(); onDelete() }, u.wide(10f, 0f))
+        if (part > 0 && onStop == null) page.addView(button("Delete the unfinished ${Model.size(part)}", u.wash, u.accent) { sheet.dismiss(); onDelete() }, u.wide(10f, 0f))
         sheet.show()
     }
 

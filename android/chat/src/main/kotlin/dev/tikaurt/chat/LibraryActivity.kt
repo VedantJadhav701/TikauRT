@@ -27,7 +27,7 @@ class LibraryActivity : Activity() {
     private val u get() = kit.u
     private lateinit var assistant: Assistant
     private lateinit var room: TextView
-    private val running = HashSet<Model>()   // downloads seen running on this screen: only of these a problem is news
+    private val running = HashSet<Model>()   // downloads that run now, as this screen has seen it
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -123,7 +123,7 @@ class LibraryActivity : Activity() {
                     else -> percent * 0.009f
                 })
                 when {
-                    loading -> set("stop") { u.icon(R.drawable.ic_stop, "Stop downloading ${m.name}", u.accent) { scope.launch { DownloadWorker.stop(this@LibraryActivity, m) } } }
+                    loading -> set("stop") { u.icon(R.drawable.ic_stop, "Stop downloading ${m.name}", u.accent) { stop(m) } }
                     inUse -> set("in use") { u.text("In use", 15f, u.ink2, Ui.MEDIUM).apply { gravity = Gravity.CENTER; minWidth = u.dp(76f) } }
                     has -> set("chat") { pill("Chat", kit.dye, Kit.WHITE, "Chat with ${m.name}") { chat(m) } }
                     part > 0 -> set("go on") { pill("Go on", u.wash, u.accent, "Go on downloading ${m.name}") { get(m) } }
@@ -147,7 +147,12 @@ class LibraryActivity : Activity() {
 
     private fun details(m: Model) {
         val has = assistant.has(m)
-        kit.details(m, has, m.file(this).unfinished, has && m == assistant.model, { get(m) }, { chat(m) }, { assistant.delete(m) })
+        val stop = if (m in running) ({ stop(m) }) else null
+        kit.details(m, has, m.file(this).unfinished, has && m == assistant.model, stop, { get(m) }, { chat(m) }, { assistant.delete(m) })
+    }
+
+    private fun stop(m: Model) {
+        scope.launch { DownloadWorker.stop(this@LibraryActivity, m) }
     }
 
     private fun get(m: Model) = kit.beforeDownload(m) { mobile ->

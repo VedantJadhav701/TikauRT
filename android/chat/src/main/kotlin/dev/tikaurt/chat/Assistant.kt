@@ -146,6 +146,7 @@ class Assistant private constructor(private val app: Context) {
                 prefs.edit().remove("model").apply()
                 _phase.value = Phase.Choose
             }
+            DownloadWorker.stop(app, m)  // it may have been started since the user was asked
             withContext(Dispatchers.IO) { m.file(app).delete() }
             _deleted.value++
         }
