@@ -3,21 +3,18 @@
 Runs a language model inside your app, offline. A chat is saved while it is written: when Android kills the app, the conversation is
 still there, and an answer that was cut off goes on where it stopped.
 
-Not published yet: build it from this repository. The package is called `dev.tikaurt` until the first release.
+New here? [FIRST_APP.md](FIRST_APP.md) goes from an empty project to a working chat, step by step.
 
 ## Add it
 
-```bash
-TASKS=:tikau:assembleRelease tools/build_app.sh     # android/tikau/build/outputs/aar/tikau-release.aar (0.5 MB)
-```
-
-Copy the file to `app/libs/` and add:
+It is not on Maven Central yet. Build it once on your computer (`cd android && ./gradlew :tikau:publishToMavenLocal`), then:
 
 ```kotlin
-dependencies {
-    implementation(files("libs/tikau-release.aar"))
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-}
+// settings.gradle.kts, in dependencyResolutionManagement { repositories { … } }
+mavenLocal { content { includeGroup("io.github.vedantjadhav701") } }
+
+// app/build.gradle.kts
+dependencies { implementation("io.github.vedantjadhav701:tikaurt:0.1.0") }   // 0.5 MB
 ```
 
 Needs Android 10 (API 29) or newer, a 64-bit ARM phone, Kotlin 2.1 or newer.
@@ -171,6 +168,9 @@ On a Moto G54 (Android 15) through the sample app, as a shrunk release build. No
 - Over the internet: a 398 MB model from Hugging Face over mobile data, with the app killed on the way
   ([results](../bench/results/2026-12-25_download_internet.md)).
 - A separate app built with only the AAR file, Kotlin 2.1 and the code on this page. Built, not run.
+- [examples/first-app](../examples/first-app): GitHub builds it from the package after every change. Also built with Gradle 9.9.4, Android Gradle Plugin
+  9.5.3 and Kotlin 2.5.0. Run on the Moto G54: the end of the download (the last 5 MB), checking, converting, a question, a force-stop in the middle
+  of the answer; it went on by itself after opening the app.
 
 ## Licence
 
