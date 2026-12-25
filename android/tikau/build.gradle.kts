@@ -66,6 +66,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+tasks.withType<Jar>().matching { it.name.startsWith("source") }.configureEach { from(noticeFiles) }
+
 // Maven Central wants this file; it does not look into it. The documentation is in the sources and in docs/LIBRARY.md.
 val javadocJar by tasks.registering(Jar::class) {
     archiveClassifier = "javadoc"
