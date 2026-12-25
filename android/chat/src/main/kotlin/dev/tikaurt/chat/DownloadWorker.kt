@@ -5,7 +5,9 @@ package dev.tikaurt.chat
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -34,8 +36,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val model = Model.of(inputData.getString("model")) ?: return Result.failure()
         val file = model.file(applicationContext)
         if (file.ready) return Result.success()
+        val id = ID + Model.All.indexOf(model)
         try {
-            setForeground(ForegroundInfo(ID, notification("Getting ${model.name}", 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+            setForeground(ForegroundInfo(id, notification("Getting ${model.name}", 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
         } catch (e: IllegalStateException) {
             // Started again while the app is in the background: not allowed. The work then goes on in pieces of some minutes.
         }
@@ -50,14 +53,22 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 if (now + it.percent != shown) {
                     shown = now + it.percent
                     setProgress(workDataOf("step" to now, "percent" to it.percent))
-                    notifications.notify(ID, notification("$now: ${it.percent} %", it.percent))
+                    notifications.notify(id, notification("${model.name}, ${now.lowercase()}: ${it.percent} %", it.percent))
                 }
             }
+            // The user is waiting for the first model; one that came beside a chat is announced.
+            if (Assistant.of(applicationContext).model != model) tell(id + 100, "${model.name} is ready to chat")
             Result.success()
         } catch (e: TikauException) {
             // Tried again after 30 s, 1 min, 2 min, 4 min.
             if (runAttemptCount < 4) Result.retry() else Result.failure(workDataOf("problem" to e.message))
         }
+    }
+
+    private fun tell(id: Int, text: String) {
+        notifications.createNotificationChannel(NotificationChannel("ready", "Models that are ready", NotificationManager.IMPORTANCE_DEFAULT))
+        notifications.notify(id, Notification.Builder(applicationContext, "ready").setContentTitle(text).setSmallIcon(R.drawable.ic_mark).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(applicationContext, 1, Intent(applicationContext, LibraryActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
     }
 
     private fun notification(text: String, percent: Int): Notification {
@@ -67,7 +78,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     companion object {
-        private const val ID = 1
+        private const val ID = 10  // and the next ones: each model has its own notification
         // Not "unmetered": Android says that of some mobile networks too.
         private val WIFI = Constraints.Builder().setRequiredNetworkRequest(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),

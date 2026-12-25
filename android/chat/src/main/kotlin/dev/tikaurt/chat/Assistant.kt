@@ -55,6 +55,10 @@ class Assistant private constructor(private val app: Context) {
     val live: StateFlow<String?> = _live
     val problem: StateFlow<String?> = _problem
 
+    /** Counts models that were deleted, for whoever shows which there are. */
+    private val _deleted = MutableStateFlow(0)
+    val deleted: StateFlow<Int> = _deleted
+
     var model: Model? = Model.of(prefs.getString("model", null))
         private set
 
@@ -143,6 +147,7 @@ class Assistant private constructor(private val app: Context) {
                 _phase.value = Phase.Choose
             }
             withContext(Dispatchers.IO) { m.file(app).delete() }
+            _deleted.value++
         }
     }
 
