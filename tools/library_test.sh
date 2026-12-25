@@ -20,7 +20,9 @@ go() { free_; am start -n $A/.SampleActivity "$@" >/dev/null 2>&1; }
 log() { logcat -d -v raw -s sample:I 2>/dev/null; }
 wait_for() { N=0; while [ "$(log | grep -c "^$1")" -lt "$2" ] && [ $N -lt 400 ]; do sleep 0.1; N=$((N + 1)); done; [ $N -lt 400 ] || { echo "no '$1' in 40 s"; log | tail -5; FAIL=1; }; }
 check() { if [ "$1" = "$2" ]; then echo "ok   $3"; else echo "FAIL $3"; echo "  1: $1"; echo "  2: $2"; FAIL=1; fi; }
-free_; go; sleep 1; am force-stop $A; cp /sdcard/Android/data/dev.tikaurt.testapp/files/$M $F/ || exit 1
+# One start to make the app's directory. Without a model the sample would fetch its own and ask for the notification permission, and that
+# dialog would be in front of the next step: so an address where nothing answers.
+free_; go --es url http://127.0.0.1:9/none --es sha256 0; sleep 1; am force-stop $A; cp /sdcard/Android/data/dev.tikaurt.testapp/files/$M $F/ || exit 1
 fresh() { am force-stop $A; logcat -c; go; sleep 0.3; go --es do clear; wait_for cleared 1; }
 # What the chat holds, once it has $1 turns and none is being written. Not the log line of an answer: a force-stop can come between the
 # end of an answer and its line.
