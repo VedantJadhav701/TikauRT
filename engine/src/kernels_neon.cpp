@@ -571,11 +571,23 @@ inline int32x4_t q6kx4_int(const Q6Sub& s, int32x4_t sc0, int32x4_t sc1, const i
 
 // Q6_K, 8 tokens, one 16-element half A of the sub-block at v: weight vector i = ((lo_i | bits 4-5 of h shifted)
 // - 32), with lo_i the low (A = 0) or high (A = 1) nibbles of bytes v[16i..]. h is held in v27.
+// GCC allows 30 operands ("+w" counts twice), one less than this needs: there the 32 is made in v26.
+#if defined(__clang__)
+#define TIKAU_Q6_K32 "%[k32].16b"
+#define TIKAU_Q6_K32_MAKE
+#define TIKAU_Q6_K32_IN , [k32] "w"(k32)
+#define TIKAU_Q6_CLOBBER "v27"
+#else
+#define TIKAU_Q6_K32 "v26.16b"
+#define TIKAU_Q6_K32_MAKE "movi v26.16b, #32\n"
+#define TIKAU_Q6_K32_IN
+#define TIKAU_Q6_CLOBBER "v26", "v27"
+#endif
 #define TIKAU_Q6_STEP(off, lane, LO, HB, HREG)                                    \
   "ldr q25, [%[v], #" #off "]\n" LO HB "bit v24.16b, " HREG ".16b, %[m30].16b\n" \
-  "sub v24.16b, v24.16b, %[k32].16b\n" TIKAU_SDOT8(lane)
+  "sub v24.16b, v24.16b, " TIKAU_Q6_K32 "\n" TIKAU_SDOT8(lane)
 #define TIKAU_Q6_HALF(HOFF, LO)                                                   \
-  TIKAU_ZERO8 "mov x9, %[x]\n" TIKAU_LOADX8 "ldr q27, [%[v], #" #HOFF "]\n"         \
+  TIKAU_ZERO8 TIKAU_Q6_K32_MAKE "mov x9, %[x]\n" TIKAU_LOADX8 "ldr q27, [%[v], #" #HOFF "]\n" \
   TIKAU_Q6_STEP(0, 0, LO, "shl v25.16b, v27.16b, #4\n", "v25")                    \
   TIKAU_Q6_STEP(16, 1, LO, "shl v25.16b, v27.16b, #2\n", "v25")                   \
   TIKAU_Q6_STEP(32, 2, LO, "", "v27")                                             \
@@ -589,19 +601,23 @@ inline void q6k_half8(const uint8_t* v, const int8_t* x, int64_t n_in, int32x4_t
   if (A == 0) {
     asm volatile(TIKAU_Q6_HALF(64, "and v24.16b, v25.16b, %[m0f].16b\n")
                  : TIKAU_ACC8_OUT
-                 : [v] "r"(v), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc), [m0f] "w"(m0f), [m30] "w"(m30),
-                   [k32] "w"(k32)
-                 : TIKAU_CLOBBER8, "v27");
+                 : [v] "r"(v), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc), [m0f] "w"(m0f), [m30] "w"(m30)
+                   TIKAU_Q6_K32_IN
+                 : TIKAU_CLOBBER8, TIKAU_Q6_CLOBBER);
   } else {
     asm volatile(TIKAU_Q6_HALF(80, "ushr v24.16b, v25.16b, #4\n")
                  : TIKAU_ACC8_OUT
-                 : [v] "r"(v), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc), [m0f] "w"(m0f), [m30] "w"(m30),
-                   [k32] "w"(k32)
-                 : TIKAU_CLOBBER8, "v27");
+                 : [v] "r"(v), [x] "r"(x), [st] "r"(n_in), [sc] "w"(sc), [m0f] "w"(m0f), [m30] "w"(m30)
+                   TIKAU_Q6_K32_IN
+                 : TIKAU_CLOBBER8, TIKAU_Q6_CLOBBER);
   }
 }
 #undef TIKAU_Q6_HALF
 #undef TIKAU_Q6_STEP
+#undef TIKAU_Q6_K32
+#undef TIKAU_Q6_K32_MAKE
+#undef TIKAU_Q6_K32_IN
+#undef TIKAU_Q6_CLOBBER
 
 // Q6_K, 8 tokens, from weights already unpacked to int8 (see unpack_q6k_group): one 16-element half is 4 weight
 // vectors of 16 bytes at w. The same dot products and integer sums as q6k_half8, without the per-tile unpacking.
