@@ -40,10 +40,16 @@ public final class Ui {
     public static final int REGULAR = 400, MEDIUM = 500, BOLD = 600;
 
     public final Activity a;
+    private final Typeface face;
     public final int ground, surface, ink, ink2, line, accent, onAccent, wash, knot, warn;
 
     public Ui(Activity a) {
+        this(a, Typeface.DEFAULT);
+    }
+
+    public Ui(Activity a, Typeface face) {
         this.a = a;
+        this.face = face;
         ground = a.getColor(R.color.ground);
         surface = a.getColor(R.color.surface);
         ink = a.getColor(R.color.ink);
@@ -82,7 +88,7 @@ public final class Ui {
     public <T extends TextView> T style(T t, float sp, int color, int weight) {
         t.setTextSize(sp);
         t.setTextColor(color);
-        t.setTypeface(Typeface.create(Typeface.DEFAULT, weight, false));
+        t.setTypeface(Typeface.create(face, weight, false));
         return t;
     }
 
