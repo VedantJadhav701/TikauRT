@@ -19,9 +19,15 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        manifestPlaceholders["label"] = "@string/app_name"
     }
     buildFeatures { buildConfig = true }
     buildTypes {
+        // Beside the app of the release, whose chats and models stay as they are.
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["label"] = "TikauRT test"
+        }
         // Not signed here: the key belongs to the owner of the project.
         release {
             isMinifyEnabled = true

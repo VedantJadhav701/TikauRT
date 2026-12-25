@@ -65,10 +65,10 @@ class ThreadAnswer(private val u: Ui) : TextView(u.a) {
         this.text = s
     }
 
-    /** Ties the knot now, for the user to see. */
-    fun tie() {
-        if (!moving) return
-        tieFrom = SystemClock.uptimeMillis()
+    /** Ties the knot, for the user to see. [since]: when that began; a view that takes the place of another one goes on where it was. */
+    fun tie(since: Long) {
+        if (!moving || since == tieFrom || SystemClock.uptimeMillis() - since >= TIE) return
+        tieFrom = since
         buzzed = false
         invalidate()
     }
