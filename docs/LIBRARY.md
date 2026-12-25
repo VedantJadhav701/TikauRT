@@ -7,14 +7,17 @@ New here? [FIRST_APP.md](FIRST_APP.md) goes from an empty project to a working c
 
 ## Add it
 
-It is not on Maven Central yet. Build it once on your computer (`cd android && ./gradlew :tikau:publishToMavenLocal`), then:
+```kotlin
+// app/build.gradle.kts
+dependencies { implementation("io.github.vedantjadhav701:tikaurt:0.1.0") }   // 0.5 MB
+```
+
+For a version that is not on [Maven Central](https://central.sonatype.com/artifact/io.github.vedantjadhav701/tikaurt), build it once on your computer
+(`cd android && ./gradlew :tikau:publishToMavenLocal`) and let your project look there:
 
 ```kotlin
 // settings.gradle.kts, in dependencyResolutionManagement { repositories { … } }
 mavenLocal { content { includeGroup("io.github.vedantjadhav701") } }
-
-// app/build.gradle.kts
-dependencies { implementation("io.github.vedantjadhav701:tikaurt:0.1.0") }   // 0.5 MB
 ```
 
 Needs Android 10 (API 29) or newer, a 64-bit ARM phone, Kotlin 2.1 or newer.
@@ -197,4 +200,4 @@ On a Moto G54 (Android 15) through the sample app, as a shrunk release build. No
 ## Licence
 
 Apache 2.0. An app that contains the library must show the notices in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and [NOTICE](../NOTICE),
-for example on its page of open source licences.
+for example on its page of open source licences. They are in the package too, in `META-INF/tikaurt`.

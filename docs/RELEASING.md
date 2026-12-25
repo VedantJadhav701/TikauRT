@@ -34,4 +34,4 @@ repository). After two years: `gpg --quick-set-expire <number> 2y`, and send it 
 4. On <https://central.sonatype.com>, *Publish Component*: the name `tikaurt 0.1.0` and the file `build/central/tikaurt-0.1.0-bundle.tar.gz`.
 5. The site checks it. If it says *Validated*, it is **not public yet**: look at the list of files, then either *Publish* or *Drop*.
 6. After it has appeared on Maven Central, build [the example app](../examples/first-app) with it, without `mavenLocal()`. Tag the commit:
-   `git tag v0.1.0 && git push origin v0.1.0`.
+   `git tag v0.1.0 && git push origin v0.1.0`. After the first version, also remove "not on Maven Central yet" from the README, FIRST_APP.md and the example.
