@@ -7,3 +7,6 @@ models/
 .idea/
 external/
 __pycache__/
+.gradle/
+.kotlin/
+local.properties
